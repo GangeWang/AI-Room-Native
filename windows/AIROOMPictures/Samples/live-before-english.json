@@ -1,0 +1,384 @@
+{
+  "attachments" : {
+
+  },
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex",
+            "test-member-0",
+            "test-member-1",
+            "test-member-2"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "test-member-0" : {
+              "isBusy" : false,
+              "look" : {
+                "color" : "",
+                "executor" : "Codex",
+                "id" : "test-member-0",
+                "name" : "Design and accessibility",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "test-member-1" : {
+              "isBusy" : false,
+              "look" : {
+                "color" : "",
+                "executor" : "Codex",
+                "id" : "test-member-1",
+                "name" : "Research assistant",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "test-member-2" : {
+              "isBusy" : false,
+              "look" : {
+                "color" : "",
+                "executor" : "Codex",
+                "id" : "test-member-2",
+                "name" : "Technical editor",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "en",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "entries" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex",
+            "test-member-0",
+            "test-member-1",
+            "test-member-2"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "avatar" : true,
+              "busy" : false,
+              "connection" : "off",
+              "enabled" : true,
+              "hasToken" : false,
+              "hotkeys" : [
+
+              ],
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "mapping" : {
+
+              },
+              "model" : "",
+              "modelName" : "",
+              "models" : [
+
+              ],
+              "mouth" : "MouthOpen",
+              "participating" : true,
+              "pitch" : 1,
+              "port" : 8002,
+              "rate" : 0.5,
+              "rig" : false,
+              "voice" : ""
+            },
+            "Codex" : {
+              "avatar" : true,
+              "busy" : false,
+              "connection" : "off",
+              "enabled" : true,
+              "hasToken" : false,
+              "hotkeys" : [
+
+              ],
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "mapping" : {
+
+              },
+              "model" : "",
+              "modelName" : "",
+              "models" : [
+
+              ],
+              "mouth" : "MouthOpen",
+              "participating" : true,
+              "pitch" : 1,
+              "port" : 8001,
+              "rate" : 0.5,
+              "rig" : false,
+              "voice" : ""
+            },
+            "test-member-0" : {
+              "avatar" : false,
+              "busy" : false,
+              "connection" : "off",
+              "enabled" : true,
+              "hasToken" : false,
+              "hotkeys" : [
+
+              ],
+              "look" : {
+                "color" : "",
+                "executor" : "Codex",
+                "id" : "test-member-0",
+                "name" : "Design and accessibility",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "mapping" : {
+
+              },
+              "model" : "",
+              "modelName" : "",
+              "models" : [
+
+              ],
+              "mouth" : "MouthOpen",
+              "participating" : true,
+              "pitch" : 1,
+              "port" : 8003,
+              "rate" : 0.5,
+              "rig" : true,
+              "voice" : ""
+            },
+            "test-member-1" : {
+              "avatar" : false,
+              "busy" : false,
+              "connection" : "off",
+              "enabled" : true,
+              "hasToken" : false,
+              "hotkeys" : [
+
+              ],
+              "look" : {
+                "color" : "",
+                "executor" : "Codex",
+                "id" : "test-member-1",
+                "name" : "Research assistant",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "mapping" : {
+
+              },
+              "model" : "",
+              "modelName" : "",
+              "models" : [
+
+              ],
+              "mouth" : "MouthOpen",
+              "participating" : true,
+              "pitch" : 1,
+              "port" : 8003,
+              "rate" : 0.5,
+              "rig" : true,
+              "voice" : ""
+            },
+            "test-member-2" : {
+              "avatar" : false,
+              "busy" : false,
+              "connection" : "off",
+              "enabled" : true,
+              "hasToken" : false,
+              "hotkeys" : [
+
+              ],
+              "look" : {
+                "color" : "",
+                "executor" : "Codex",
+                "id" : "test-member-2",
+                "name" : "Technical editor",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "mapping" : {
+
+              },
+              "model" : "",
+              "modelName" : "",
+              "models" : [
+
+              ],
+              "mouth" : "MouthOpen",
+              "participating" : true,
+              "pitch" : 1,
+              "port" : 8003,
+              "rate" : 0.5,
+              "rig" : true,
+              "voice" : ""
+            }
+          }
+        },
+        "voices" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "obs" : {
+          "canConfirm" : false,
+          "canRetry" : false,
+          "connection" : "off",
+          "enabled" : true,
+          "hasPassword" : true,
+          "notes" : true,
+          "output" : "streamAndRecord",
+          "pending" : false,
+          "port" : 4455
+        },
+        "show" : {
+          "active" : false,
+          "canEdit" : true,
+          "canSave" : true,
+          "canStart" : true,
+          "completed" : 0,
+          "delay" : 180,
+          "duplicatePort" : false,
+          "hosts" : [
+            "Claude Code",
+            "Codex",
+            "test-member-0",
+            "test-member-1",
+            "test-member-2"
+          ],
+          "minutes" : 240,
+          "roomBusy" : false,
+          "run" : "742BD19E-66DF-4994-A3B9-903142C057E2",
+          "subtitle" : "",
+          "summary" : "",
+          "topic" : "A test show with a long title and several hosts",
+          "turns" : 300
+        },
+        "stage" : {
+          "bodies" : false,
+          "busy" : false,
+          "hasBody" : true,
+          "rehearsing" : false,
+          "speech" : false,
+          "subtitle" : "",
+          "vts" : false
+        }
+      },
+      "view" : "live"
+    }
+  ],
+  "route" : "live"
+}

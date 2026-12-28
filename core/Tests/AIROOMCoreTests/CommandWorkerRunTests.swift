@@ -22,7 +22,7 @@ final class CommandWorkerRunTests: XCTestCase {
 
     func testAClaudeWorkerGetsASandboxedShellItsToolsAndNothingOfTheOwners() throws {
         let worker = CommandWorkerRun(tools: launch, shielded: ["/Users/me/project/.git", "/Users/me/project/secret.env"])
-        let arguments = CommandPlan.arguments(for: .claude, access: .inPlace, options: CLIRunOptions(worker: worker))
+        let arguments = CommandPlan.arguments(for: .claude, access: .inPlace, options: CLIRunOptions(worker: worker), rules: .posix)
         let tools = try XCTUnwrap(arguments.firstIndex(of: "--tools"))
         XCTAssertEqual(arguments[tools + 1], "Bash,Read,Edit,Write,Glob,Grep")
         XCTAssertTrue(arguments.contains("--strict-mcp-config"))
@@ -44,14 +44,46 @@ final class CommandWorkerRunTests: XCTestCase {
 
     func testAShieldedPathTheSandboxCannotHideMeansNoShell() throws {
         let worker = CommandWorkerRun(tools: nil, shielded: ["/Users/me/project/odd[1]"])
-        let arguments = CommandPlan.arguments(for: .claude, access: .inPlace, options: CLIRunOptions(worker: worker))
+        let arguments = CommandPlan.arguments(for: .claude, access: .inPlace, options: CLIRunOptions(worker: worker), rules: .posix)
         let tools = try XCTUnwrap(arguments.firstIndex(of: "--tools"))
         XCTAssertEqual(arguments[tools + 1], "Read,Edit,Write,Glob,Grep")
         XCTAssertFalse(arguments.contains("--strict-mcp-config"), "no tool server, no MCP config")
     }
 
+    /// Claude Code has no command sandbox on Windows, and its rules name `C:\x` as `//c/x`.
+    func testOnWindowsClaudeGetsNoShellAndTheFolderIsStillShielded() throws {
+        let worker = CommandWorkerRun(tools: launch, shielded: ["C:/Users/me/project/.git", "D:\\Work [1]\\secret.env"])
+        for (access, shielded) in [(ExecutionAccess.inPlace, nil), (.scratch, "C:/Users/me/original")] {
+            let arguments = CommandPlan.arguments(for: .claude, access: access, options: CLIRunOptions(worker: worker),
+                                                  shielded: shielded, rules: .windows)
+            let tools = try XCTUnwrap(arguments.firstIndex(of: "--tools"))
+            XCTAssertEqual(arguments[tools + 1], "Read,Edit,Write,Glob,Grep")
+            let settings = try settings(in: arguments)
+            XCTAssertNil(settings["sandbox"], "Asking for a sandbox that is not there would let commands run without one.")
+            let deny = try XCTUnwrap((settings["permissions"] as? [String: Any])?["deny"] as? [String])
+            XCTAssertEqual(deny, access == .inPlace
+                ? ["Read(//c/Users/me/project/.git)", "Read(//c/Users/me/project/.git/**)",
+                   "Read(//d/Work ?1?/secret.env)", "Read(//d/Work ?1?/secret.env/**)"]
+                : ["Read(//c/Users/me/original)", "Read(//c/Users/me/original/**)"])
+        }
+    }
+
+    func testAFolderNoRuleCanNameStopsTheRun() {
+        func refused(_ path: String, _ access: ExecutionAccess = .scratch) -> String? {
+            CommandPlan.unshieldablePath(for: .claude, access: access, options: CLIRunOptions(), shielded: path, rules: .windows)
+        }
+        for path in ["\\\\server\\share\\project", "//server/share/project", "/Users/me/project", "C:project", "project"] {
+            XCTAssertEqual(refused(path), path)
+            XCTAssertNil(refused(path, .readOnly), "A run without tools reads nothing.")
+            XCTAssertNil(CommandPlan.unshieldablePath(for: .claude, access: .scratch, options: CLIRunOptions(), shielded: path, rules: .posix),
+                         "Mac and Linux are unchanged.")
+        }
+        XCTAssertNil(refused("C:/Users/me/project"))
+        XCTAssertNil(refused("C:\\Users\\me\\project"))
+    }
+
     func testOtherAccessLevelsAreUnchanged() throws {
-        let scratch = CommandPlan.arguments(for: .claude, access: .scratch, shielded: "/Users/me/original")
+        let scratch = CommandPlan.arguments(for: .claude, access: .scratch, shielded: "/Users/me/original", rules: .posix)
         let deny = try XCTUnwrap((try settings(in: scratch)["permissions"] as? [String: Any])?["deny"] as? [String])
         XCTAssertEqual(deny, ["Read(//Users/me/original)", "Read(//Users/me/original/**)"])
         let staged = CommandPlan.arguments(for: .claude, access: .stagedWrite, shielded: "/Users/me/original")
@@ -85,7 +117,11 @@ final class CommandWorkerRunTests: XCTestCase {
         defer { try? fm.removeItem(at: fixture) }
         // Exercise both spellings even when the system temp directory has no aliases.
         let root = fixture.appendingPathComponent("alias", isDirectory: true)
+        #if os(Windows)
+        try WindowsFileFixture.junction(at: root, to: target)
+        #else
         try fm.createSymbolicLink(at: root, withDestinationURL: target)
+        #endif
         let area = root.appendingPathComponent(RoomWorkspace.areaName, isDirectory: true)
         for folder in [".git", "src", "\(RoomWorkspace.areaName)/mine", "\(RoomWorkspace.areaName)/other"] {
             try fm.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)

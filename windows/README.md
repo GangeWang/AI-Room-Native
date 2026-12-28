@@ -7,7 +7,35 @@ Windows 原生重寫：**WinUI 3（Windows App SDK 2.6）＋ .NET 10**，不用 
 - 送給模型的提示詞：[docs/PROMPTS.md](../docs/PROMPTS.md)。兩個平台送出相同的內容。
 - 發版：tag 用 `windows-v<版本>`，不能標成 Latest，原因見 [docs/RELEASING.md](../docs/RELEASING.md)。
 
-## 目前範圍
+## 使用共用 Swift 核心的 Windows x64 候選版
+
+新介面位於 [AIROOMDesktop](AIROOMDesktop/README.md)，以 AIROOMClient 透過標準輸入輸出連接 `airoom-host.exe`。第一次建置前請讀[建置環境](Scripts/Packaging/README.md#建置環境)。已有本機 ZIP 和摘要檔，可直接依[封裝與離線驗收說明](Scripts/Packaging/README.md)驗收，無須重建。
+
+用 Windows x64 PowerShell 7.5 以上執行。位於儲存庫根目錄時可直接貼上。若在其他目錄，依提示輸入含 `Package.swift` 和 `windows` 的根目錄路徑，可用完整或相對路徑。含空白或中文也請直接輸入，不加引號。
+
+~~~powershell
+$repo = $PWD.ProviderPath
+$entry = 'windows/Scripts/New-DesktopPackage.ps1'
+if (!(Test-Path -LiteralPath (Join-Path $repo $entry) -PathType Leaf)) {
+    $repo = (Get-Item -LiteralPath (Read-Host '儲存庫根目錄') -ErrorAction Stop).FullName
+}
+if (!(Test-Path -LiteralPath (Join-Path $repo 'Package.swift') -PathType Leaf)) { throw '找不到 Package.swift，請核對儲存庫根目錄。' }
+$pack = (Get-Item -LiteralPath (Join-Path $repo $entry) -ErrorAction Stop).FullName
+$scripts = Split-Path -Parent $pack
+$build = [IO.Directory]::CreateTempSubdirectory('ar-').FullName
+$dist = Join-Path $build 'dist'
+& $pack -ScratchPath (Join-Path $build 'b') -Destination $dist
+~~~
+
+每次建置使用新的本機暫存目錄，可能需要下載相依套件。若要保留成品，請將 `$dist` 下的 ZIP 和同名 `.zip.sha256` 一起另存。建置成功後，保留這個 PowerShell 工作階段，接著[核對 ZIP](Scripts/Packaging/README.md#核對-zip-解壓後的程式)。
+
+- [離線跑全量測試](Scripts/windows-tests.md) 會核對 Swift 案例、WinUI x64、.NET 用戶端和實際宿主。先備妥 SwiftPM 和 NuGet 快取，再於儲存庫根目錄執行說明中含 `--offline` 的測試命令。
+- [隔離試用與切換演練](Scripts/Packaging/README.md) 可以驗證完整 ZIP、獨立資料夾啟動、合成舊檔中斷復原與退回。
+- [切換和退回說明](Scripts/Packaging/Cutover.zh-Hant.md) 也隨 ZIP 提供。雙擊程式會使用目前帳號的資料，隔離驗收請使用測試腳本。
+
+下列章節保留舊 .NET 核心的建置方式，供交接及退回核對。舊版的專案和資料位置不適用於上方候選版。
+
+## 舊版範圍
 
 兩個平台的行為已對齊（平台差別見下節）；首次公開 release 為 `windows-v0.2.111`。
 
@@ -27,31 +55,22 @@ Windows 原生重寫：**WinUI 3（Windows App SDK 2.6）＋ .NET 10**，不用 
 - **密碼匯出／匯入**：與 macOS 相同的檔案格式，可跨平台搬資料（登入憑證不包含在內）。
 - **加密**：狀態與附件以 AES-256-GCM 加密，金鑰由 DPAPI 保護，只存在這台電腦。
 
-## 從原始碼建置
+## 從原始碼建置舊版
 
-需要 .NET 10 SDK（`winget install Microsoft.DotNet.SDK.10`）與 git。
+需要 .NET 10 SDK（`winget install Microsoft.DotNet.SDK.10`）與 Git。若只要演練退回，請直接用[合成舊檔與舊核心回讀](Scripts/Packaging/README.md#以舊版資料格式演練)，不必啟動舊版。
 
-```powershell
-cd windows
-powershell -File Scripts\fetch-assets.ps1   # 下載並驗證原版立繪素材（可略，缺圖時顯示名字首字）
-powershell -File Scripts\build.ps1          # 建置＋單元測試
-powershell -File Scripts\build.ps1 -Publish # 另外發布 win-x64 到 dist\AIROOM\
-```
+以下命令都從儲存庫的 `windows` 子目錄執行。只編譯舊版桌面程式可用 `dotnet build ./AIROOMApp/AIROOMApp.csproj -c Release -r win-x64 -p:Platform=x64`。此版的 `AIROOMNative.slnx` 未包含舊版桌面程式。立繪由專案直接引用儲存庫內的共用素材。
 
-手動等效命令：
+**隔離驗收請勿執行以下舊版操作。** 這些操作會使用目前帳號的登入或資料。
 
-```powershell
-dotnet build AIROOMNative.slnx
-dotnet test AIROOMCore.Tests/AIROOMCore.Tests.csproj
-dotnet run --project AIROOMApp
-```
-
-設定 `AIROOM_LIVE_CLI=1` 再跑 `dotnet test`，會另外測試已登入的官方 CLI 與實機管線（直播、專案流程等，不會改工作資料夾外的檔案）。
+- `dotnet test AIROOMCore.Tests/AIROOMCore.Tests.csproj` 包含兩項 [ZCode 實機測試](AIROOMCore.Tests/ZCodeAppServerLiveTests.cs)。即使 `AIROOM_LIVE_CLI=0` 仍會嘗試讀取登入憑證，環境齊全時還會真的發送請求。設為 `1` 會另外啟用專案和圓桌的實機測試。
+- `& ./Scripts/build.ps1` 會建置解決方案並執行上述測試。附加 `-Publish` 會再將舊版桌面程式輸出到 `dist\AIROOM\`，請先保留舊安裝。
+- `dotnet run --project AIROOMApp` 會啟動舊程式並開啟目前帳號的資料。
 
 程式結構：
 
 - `AIROOMCore/`：不依賴介面的核心邏輯（流程、提示詞、加密存檔、CLI 執行、直播舞台、VTS client），
-  對應共用核心 `core/Sources/AIROOMCore`，有完整單元測試（221 個，案例與 macOS 測試套件對譯）。
+  對應共用核心 `core/Sources/AIROOMCore`。舊版測試在 [AIROOMCore.Tests](AIROOMCore.Tests)。
 - `AIROOMApp/`：WinUI 3 介面與應用狀態。
 
 ## 和 macOS 版的差別
@@ -66,7 +85,7 @@ dotnet run --project AIROOMApp
 
 ## 隱私與安全
 
-- AIROOM 不讀取、也不保存任何官方 CLI 的登入憑證；登入一律在終端機使用官方流程。
+- 請用各家官方流程登入。舊版檢查 ZCode 登入狀態或執行 ZCode 任務時，會[讀取 ZCode 桌面版的共用登入資料](AIROOMCore/ZCode.cs)。
 - 對話、人物卡與設定只存在這台電腦：`%APPDATA%\AIROOMNative`，以 DPAPI 保護的金鑰加密。
 - 送給成員程式的內容會送到對應的服務商（Anthropic、OpenAI、Z.AI）。
 - CLI 程序的環境變數採白名單制：你的 API 金鑰、cookie、雲端憑證不會被帶進成員的程序。

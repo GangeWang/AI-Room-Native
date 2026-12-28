@@ -1,0 +1,49 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Projects.ProjectHeader"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <Border BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,0,0,1" Padding="28,14">
+        <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}">
+            <StackPanel Spacing="10">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="1">
+                        <TextBlock x:Name="TitleText" Style="{StaticResource StudioDialogTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
+                        <TextBlock x:Name="FolderText" Style="{StaticResource StudioCaption}" FontFamily="Consolas, Microsoft JhengHei UI" TextWrapping="NoWrap"
+                                   TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock x:Name="CountText" Style="{StaticResource StudioCaption}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <Button x:Name="ResumeButton" Style="{StaticResource StudioButton}" Click="OnResume" />
+                        <Button x:Name="PauseButton" Style="{StaticResource StudioButton}" Click="OnPause" />
+                        <Button x:Name="StopButton" Style="{StaticResource StudioDangerButton}" Click="OnStop" />
+                    </StackPanel>
+                </Grid>
+                <Grid x:Name="OtherProject" ColumnSpacing="10" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="RunningText" VerticalAlignment="Center" Style="{StaticResource StudioCaption}"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                    <Button x:Name="ShowRunning" Grid.Column="1" Style="{StaticResource StudioButton}" Click="OnShowRunning" />
+                </Grid>
+                <controls:StudioSteps x:Name="Steps" />
+                <Grid x:Name="Activity" ColumnSpacing="8" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ProgressRing Width="14" Height="14" MinWidth="14" MinHeight="14" VerticalAlignment="Top" Margin="0,2,0,0" AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock x:Name="ActivityText" Grid.Column="1" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioInkBrush}"
+                               AutomationProperties.LiveSetting="Polite" />
+                </Grid>
+            </StackPanel>
+        </controls:CenteredContent>
+    </Border>
+</UserControl>

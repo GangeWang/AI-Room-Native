@@ -155,7 +155,7 @@ final class ZCodeInputTests: XCTestCase {
         return try ZCode.runTurn(inspector: FixtureInspector(), executable: app, auth: auth, prompt: "Read both", cwd: folder,
             options: CLIRunOptions(effort: "low", attachments: files), access: .readOnly,
             environment: ["HOME": folder.path], cancellation: CLIRunCancellation(), delivered: delivered,
-            onUpdate: { _ in }, runtimeOverride: .init(executable: URL(fileURLWithPath: "/bin/sh"), isElectron: false))
+            onUpdate: { _ in }, runtimeOverride: .init(executable: TestProgram.shell, isElectron: false))
     }
 
     func testTruncatedURLBeforeResultDoesNotLosePendingRequest() throws {
@@ -169,7 +169,7 @@ final class ZCodeInputTests: XCTestCase {
         try Data(stub.utf8).write(to: script)
         let auth = ZCode.Auth(token: "", deviceMid: "", builtinFile: folder.appendingPathComponent("fixture.json"),
                               basedOnRevision: "fixture", modelIDs: [ZCode.defaultModel], appVersion: "4.2.0")
-        let server = ZCodeAppServer(runtime: .init(executable: URL(fileURLWithPath: "/bin/sh"), isElectron: false),
+        let server = ZCodeAppServer(runtime: .init(executable: TestProgram.shell, isElectron: false),
                                     script: script, cwd: folder, auth: auth, access: .readOnly,
                                     environment: ["HOME": folder.path])
         let cancellation = CLIRunCancellation()

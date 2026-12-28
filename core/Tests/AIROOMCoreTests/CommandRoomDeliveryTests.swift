@@ -66,7 +66,7 @@ final class CommandRoomDeliveryTests: XCTestCase {
     }
 
     override func setUp() async throws {
-        try XCTSkipUnless(fm.isExecutableFile(atPath: "/usr/bin/git"), "git is not installed")
+        try XCTSkipUnless(fm.isExecutableFile(atPath: GitProcessRunner.installed.path), "git is not installed")
         var folder = fm.temporaryDirectory.appendingPathComponent("airoom-deliver-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         folder = URL(fileURLWithPath: WorktreePath.resolve(folder.path, hops: 0)!, isDirectory: true)

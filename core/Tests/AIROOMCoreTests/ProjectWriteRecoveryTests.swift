@@ -35,6 +35,21 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
                        store: store, host: host, flows: ProjectFlowCoordinator(state: host, services: services))
     }
 
+    private func interruptCleanup(_ writer: WorkspaceStaging, round: UUID, source: URL) throws {
+        #if os(Windows)
+        // WindowsTree.remove uses native deletion, not the FileManager test double.
+        // Hold the actual journal only from commit until the attempted cleanup.
+        let journal = writer.stageDirectory(round).appendingPathComponent("write-back.json")
+        var release: (() -> Void)?
+        defer { release?() }
+        try writer.writeBack(id: round, original: source, remembers: true) {
+            release = try WindowsFileFixture.denyDeletion(of: journal)
+        }
+        #else
+        try writer.writeBack(id: round, original: source, remembers: true)
+        #endif
+    }
+
     /// Leave a real journal by failing its final removal. Reconstruct the earlier interruption point
     /// by restoring just the second destination and the receipt from the transaction's frozen inputs.
     private func interrupted(partial: Bool = false, pending: Bool = false, prior: Bool = false,
@@ -64,7 +79,7 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         let writer = try WorkspaceStaging(storage: folder, copies: WorkspaceCopies(manager: failure))
         let journal = stage.appendingPathComponent("write-back.json")
         try beforeWrite(source)
-        XCTAssertThrowsError(try writer.writeBack(id: round.id, original: source, remembers: true)) { error in
+        XCTAssertThrowsError(try interruptCleanup(writer, round: round.id, source: source)) { error in
             guard case WorkspaceError.recoveryRequired(let path) = error else { return XCTFail("\(error)") }
             XCTAssertEqual(path, journal.path)
         }
@@ -763,7 +778,7 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         failure.fails = true
         let writer = try WorkspaceStaging(storage: folder, copies: WorkspaceCopies(manager: failure))
         try write("owner", to: b.source.appendingPathComponent("extra.txt"))
-        XCTAssertThrowsError(try writer.writeBack(id: XCTUnwrap(b.flow.activeRound?.id), original: b.source, remembers: true))
+        XCTAssertThrowsError(try interruptCleanup(writer, round: XCTUnwrap(b.flow.activeRound?.id), source: b.source))
         XCTAssertNil(b.text("sample.txt"))
         XCTAssertEqual(b.text("new.txt"), "fresh")
         return try restart(store, b)
@@ -970,7 +985,19 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
 
     func testInterruptedReceiptRestorationKeepsTheJournalForRetry() async throws {
         let a = try await interrupted(prior: true)
+        try checkReceiptRetry(a, failure: FailedReceiptRestore())
+    }
+
+    #if os(Windows)
+    func testRetryIfReceiptWasDisplacedButReplacementNotInstalled() async throws {
+        let a = try await interrupted(prior: true)
         let failure = FailedReceiptRestore()
+        failure.afterDisplacement = true
+        try checkReceiptRetry(a, failure: failure)
+    }
+    #endif
+
+    private func checkReceiptRetry(_ a: Attempt, failure: FailedReceiptRestore) throws {
         let recovery = ProjectWriteRecovery(root: a.store.root, flow: a.b.flow, copies: WorkspaceCopies(manager: failure))
         let seen = try XCTUnwrap(recovery.notice())
         XCTAssertThrowsError(try recovery.resolve(seen, manual: false) { _ in XCTFail("Unexpected cleanup") })
@@ -992,6 +1019,10 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         // Reconstruct the point just before the first receipt swap.
         try fm.moveItem(at: displaced, to: root.appendingPathComponent("earlier"))
         let failure = FailedReceiptRestore()
+        #if os(Windows)
+        // Fail the install, not the move of the old receipt out of the way.
+        failure.afterDisplacement = true
+        #endif
         let recovery = ProjectWriteRecovery(root: a.store.root, flow: a.b.flow, copies: WorkspaceCopies(manager: failure))
         let notice = try XCTUnwrap(recovery.notice())
         XCTAssertTrue(notice.canRecordCompletedWrite)
@@ -1078,6 +1109,19 @@ private struct FailedRoundScan: ProjectWriteFiles {
 
 private final class FailedReceiptRestore: FileManager, @unchecked Sendable {
     var attempted = false
+    #if os(Windows)
+    // Native copying bypasses FileManager, but publishing the new receipt uses moveItem.
+    var afterDisplacement = false
+    override func moveItem(at source: URL, to destination: URL) throws {
+        let replacing = source.lastPathComponent == "written"
+        let installing = source.lastPathComponent.hasPrefix("install-") && destination.lastPathComponent == "written"
+        if afterDisplacement ? installing : replacing {
+            attempted = true
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        try super.moveItem(at: source, to: destination)
+    }
+    #else
     override func moveItem(at source: URL, to destination: URL) throws {
         if source.lastPathComponent.hasPrefix("install-"), destination.lastPathComponent == "written" {
             attempted = true
@@ -1092,4 +1136,5 @@ private final class FailedReceiptRestore: FileManager, @unchecked Sendable {
         }
         try super.copyItem(at: source, to: destination)
     }
+    #endif
 }

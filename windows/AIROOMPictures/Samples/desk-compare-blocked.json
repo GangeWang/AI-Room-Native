@@ -1,0 +1,245 @@
+{
+  "attachments" : {
+
+  },
+  "key" : "Claude Code",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "Claude Code",
+      "lists" : {
+        "messages" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000100",
+            "00000000-0000-4000-8000-000000000101",
+            "00000000-0000-4000-8000-000000000102",
+            "00000000-0000-4000-8000-000000000103"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000100" : {
+              "attachments" : [
+
+              ],
+              "body" : "幫我列出來",
+              "createdAt" : 1798160400000,
+              "id" : "00000000-0000-4000-8000-000000000100",
+              "isOwn" : true
+            },
+            "00000000-0000-4000-8000-000000000101" : {
+              "attachments" : [
+
+              ],
+              "body" : "好了",
+              "createdAt" : 1798160460000,
+              "id" : "00000000-0000-4000-8000-000000000101",
+              "isOwn" : false,
+              "modelUsed" : "sample"
+            },
+            "00000000-0000-4000-8000-000000000102" : {
+              "attachments" : [
+
+              ],
+              "body" : "改首頁",
+              "createdAt" : 1798160520000,
+              "id" : "00000000-0000-4000-8000-000000000102",
+              "isOwn" : true
+            },
+            "00000000-0000-4000-8000-000000000103" : {
+              "attachments" : [
+
+              ],
+              "body" : "改好了",
+              "createdAt" : 1798160580000,
+              "id" : "00000000-0000-4000-8000-000000000103",
+              "isOwn" : false
+            }
+          }
+        },
+        "topics" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000001" : {
+              "id" : "00000000-0000-4000-8000-000000000001",
+              "isArchived" : false,
+              "messages" : 4,
+              "title" : "整理發版清單",
+              "updatedAt" : 1798160640000
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "attachmentProblem" : null,
+        "attachments" : [
+
+        ],
+        "canEdit" : true,
+        "canSave" : true,
+        "changes" : null,
+        "comparisonActions" : {
+          "canUndo" : true,
+          "copy" : "C:/範例/data/desk/copies/00000000-0000-4000-8000-000000000001/work",
+          "number" : 1
+        },
+        "comparisonProblem" : "無法比對工作副本，尚未確認變更。禁止存取機密檔案：.env",
+        "draft" : {
+          "after" : "00000000-0000-4000-8000-000000000102",
+          "edit" : 1,
+          "text" : ""
+        },
+        "draftLimit" : 30000,
+        "isBusy" : false,
+        "member" : {
+          "acceptsFiles" : true,
+          "executor" : "Claude Code",
+          "isAvailable" : true,
+          "look" : {
+            "art" : "claudia.webp",
+            "color" : "#d9692f",
+            "executor" : "Claude Code",
+            "face" : {
+              "x" : 0.5,
+              "y" : 0.123,
+              "zoom" : 3.6
+            },
+            "id" : "Claude Code",
+            "name" : "Claude Code",
+            "offsetX" : 0,
+            "offsetY" : 0,
+            "scale" : 1
+          }
+        },
+        "models" : {
+          "canReload" : true,
+          "choices" : [
+            {
+              "id" : "fable",
+              "title" : "Fable"
+            },
+            {
+              "id" : "opus",
+              "title" : "Opus"
+            },
+            {
+              "id" : "sonnet",
+              "title" : "Sonnet"
+            },
+            {
+              "id" : "haiku",
+              "title" : "Haiku"
+            }
+          ],
+          "efforts" : [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "isLoading" : false,
+          "memberDefault" : "",
+          "memberEffort" : ""
+        },
+        "recovery" : null,
+        "topic" : {
+          "canProposeMemories" : true,
+          "continues" : false,
+          "effort" : "",
+          "id" : "00000000-0000-4000-8000-000000000001",
+          "isProposingMemories" : false,
+          "model" : "",
+          "title" : "整理發版清單",
+          "workFolder" : "C:/範例/tea-shop-site"
+        },
+        "withheld" : {
+          "files" : [
+            {
+              "canRelease" : false,
+              "isDirectory" : false,
+              "isReleased" : false,
+              "path" : ".env",
+              "reason" : "sensitivePath"
+            }
+          ],
+          "isLooking" : false
+        }
+      },
+      "view" : "desk"
+    }
+  ],
+  "route" : "desk"
+}

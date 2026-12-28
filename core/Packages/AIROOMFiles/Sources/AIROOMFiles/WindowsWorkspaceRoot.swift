@@ -3,43 +3,98 @@ import Foundation
 import WinSDK
 
 /// Pin directory handles without FILE_SHARE_DELETE while using their paths.
-/// Reject reparse points instead of silently following them into another tree.
+/// Reject reparse points instead of silently following them into another tree,
+/// and short names, which would let `GIT~1` pass for something other than `.git`.
 public final class WorkspaceRoot {
     private let root: URL
     private let directories: [Handle]
 
     private final class Handle {
         let value: HANDLE
+        private var closed = false
         init(_ value: HANDLE) { self.value = value }
-        deinit { CloseHandle(value) }
+
+        func close() {
+            guard !closed else { return }
+            closed = true
+            CloseHandle(value)
+        }
+
+        deinit { close() }
     }
 
+    /// The folder itself may not be a link. A folder above it may, as when a
+    /// developer's files were moved to another drive: the real place is used then.
     public init(_ folder: URL) throws {
-        root = folder.standardizedFileURL
-        var chain: [URL] = []
-        var cursor = root
-        while cursor.path != cursor.deletingLastPathComponent().path {
-            chain.append(cursor)
-            let parent = cursor.deletingLastPathComponent()
-            guard parent.path.count < cursor.path.count else { throw WorkspaceFileError.unsafeFile(folder.path) }
-            cursor = parent
+        guard try Self.open(folder, directory: true) != nil else { throw WorkspaceFileError.missing(folder.path) }
+        guard let landing = WindowsLandingPath.of(folder.path), let (top, names) = PathRules.windows.rooted(landing) else {
+            throw WorkspaceFileError.unsafeFile(folder.path)
         }
-        if chain.isEmpty { chain.append(root) }
-        directories = try chain.reversed().map {
+        root = URL(fileURLWithPath: landing, isDirectory: true)
+        directories = try (0...names.count).map { URL(fileURLWithPath: top + names.prefix($0).joined(separator: "/"), isDirectory: true) }.map {
             guard let directory = try Self.open($0, directory: true) else { throw WorkspaceFileError.missing($0.path) }
             return directory
         }
     }
 
-    private static func failure(_ code: DWORD) -> NSError { NSError(domain: "Win32", code: Int(code)) }
+    /// Pin the spelling a caller will reopen, not just the resolved destination.
+    /// While held, a preview, digest and restore made through that path refer
+    /// to the same file. Release before asking the owner for a decision.
+    public final class ReadLease {
+        private let handles: [Handle]
 
-    private static func open(_ url: URL, directory: Bool = false) throws -> Handle? {
-        let path = try filePath(url)
-        return try path.withCString(encodedAs: UTF16.self) { name in
+        /// Check before converting an external string to a file URL. Foundation
+        /// may otherwise resolve a relative path or query a network share.
+        public static func accepts(_ path: String) -> Bool {
+            let rules = PathRules.windows
+            guard let (drive, names) = rules.rooted(path) else { return false }
+            return !rules.startsWithSeparator(drive) && !names.isEmpty && names.allSatisfy(rules.isPlainName)
+        }
+
+        public init(_ file: URL) throws {
+            guard file.isFileURL, Self.accepts(file.path), let (drive, names) = PathRules.windows.rooted(file.path)
+            else { throw WorkspaceFileError.unsafeFile(file.path) }
+
+            var pins: [Handle] = []
+            var folder = URL(fileURLWithPath: drive, isDirectory: true)
+            for index in names.indices {
+                if index > 0 { folder.appendPathComponent(names[index - 1], isDirectory: true) }
+                guard let handle = try WorkspaceRoot.open(folder, directory: true) else {
+                    throw WorkspaceFileError.missing(folder.path)
+                }
+                pins.append(handle)
+            }
+            let leaf = try WorkspaceRoot.required(file)
+            // Backups reject reparse data even when the tag is not a link.
+            var info = BY_HANDLE_FILE_INFORMATION()
+            guard GetFileInformationByHandle(leaf.value, &info) else { throw failure(GetLastError()) }
+            guard info.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) == 0 else {
+                throw WorkspaceFileError.unsafeFile(file.path)
+            }
+            pins.append(leaf)
+            handles = pins
+        }
+    }
+
+    private static func failure(_ code: DWORD) -> NSError { WindowsFileCalls.failure(code) }
+
+    private static func native(_ url: URL) throws -> String {
+        guard let native = try WindowsLandingPath.extended(url) else { throw WorkspaceFileError.unsafeFile(url.path) }
+        return native
+    }
+
+    private static func open(_ url: URL, directory: Bool = false, removing: Bool = false) throws -> Handle? {
+        return try native(url).withCString(encodedAs: UTF16.self) { name in
             let flags = DWORD(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
             // FILE_READ_ATTRIBUTES alone does not participate in rename exclusion.
-            let access = directory ? DWORD(FILE_LIST_DIRECTORY) | DWORD(FILE_READ_ATTRIBUTES) : DWORD(GENERIC_READ)
-            let share = directory ? DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE) : DWORD(FILE_SHARE_READ)
+            let access: DWORD, share: DWORD
+            if removing {
+                access = DWORD(GENERIC_READ) | DWORD(DELETE)
+                share = 0
+            } else {
+                access = directory ? DWORD(FILE_LIST_DIRECTORY) | DWORD(FILE_READ_ATTRIBUTES) : DWORD(GENERIC_READ)
+                share = directory ? DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE) : DWORD(FILE_SHARE_READ)
+            }
             let raw = CreateFileW(name, access, share, nil, DWORD(OPEN_EXISTING), flags, nil)
             guard raw != INVALID_HANDLE_VALUE, let raw else {
                 let code = GetLastError()
@@ -50,9 +105,10 @@ public final class WorkspaceRoot {
             var value = BY_HANDLE_FILE_INFORMATION()
             guard GetFileInformationByHandle(handle.value, &value) else { throw failure(GetLastError()) }
             let attributes = value.dwFileAttributes
-            guard attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE) == 0,
+            guard attributes & DWORD(FILE_ATTRIBUTE_DEVICE) == 0, try !WindowsFileCalls.isLink(handle.value, attributes: attributes),
                   (attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0) == directory,
                   GetFileType(handle.value) == FILE_TYPE_DISK else { throw WorkspaceFileError.unsafeFile(url.path) }
+            if removing && attributes & DWORD(FILE_ATTRIBUTE_READONLY) != 0 { throw failure(DWORD(ERROR_ACCESS_DENIED)) }
             return handle
         }
     }
@@ -63,21 +119,27 @@ public final class WorkspaceRoot {
     }
 
     private func withParent<T>(_ path: String, create: Bool, _ action: (URL) throws -> T) throws -> T? {
+        try withPinnedParent(path, create: create) { file, _ in try action(file) }
+    }
+
+    private func withPinnedParent<T>(_ path: String, create: Bool, _ action: (URL, [Handle]) throws -> T) throws -> T? {
         let parts = try Self.pathComponents(path)
         var parent = root
         var pins = directories
         for part in parts.dropLast() {
+            guard WindowsLandingPath.isOwnName(part, in: parent) else { throw WorkspaceFileError.unsafeFile(path) }
             parent.appendPathComponent(part, isDirectory: true)
             if let handle = try Self.open(parent, directory: true) { pins.append(handle); continue }
             guard create else { return nil }
-            try filePath(parent).withCString(encodedAs: UTF16.self) { name in
+            try Self.native(parent).withCString(encodedAs: UTF16.self) { name in
                 guard CreateDirectoryW(name, nil) else { throw Self.failure(GetLastError()) }
             }
             guard let handle = try Self.open(parent, directory: true) else { throw WorkspaceFileError.missing(path) }
             pins.append(handle)
         }
         return try withExtendedLifetime(pins) {
-            try action(parent.appendingPathComponent(parts[parts.count - 1], isDirectory: false))
+            guard WindowsLandingPath.isOwnName(parts[parts.count - 1], in: parent) else { throw WorkspaceFileError.unsafeFile(path) }
+            return try action(parent.appendingPathComponent(parts[parts.count - 1], isDirectory: false), pins)
         }
     }
 
@@ -114,7 +176,10 @@ public final class WorkspaceRoot {
     }
 
     public static func readRegularFile(_ url: URL) throws -> (data: Data, identity: WorkspaceIdentity) {
-        let h = try required(url)
+        try readContents(required(url))
+    }
+
+    private static func readContents(_ h: Handle) throws -> (data: Data, identity: WorkspaceIdentity) {
         var info = FILE_ID_INFO()
         guard GetFileInformationByHandleEx(h.value, FileIdInfo, &info, DWORD(MemoryLayout<FILE_ID_INFO>.size)) else {
             throw failure(GetLastError())
@@ -172,8 +237,7 @@ public final class WorkspaceRoot {
     }
 
     private static func create(_ url: URL, _ body: (Handle) throws -> Void) throws {
-        let path = try filePath(url)
-        try path.withCString(encodedAs: UTF16.self) { name in
+        try native(url).withCString(encodedAs: UTF16.self) { name in
             let raw = CreateFileW(name, DWORD(GENERIC_WRITE), 0, nil, DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
             guard raw != INVALID_HANDLE_VALUE, let raw else {
                 let code = GetLastError()
@@ -190,6 +254,90 @@ public final class WorkspaceRoot {
         }
     }
 
+    /// Read only a small, ordinary preference file under the pinned directory.
+    /// A hard link, custom ACL or another stream makes it somebody else's file.
+    public func preference(_ path: String) throws -> (data: Data, identity: WorkspaceIdentity)? {
+        guard Self.isPreferenceName(path) else { throw WorkspaceFileError.unsafeFile(path) }
+        return try withParent(path, create: false) { file -> (data: Data, identity: WorkspaceIdentity)? in
+            guard let handle = try Self.open(file) else { return nil }
+            return try Self.preference(handle, at: path)
+        } ?? nil
+    }
+
+    private static func isPreferenceName(_ path: String) -> Bool {
+        path.hasPrefix(".airoom-") && path.hasSuffix(".json") && PathRules.windows.isPlainName(path)
+    }
+
+    private static func preference(_ file: Handle, at path: String) throws -> (data: Data, identity: WorkspaceIdentity) {
+        var size = LARGE_INTEGER()
+        guard GetFileSizeEx(file.value, &size), (1...4096).contains(size.QuadPart) else {
+            throw WorkspaceFileError.unsafeFile(path)
+        }
+        try WindowsUndoMetadata.requireRestorable(file.value, at: path)
+        return try readContents(file)
+    }
+
+    /// A preference is the one case where the previous, verified record can be
+    /// retired after publication. Neither this nor a failed rollback unlinks by name.
+    public func savePreference(_ bytes: Data, at path: String, replacing old: (data: Data, identity: WorkspaceIdentity)?) throws {
+        guard Self.isPreferenceName(path), (1...4096).contains(bytes.count) else { throw WorkspaceFileError.unsafeFile(path) }
+        let retained = old.map { ($0.data, $0.identity, ".previous-\(UUID())") }
+        try publish(bytes, at: path, preserving: retained, preference: true)
+    }
+
+    /// Publish a new file without ever replacing another entry. When a recovery
+    /// copy is requested, keep the inspected original (including its identity,
+    /// permissions and streams), never a file that later acquired its name.
+    public func publishNew(_ bytes: Data, at path: String,
+                           preserving original: (data: Data, identity: WorkspaceIdentity, name: String)? = nil) throws {
+        try publish(bytes, at: path, preserving: original, preference: false)
+    }
+
+    private func publish(_ bytes: Data, at path: String,
+                         preserving original: (data: Data, identity: WorkspaceIdentity, name: String)?, preference: Bool) throws {
+        let done = try withParent(path, create: false) { target in
+            let folder = target.deletingLastPathComponent()
+            let temporary = folder.appendingPathComponent(".prepared-\(UUID())", isDirectory: false)
+            let raw = try Self.native(temporary).withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(GENERIC_WRITE) | DWORD(DELETE), 0, nil,
+                            DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+            }
+            guard let raw, raw != INVALID_HANDLE_VALUE else { throw Self.failure(GetLastError()) }
+            let pending = Handle(raw)
+            do {
+                try Self.write(bytes, to: pending)
+                guard FlushFileBuffers(raw) else { throw Self.failure(GetLastError()) }
+                if let original {
+                    guard PathRules.windows.isPlainName(original.name),
+                          let previous = try Self.open(target, removing: true) else {
+                        throw WorkspaceFileError.conflict([path])
+                    }
+                    let inspected = try preference ? Self.preference(previous, at: path) : Self.readContents(previous)
+                    guard inspected.identity == original.identity, inspected.data == original.data else {
+                        throw WorkspaceFileError.conflict([path])
+                    }
+                    let retained = folder.appendingPathComponent(original.name, isDirectory: false)
+                    try WindowsRemoval.move(previous.value, to: retained)
+                    do { try WindowsRemoval.move(pending.value, to: target) }
+                    catch {
+                        do { try WindowsRemoval.move(previous.value, to: target) }
+                        catch { throw WorkspaceFileError.recoveryRequired(retained.path) }
+                        throw error
+                    }
+                    if preference { try? WindowsRemoval.remove(previous.value) }
+                } else {
+                    try WindowsRemoval.move(pending.value, to: target)
+                }
+            } catch {
+                // Only the new handle is ours, never a file found by path.
+                try? WindowsRemoval.remove(pending.value)
+                throw error
+            }
+            return true
+        }
+        guard done == true else { throw WorkspaceFileError.missing(path) }
+    }
+
     public static func writeJournal(_ data: Data, to journal: URL) throws {
         try create(journal) { destination in
             try write(data, to: destination)
@@ -197,17 +345,21 @@ public final class WorkspaceRoot {
         }
     }
 
-    private static func copy(_ source: Handle, to destination: URL) throws {
+    private static func copy(_ source: Handle, to destination: URL, preserveDetails: Bool = false) throws {
         try create(destination) { file in
             while true {
                 let bytes = try chunk(source)
-                if bytes.isEmpty { return }
+                if bytes.isEmpty { break }
                 try write(bytes, to: file)
+            }
+            if preserveDetails {
+                try WindowsUndoMetadata.transfer(from: source.value, to: file.value)
             }
         }
     }
 
-    public func saveOriginal(_ path: String, expected: URL, to saved: URL, checkPermissions: Bool) throws {
+    public func saveOriginal(_ path: String, expected: URL, to saved: URL, checkPermissions: Bool,
+                             removing: Bool = false) throws {
         let captured = try withParent(path, create: false) { url in
             guard let actual = try Self.open(url), try Self.same(actual, Self.required(expected)) else {
                 throw WorkspaceFileError.conflict([path])
@@ -215,14 +367,15 @@ public final class WorkspaceRoot {
             guard SetFilePointerEx(actual.value, LARGE_INTEGER(), nil, DWORD(FILE_BEGIN)) else {
                 throw Self.failure(GetLastError())
             }
-            try Self.copy(actual, to: saved)
+            if removing { try WindowsUndoMetadata.requireRestorable(actual.value, at: url.path) }
+            try Self.copy(actual, to: saved, preserveDetails: true)
             return true
         }
         guard captured == true else { throw WorkspaceFileError.conflict([path]) }
     }
 
     public func saveReplacement(_ replacement: URL, to saved: URL, expected: URL?, before: URL?) throws {
-        try Self.copy(Self.required(replacement), to: saved)
+        try Self.copy(Self.required(replacement), to: saved, preserveDetails: true)
     }
 
     private static func matches(_ file: URL, _ expected: URL?) throws -> Bool {
@@ -237,28 +390,173 @@ public final class WorkspaceRoot {
         try withParent(path, create: false) { try Self.matches($0, expected) } ?? (expected == nil)
     }
 
+    private static func install(_ prepared: URL, as file: URL, _ path: String) throws {
+        try native(prepared).withCString(encodedAs: UTF16.self) { from in
+            try native(file).withCString(encodedAs: UTF16.self) { to in
+                guard MoveFileExW(from, to, 0) else {
+                    let code = GetLastError()
+                    if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS { throw WorkspaceFileError.conflict([path]) }
+                    throw failure(code)
+                }
+            }
+        }
+    }
+
+    /// Only the content changes. The file keeps the owner's access rules, its
+    /// attributes and its creation date, so accepting or undoing a change never
+    /// alters who may open it, and there is nothing of that kind to compare.
+    private static func exchange(_ file: URL, for prepared: URL) throws {
+        // Without a second name Windows could lose the old file when it fails halfway.
+        let retained = file.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())")
+        try native(file).withCString(encodedAs: UTF16.self) { old in
+            try native(prepared).withCString(encodedAs: UTF16.self) { new in
+                try native(retained).withCString(encodedAs: UTF16.self) { kept in
+                    guard ReplaceFileW(old, new, kept, 0, nil, nil) else {
+                        let code = GetLastError()
+                        // The one failure that leaves the old file under its second name.
+                        if code == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2, !MoveFileExW(kept, old, 0) {
+                            throw WorkspaceFileError.recoveryRequired(retained.path)
+                        }
+                        throw failure(code)
+                    }
+                    DeleteFileW(kept)
+                }
+            }
+        }
+    }
+
+    /// A deleted file has more than its default stream: access rules, alternate
+    /// streams, attributes and timestamps. Keep the NTFS entry itself until the
+    /// whole write has succeeded. Closing a handle alone never requests deletion.
+    public final class PendingRemovals {
+        private struct Held {
+            let file, expected: Handle
+            let original, retained: URL
+            let revision: WindowsRemoval.Revision
+            let verifyingSnapshot: Bool
+            let pins: [Handle]
+        }
+
+        private let owner: WorkspaceRoot
+        private let journal: URL
+        private var staging: WorkspaceRoot?
+        private var held: [Held] = []
+
+        public init(in owner: WorkspaceRoot, beside journal: URL) {
+            self.owner = owner
+            self.journal = journal
+        }
+
+        public func hold(_ path: String, expected: URL, verifyingSnapshot: Bool = false) throws {
+            // A durable snapshot and its retained original travel together to
+            // recovery. The older in-process transaction has no private snapshot.
+            let parent = verifyingSnapshot ? expected.deletingLastPathComponent() : journal.deletingLastPathComponent()
+            let storage = try staging ?? WorkspaceRoot(parent)
+            staging = storage
+            let item = try owner.withPinnedParent(path, create: false) { original, pins -> Held in
+                let snapshot = try WorkspaceRoot.required(expected)
+                guard let file = try WorkspaceRoot.open(original, removing: true),
+                      try WorkspaceRoot.same(file, snapshot) else { throw WorkspaceFileError.conflict([path]) }
+                if verifyingSnapshot {
+                    try WindowsUndoMetadata.requireRestorable(file.value, at: original.path)
+                    let current = try WindowsRemoval.Revision(file.value)
+                    let saved = try WindowsRemoval.Revision(snapshot.value)
+                    guard current.created == saved.created, current.modified == saved.modified,
+                          (current.attributes ^ saved.attributes) & DWORD(FILE_ATTRIBUTE_HIDDEN) == 0 else {
+                        throw WorkspaceFileError.conflict([path])
+                    }
+                }
+                let name = ".airoom-retained-\(UUID())"
+                var retained = storage.root.appendingPathComponent(name, isDirectory: false)
+                do { try WindowsRemoval.move(file.value, to: retained) }
+                catch let error as NSError where error.domain == "Win32" && error.code == Int(ERROR_NOT_SAME_DEVICE) {
+                    // Keep the exact same entry on its own volume. The worktree
+                    // already ignores private .airoom-UUID temporary files.
+                    // Never identify a retained original by its name alone.
+                    retained = original.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())", isDirectory: false)
+                    try WindowsRemoval.move(file.value, to: retained)
+                }
+                let revision: WindowsRemoval.Revision
+                do { revision = try WindowsRemoval.Revision(file.value) }
+                catch {
+                    do { try WindowsRemoval.move(file.value, to: original) }
+                    catch { throw WorkspaceFileError.recoveryRequired(retained.path) }
+                    throw error
+                }
+                return Held(file: file, expected: snapshot, original: original, retained: retained, revision: revision,
+                            verifyingSnapshot: verifyingSnapshot, pins: pins)
+            }
+            guard let item else { throw WorkspaceFileError.conflict([path]) }
+            held.append(item)
+        }
+
+        public func commit() throws { try finish(removing: true) }
+        public func rollback() throws { try finish(removing: false) }
+
+        private func finish(removing: Bool) throws {
+            var unresolved: [String] = []
+            for item in held.reversed() {
+                defer { item.file.close(); item.expected.close() }
+                do {
+                    for handle in [item.file, item.expected] {
+                        guard SetFilePointerEx(handle.value, LARGE_INTEGER(), nil, DWORD(FILE_BEGIN)) else {
+                            throw WindowsFileCalls.failure()
+                        }
+                    }
+                    guard try WorkspaceRoot.same(item.file, item.expected),
+                          try WindowsRemoval.Revision(item.file.value) == item.revision else {
+                        throw WorkspaceFileError.conflict([item.original.path])
+                    }
+                    if removing {
+                        if item.verifyingSnapshot {
+                            try WindowsUndoMetadata.requireRestorable(item.file.value, at: item.retained.path)
+                        }
+                        try WindowsRemoval.remove(item.file.value)
+                    } else {
+                        try WindowsRemoval.move(item.file.value, to: item.original)
+                    }
+                } catch {
+                    // A newer file at the old name stays there. Give the owner
+                    // the exact place of every original that could not go back.
+                    unresolved.append(item.retained.path)
+                }
+            }
+            held.removeAll()
+            staging = nil
+            if !unresolved.isEmpty { throw WorkspaceFileError.recoveryRequired(unresolved.joined(separator: "\n")) }
+        }
+    }
+
+    /// A rollback can remove a file added before the interruption. Its main
+    /// stream can still match while another writer has added data of its own.
+    private static func removalCandidate(_ file: URL, path: String, expected: URL? = nil) throws -> Handle {
+        guard let handle = try open(file, removing: true) else { throw WorkspaceFileError.conflict([path]) }
+        if let expected, try !same(handle, required(expected)) { throw WorkspaceFileError.conflict([path]) }
+        try WindowsUndoMetadata.requireRestorable(handle.value, at: file.path)
+        return handle
+    }
+
+    /// Check the whole recovery plan before applying its first reverse edit.
+    public func checkRecoveryRemoval(_ path: String) throws {
+        let checked = try withParent(path, create: false) { try Self.removalCandidate($0, path: path) }
+        if checked == nil { throw WorkspaceFileError.conflict([path]) }
+    }
+
     public func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool) throws {
         let found = try withParent(path, create: replacement != nil) { file in
             if let replacement {
                 let temporary = file.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())")
-                try Self.copy(Self.required(replacement), to: temporary)
+                try Self.copy(Self.required(replacement), to: temporary, preserveDetails: expected == nil && checkPermissions)
                 defer { try? TransactionFiles().unlinkIfPresent(temporary) }
                 guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
-                let flags = expected == nil ? DWORD(0) : DWORD(MOVEFILE_REPLACE_EXISTING)
-                try filePath(temporary).withCString(encodedAs: UTF16.self) { from in
-                    try filePath(file).withCString(encodedAs: UTF16.self) { to in
-                        guard MoveFileExW(from, to, flags) else {
-                            let code = GetLastError()
-                            if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS {
-                                throw WorkspaceFileError.conflict([path])
-                            }
-                            throw Self.failure(code)
-                        }
-                    }
-                }
-            } else {
-                guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
-                if expected != nil { try TransactionFiles().unlinkIfPresent(file) }
+                if expected == nil { try Self.install(temporary, as: file, path) } else { try Self.exchange(file, for: temporary) }
+            } else if let expected {
+                // Check again on the same exclusive handle that removes the
+                // addition. In-process rollback also passes through here.
+                let candidate = try Self.removalCandidate(file, path: path, expected: expected)
+                try WindowsRemoval.remove(candidate.value)
+            } else if try Self.open(file) != nil {
+                throw WorkspaceFileError.conflict([path])
             }
             return true
         }

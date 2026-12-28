@@ -204,7 +204,20 @@ final class UnconfirmedState: SavedStateHolding {
 
 /// Empties a folder's `work` and then fails, as when another program keeps a file in `baseline` open.
 final class HalfwayRemoval: FileManager, @unchecked Sendable {
+    #if os(Windows)
+    // Native file removal bypasses FileManager. Hold one file after the rename to interrupt cleanup.
+    private var release: (() -> Void)?
+    var fails = false { didSet { if !fails { release?(); release = nil } } }
+    override func moveItem(at source: URL, to destination: URL) throws {
+        try super.moveItem(at: source, to: destination)
+        if fails && destination.deletingLastPathComponent().lastPathComponent == "discarded" {
+            release = try WindowsFileFixture.denyDeletion(of: destination.appendingPathComponent("work/new.txt"))
+        }
+    }
+    deinit { release?() }
+    #else
     var fails = false
+    #endif
     override func removeItem(at url: URL) throws {
         guard fails else { return try super.removeItem(at: url) }
         let work = url.appendingPathComponent("work", isDirectory: true)

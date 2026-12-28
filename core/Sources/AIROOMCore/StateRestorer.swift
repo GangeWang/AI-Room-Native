@@ -32,7 +32,18 @@ public final class StateRestorer {
     /// Called before `unverifiedCopy` changes.
     public var onChange: (() -> Void)?
     /// The unverified safety copy the owner is asked about.
-    public private(set) var unverifiedCopy: URL? { willSet { onChange?() } }
+    public private(set) var unverifiedCopy: URL? {
+        willSet { onChange?() }
+        didSet {
+            #if os(Windows)
+            // A second request can have the same path. Only its lifetime matters.
+            questionID = unverifiedCopy.map { _ in UUID() }
+            #endif
+        }
+    }
+    #if os(Windows)
+    private(set) var questionID: UUID?
+    #endif
 
     /// `fileAccess` defaults to the platform's own way of reading a picked file.
     public init(fileAccess: (any ScopedFileAccess)? = nil) {

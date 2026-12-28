@@ -29,6 +29,10 @@ import Foundation
     }
 
     public var unverifiedCopy: URL? { restorer.unverifiedCopy }
+    #if os(Windows)
+    /// Never admit a reentrant answer from a synchronous change observer.
+    package var restoreQuestionID: String? { isRestoring ? nil : restorer.questionID?.uuidString }
+    #endif
     public var onChange: (() -> Void)? {
         get { restorer.onChange }
         set { restorer.onChange = newValue }

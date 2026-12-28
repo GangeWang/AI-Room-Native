@@ -7,16 +7,23 @@ final class AntigravityFeedbackTests: XCTestCase {
         let dir = fm.temporaryDirectory.appendingPathComponent("agy-feedback-\(UUID())")
         try fm.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: dir) }
-        let script = dir.appendingPathComponent("agy")
+        var script = dir.appendingPathComponent("agy")
         let log = dir.appendingPathComponent("turns")
+        #if os(Windows)
+        // Git's sh can mount each distinct Windows temp folder as /tmp.
+        // Resolve the alias before comparing the directories and checking cleanup.
+        let printTemp = #"cygpath -am "$TMPDIR""#
+        #else
+        let printTemp = #"echo "$TMPDIR""#
+        #endif
         try Data("""
         #!/bin/sh
         cat >/dev/null
         test "$TMPDIR" = "$TEMP" && test "$TMP" = "$TEMP" && test -d "$TMPDIR" || exit 3
-        echo "$TMPDIR" >> "\(log.path)"
+        \(printTemp) >> "\(log.path)"
         echo '{"event":"result","result":{"status":"SUCCESS","response":"  ","num_turns":1}}'
         """.utf8).write(to: script)
-        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         runner.setDefaults(.claude, executor: .antigravity, model: "", effort: "")
         for lang in InterfaceLanguage.allCases {
@@ -39,6 +46,9 @@ final class AntigravityFeedbackTests: XCTestCase {
         XCTAssertEqual(paths.count, 2, "An empty success without an echoed id must not replay history")
         XCTAssertEqual(Set(paths).count, 2)
         for path in paths {
+            #if os(Windows)
+            XCTAssertTrue(URL(fileURLWithPath: path).lastPathComponent.hasPrefix("airoom-agy-"))
+            #endif
             XCTAssertNotEqual(path, fm.temporaryDirectory.path)
             XCTAssertFalse(fm.fileExists(atPath: path))
         }

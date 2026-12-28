@@ -1,0 +1,148 @@
+{
+  "answers" : {
+
+  },
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "interrupted" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "members" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "canDelete" : true,
+        "canEdit" : true,
+        "canRun" : true,
+        "deletionProblem" : null,
+        "isRunning" : false,
+        "isTalking" : false,
+        "levels" : [
+          {
+            "detail" : "每項任務和每輪成果都有人檢查；重要的活，呼叫次數多",
+            "id" : "deep",
+            "title" : "深入複核"
+          },
+          {
+            "detail" : "只檢查每輪的匯總成果；大多數情況",
+            "id" : "standard",
+            "title" : "標準複核"
+          },
+          {
+            "detail" : "不安排例行複核，每輪由你決定要不要檢查；最省呼叫",
+            "id" : "fast",
+            "title" : "快速推進"
+          }
+        ],
+        "maxWaivers" : 2,
+        "olderCount" : 0,
+        "runningProject" : null,
+        "steps" : [
+          "討論",
+          "定負責人",
+          "方案",
+          "執行",
+          "驗收",
+          "完成"
+        ]
+      },
+      "view" : "projects"
+    }
+  ],
+  "route" : "projects"
+}

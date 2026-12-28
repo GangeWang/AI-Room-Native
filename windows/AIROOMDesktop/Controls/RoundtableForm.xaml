@@ -1,0 +1,62 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Controls.RoundtableForm"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False">
+    <Border Style="{StaticResource StudioPanel}">
+        <StackPanel Spacing="12">
+            <TextBlock x:Name="Heading" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level1" />
+            <StackPanel Spacing="4">
+                <SelectorBar x:Name="Kinds" SelectionChanged="OnKind" Margin="-12,0,0,0" />
+                <TextBlock x:Name="KindDetail" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBox x:Name="TitleBox" TextChanged="OnTyped" />
+            <TextBox x:Name="MaterialBox" AcceptsReturn="True" TextWrapping="Wrap" Height="150" ScrollViewer.VerticalScrollBarVisibility="Auto" TextChanged="OnMaterial" />
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="AttachButton" Style="{StaticResource StudioButton}" Click="OnAttach" />
+                <TextBlock x:Name="FileNames" Grid.Column="1" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                <Button x:Name="ClearButton" Grid.Column="2" Style="{StaticResource StudioQuietButton}" Click="OnClear" />
+            </Grid>
+            <TextBlock x:Name="Problem" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioDangerTextBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Assertive" />
+            <StackPanel Spacing="6">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="FolderBox" TextChanged="OnFolder" />
+                    <Button x:Name="ChooseButton" Grid.Column="1" Style="{StaticResource StudioButton}" Click="OnChooseFolder" />
+                </Grid>
+                <HyperlinkButton x:Name="Suggestion" Padding="0" Visibility="Collapsed" Click="OnSuggestion" />
+                <TextBlock x:Name="FolderNote" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
+                <controls:WithheldFilesNotice x:Name="Withheld" Visibility="Collapsed" />
+            </StackPanel>
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="MembersLabel" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                <controls:StudioWrapPanel x:Name="Members" Grid.Column="1" />
+            </Grid>
+            <ComboBox x:Name="Lead" Width="240" DisplayMemberPath="Name" SelectionChanged="OnLead" />
+            <CheckBox x:Name="PeerReview" Click="OnPeerReview" />
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Footnote" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button x:Name="CancelButton" Grid.Column="1" Style="{StaticResource StudioButton}" Click="OnCancel" />
+                <Button x:Name="StartButton" Grid.Column="2" Style="{StaticResource StudioPrimaryButton}" Click="OnStart" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</UserControl>

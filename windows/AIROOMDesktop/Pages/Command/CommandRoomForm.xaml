@@ -1,0 +1,50 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Command.CommandRoomForm"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    xmlns:local="using:AIROOM.Desktop.Pages.Command"
+    IsTabStop="False">
+
+    <ScrollViewer>
+        <controls:CenteredContent ContentWidth="660" Margin="24">
+            <Border Style="{StaticResource StudioPanel}" Padding="22,20" VerticalAlignment="Top">
+                <StackPanel Spacing="16">
+                    <TextBlock x:Name="Heading" Style="{StaticResource StudioDialogTitle}" AutomationProperties.HeadingLevel="Level1" />
+                    <Grid ColumnSpacing="14" RowSpacing="12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="FolderLabel" Style="{StaticResource StudioSubtitle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        <Grid Grid.Column="1" ColumnSpacing="8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBox x:Name="FolderBox" PlaceholderText="C:\Projects\…" TextChanged="OnTyped" />
+                            <Button x:Name="ChooseButton" Grid.Column="1" Click="OnChooseFolder" />
+                        </Grid>
+                        <TextBlock x:Name="NameLabel" Grid.Row="1" Style="{StaticResource StudioSubtitle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        <TextBox x:Name="NameBox" Grid.Row="1" Grid.Column="1" />
+                        <TextBlock x:Name="CommanderLabel" Grid.Row="2" Style="{StaticResource StudioSubtitle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        <ComboBox x:Name="CommanderBox" Grid.Row="2" Grid.Column="1" MinWidth="220" SelectionChanged="OnCommander" />
+                        <TextBlock x:Name="MembersLabel" Grid.Row="3" Style="{StaticResource StudioSubtitle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        <local:CommandMemberPicker x:Name="Members" Grid.Row="3" Grid.Column="1" Margin="-6,0,0,0" />
+                        <TextBlock x:Name="BudgetLabel" Grid.Row="4" Style="{StaticResource StudioSubtitle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        <local:CommandBudgetBox x:Name="Budget" Grid.Row="4" Grid.Column="1" />
+                        <TextBlock x:Name="GoalLabel" Grid.Row="5" Style="{StaticResource StudioSubtitle}" HorizontalAlignment="Right" Margin="0,7,0,0" />
+                        <TextBox x:Name="GoalBox" Grid.Row="5" Grid.Column="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="124" MaxHeight="280" ScrollViewer.VerticalScrollBarVisibility="Auto" TextChanged="OnTyped" />
+                    </Grid>
+                    <StackPanel Spacing="6">
+                        <TextBlock x:Name="Terms" Style="{StaticResource StudioCaption}" />
+                        <TextBlock x:Name="WithoutTools" Style="{StaticResource StudioCaption}" />
+                        <TextBlock x:Name="Problem" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioWarningTextBrush}" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button x:Name="CancelButton" Click="OnCancel" />
+                        <Button x:Name="CreateButton" Style="{StaticResource StudioPrimaryButton}" Click="OnCreate" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </controls:CenteredContent>
+    </ScrollViewer>
+</UserControl>

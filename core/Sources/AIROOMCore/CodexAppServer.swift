@@ -1,4 +1,6 @@
+import AIROOMFiles
 import Foundation
+
 /// A bounded, fail-closed adapter for Codex's documented stdio JSONL app-server API.
 /// AIROOM owns the cross-agent history; a fresh *ephemeral* Codex thread is used
 /// for each call so a previous Codex-only thread cannot silently double-inject
@@ -15,10 +17,18 @@ public struct CodexServerWire {
     public private(set) var resumeRefused = false
     /// Images from completed `imageGeneration` items, in order.
     public private(set) var images: [GeneratedImagePayload] = []
+    /// What thread/start must report as its sandbox, where that is checked.
+    private let requiredSandbox: String?
 
     public enum Stage: Equatable { case initialize, startThread, startTurn, waiting, finished }
 
-    public init() {}
+    public init() { requiredSandbox = nil }
+
+    /// Codex on Windows turns "workspace-write" into "read-only" without an error
+    /// when its sandbox was never set up there, but reports what it really uses.
+    init(access: ExecutionAccess, rules: PathRules = .current) {
+        requiredSandbox = rules == .windows ? (access.writes ? "workspaceWrite" : "readOnly") : nil
+    }
 
     public static func request(id: Int, method: String, params: [String: Any]) throws -> Data {
         try jsonLine(["id": id, "method": method, "params": params])
@@ -66,6 +76,10 @@ public struct CodexServerWire {
                 guard let thread = result["thread"] as? [String: Any],
                       let value = thread["id"] as? String, !value.isEmpty else {
                     failure = RuntimeNote.codexNoThread.text()
+                    return nil
+                }
+                if let requiredSandbox, (result["sandbox"] as? [String: Any])?["type"] as? String != requiredSandbox {
+                    failure = RuntimeNote.codexSandboxMissing.text()
                     return nil
                 }
                 threadID = value
@@ -232,7 +246,7 @@ public final class CodexAppServerRunner: Sendable {
         var stream = ProcessOutput(stdout: output, stderr: errors)
         var stderrData = Data()
 
-        var wire = CodexServerWire()
+        var wire = CodexServerWire(access: access)
         try input.write(contentsOf: CodexServerWire.request(
             id: 1, method: "initialize", params: [
                 "clientInfo": ["name": "airoom_native", "title": "AI Room Native", "version": "0.2.0"]
@@ -284,7 +298,18 @@ public final class CodexAppServerRunner: Sendable {
                 }
                 if let text = wire.receive(line) { onUpdate(PrivacyGuard.redact(text)) }
                 if let failure = wire.failure {
+                    #if os(Windows)
+                    // A delayed response to thread/resume can arrive after turn/start.
+                    // Never send that turn again, or retry a temporary service failure.
+                    if !sentTurn, wire.stage == .startThread, wire.resumeRefused, wire.reply.isEmpty, wire.images.isEmpty,
+                       let id = options.session?.resumeID,
+                       let error = frame["error"] as? [String: Any], let reason = error["message"] as? String,
+                       reason == "not found" || reason == "no rollout found for thread id \(id)" {
+                        throw SessionUnavailable()
+                    }
+                    #else
                     if wire.resumeRefused && options.session?.resumeID != nil { throw SessionUnavailable() }
+                    #endif
                     throw NativeCLIError.processFailed(PrivacyGuard.redact(failure))
                 }
                 if wire.completed {

@@ -59,14 +59,15 @@ public final class LoungeRoomEngine: SavedStateBacked {
         }
         do { try PrivacyGuard.validatePrompt(question) }
         catch { context.services.report(.failure(error)); return false }
-        return dispatch(roomID: roomID, question: question, target: target, displayName: archiveText(.owner), answering: answering)
+        return dispatch(roomID: roomID, question: question, target: target, displayName: archiveText(.owner),
+                        answering: answering, requireSave: context.services.confirmManualSends)
     }
 
     /// Posts a message and lets the members answer. Returns false (with a status line where
     /// there is a reason to show) when nothing was posted, so callers keep what they would send.
     @discardableResult
     public func dispatch(roomID: UUID, question: String, target: MemberID?, displayName: String,
-                         answering: UUID? = nil, reportRejection: Bool = true) -> Bool {
+                         answering: UUID? = nil, reportRejection: Bool = true, requireSave: Bool = false) -> Bool {
         guard state.storageAvailable, !context.services.activity.liveActive, let roomIndex = context.index(of: roomID) else { return false }
         let members = context.presentMembers(in: roomIndex)
         guard !members.isEmpty else {
@@ -78,13 +79,19 @@ public final class LoungeRoomEngine: SavedStateBacked {
             if reportRejection { context.services.report(.failure(error)) }
             return false
         }
+        let previous = requireSave ? archive.rooms[roomIndex] : nil
         let entryID = UUID()
         archive.rooms[roomIndex].entries.append(RoomEntry(id: entryID, speaker: .user, displayName: displayName, body: question))
         archive.rooms[roomIndex].updatedAt = .now
         let mentions = target.map { [$0] } ?? LoungeEngine.mentions(in: question, members: members)
         LoungeEngine.humanSpoke(&archive.rooms[roomIndex].lounge, mentions: mentions,
                                 present: members.map(\.agent), entryID: entryID, answering: answering)
-        persist()
+        if let previous {
+            guard state.persistConfirmed() else {
+                archive.rooms[roomIndex] = previous
+                return false
+            }
+        } else { persist() }
         // A running chat picks the new message up on its next turn.
         if !context.running { start(roomID) }
         return true

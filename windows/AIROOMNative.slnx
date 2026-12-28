@@ -1,4 +1,8 @@
 <Solution>
+  <Project Path="AIROOMDesktop/AIROOMDesktop.csproj"><Platform Project="x64" /></Project>
+  <Project Path="AIROOMPictures/AIROOMPictures.csproj"><Platform Project="x64" /></Project>
+  <Project Path="AIROOMClient.Tests/AIROOMClient.Tests.csproj" />
+  <Project Path="AIROOMClient/AIROOMClient.csproj" />
   <Project Path="AIROOMCore.Tests/AIROOMCore.Tests.csproj" />
   <Project Path="AIROOMCore/AIROOMCore.csproj" />
 </Solution>

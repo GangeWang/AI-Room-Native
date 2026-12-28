@@ -166,45 +166,56 @@ final class ProjectFlowContinuationTests: ProjectFlowBenchCase {
 
     /// The files are written, so a copy that stays behind is no reason to call the round refused.
     func testACopyThatCannotBeRemovedDoesNotFailTheAcceptance() async throws {
-        #if os(Windows)
-        throw XCTSkip("Folder permissions do not stop a removal on Windows.")
-        #else
         let bench = try await atAcceptance()
         let copy = try roundCopy(bench), rounds = copy.deletingLastPathComponent()
+        #if os(Windows)
+        let release = try WindowsFileFixture.denyDeletion(of: copy.appendingPathComponent("baseline/kept/keep.txt"))
+        defer { release() }
+        #else
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: copy.appendingPathComponent("baseline/kept").path)
+        #endif
 
         bench.flows.acceptRound(bench.id)
 
         try await waitUntil { !running }
+        #if os(Windows)
+        // NTFS can refuse the parent rename as well as the final removal.
+        let retained = (try? FileManager.default.contentsOfDirectory(atPath: rounds.appendingPathComponent("discarded").path)) ?? []
+        XCTAssertTrue(exists(copy) || retained.count == 1)
+        #else
         XCTAssertFalse(exists(copy))
         let discarded = rounds.appendingPathComponent("discarded")
         let left = try XCTUnwrap(FileManager.default.contentsOfDirectory(atPath: discarded.path).first, "The removal was meant to fail.")
         try FileManager.default.setAttributes([.posixPermissions: 0o755],
                                               ofItemAtPath: discarded.appendingPathComponent("\(left)/baseline/kept").path)
+        #endif
         XCTAssertEqual(bench.flow.step, .completed)
         XCTAssertEqual(bench.text("sample.txt"), "Changed")
         XCTAssertTrue(reports.isEmpty, "Nothing was refused: \(reports)")
-        #endif
     }
 
     func testATaskCopyThatCannotBeRemovedDoesNotFailItsMerge() throws {
-        #if os(Windows)
-        throw XCTSkip("Folder permissions do not stop a removal on Windows.")
-        #else
         let source = try makeSource(), space = try ProjectWorkspace(root: root.appendingPathComponent("store"), flowID: UUID())
         let round = UUID(), task = UUID()
         _ = try space.roundFolder(round, original: source.path)
         try Data("Changed".utf8).write(to: try space.taskFolder(task, round: round).appendingPathComponent("sample.txt"))
+        #if os(Windows)
+        let release = try WindowsFileFixture.denyDeletion(of: space.tasks.workingDirectory(task).appendingPathComponent("sample.txt"))
+        #else
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: space.tasks.storage.path)
+        #endif
         XCTAssertEqual(try space.mergeTask(task, round: round).map(\.path), ["sample.txt"])
         XCTAssertEqual(space.roundChanges(round).map(\.path), ["sample.txt"])
 
         // The next attempt at the task still starts from a fresh copy of the round.
+        #if os(Windows)
+        release()
+        #else
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: space.tasks.storage.path)
+        #endif
         let fresh = try space.taskFolder(task, round: round)
         XCTAssertEqual(try String(contentsOf: fresh.appendingPathComponent("sample.txt"), encoding: .utf8), "Changed")
         XCTAssertEqual(space.taskChanges(task), [])
-        #endif
     }
 
     /// The files are written but the state could not be saved. After a restart the round waits for the owner again.
@@ -380,24 +391,26 @@ final class ProjectFlowContinuationTests: ProjectFlowBenchCase {
 
     /// Copies must not be moved, and then removed, through a link to some other place.
     func testDiscardingDoesNotFollowALink() throws {
-        #if os(Windows)
-        throw XCTSkip("Creating a link needs extra rights on Windows.")
-        #else
         let source = try makeSource(), id = UUID(), elsewhere = root.appendingPathComponent("elsewhere", isDirectory: true)
         let storage = root.appendingPathComponent("rounds", isDirectory: true)
         let staging = try WorkspaceStaging(storage: storage), file = elsewhere.appendingPathComponent("\(UUID().uuidString)/keep.txt")
         _ = try staging.prepare(id: id, source: source)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("Mine".utf8).write(to: file)
+        #if os(Windows)
+        try WindowsFileFixture.junction(at: storage.appendingPathComponent("discarded"), to: elsewhere)
+        #else
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: elsewhere.path)
         try FileManager.default.createSymbolicLink(at: storage.appendingPathComponent("discarded"), withDestinationURL: elsewhere)
+        #endif
 
         XCTAssertThrowsError(try staging.discard(id: id))
 
         XCTAssertTrue(exists(file))
+        #if !os(Windows)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: elsewhere.path)[.posixPermissions] as? Int, 0o755)
-        XCTAssertTrue(exists(staging.workingDirectory(id)))
         #endif
+        XCTAssertTrue(exists(staging.workingDirectory(id)))
     }
 
     // MARK: What the owner adds while work goes on

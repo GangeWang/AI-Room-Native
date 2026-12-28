@@ -40,7 +40,7 @@ final class GitProcessRunnerTests: XCTestCase {
                                         in: directory, input: nil).succeeded)
         try Data("Updated text\n".utf8).write(to: file, options: .atomic)
 
-        let commit = config + ["-c", "core.editor=./fixture", "commit", "--", "notes.txt"]
+        let commit = config + ["-c", "core.editor=./\(editor.lastPathComponent)", "commit", "--", "notes.txt"]
         XCTAssertThrowsError(try GitProcessRunner(timeout: 2).run(commit, in: directory, input: nil)) {
             XCTAssertEqual($0 as? GitRunError, .timedOut(commit))
         }
@@ -105,9 +105,14 @@ final class GitProcessRunnerTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         addTeardownBlock { try FileManager.default.removeItem(at: directory) }
-        let executable = directory.appendingPathComponent("fixture")
-        try ("#!/bin/sh\n" + script + "\n").write(to: executable, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        var script = "#!/bin/sh\n" + script + "\n"
+        #if os(Windows)
+        // The shell numbers its processes itself, and gives a new one on exec.
+        for (own, windows) in [("\"$!\"", "\"$(cat /proc/$!/winpid)\""), ("\"$$\"", "\"$(cat /proc/$$/winpid)\""), ("exec /bin/sleep", "/bin/sleep")] {
+            script = script.replacingOccurrences(of: own, with: windows)
+        }
+        #endif
+        let executable = try TestProgram.install(script, at: directory.appendingPathComponent("fixture"))
         return GitProcessRunner(executable: executable, timeout: timeout)
     }
 

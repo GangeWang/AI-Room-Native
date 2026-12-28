@@ -1,0 +1,502 @@
+group	case	input_or_previous	output_or_size	verification
+WindowsTimeZone	AUS Central Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	AUS Eastern Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Afghanistan Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Alaskan Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Alberta Standard Time	unmapped	adopted	31 offsets matched
+WindowsTimeZone	Aleutian Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Altai Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Arab Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Arabian Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Arabic Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Argentina Standard Time	adopted	adopted	26 offsets matched
+WindowsTimeZone	Astrakhan Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Atlantic Standard Time	adopted	adopted	51 offsets matched
+WindowsTimeZone	Aus Central W. Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Azerbaijan Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Azores Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Bahia Standard Time	adopted	adopted	26 offsets matched
+WindowsTimeZone	Bangladesh Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Belarus Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Bougainville Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	British Columbia Standard Time	unmapped	adopted	31 offsets matched
+WindowsTimeZone	Canada Central Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Cape Verde Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Caucasus Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Cen. Australia Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Central America Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Central Asia Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Central Brazilian Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Central Europe Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Central European Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Central Pacific Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Central Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Central Standard Time (Mexico)	adopted	adopted	28 offsets matched
+WindowsTimeZone	Chatham Islands Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	China Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Cuba Standard Time	adopted	adopted	46 offsets matched
+WindowsTimeZone	Dateline Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	E. Africa Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	E. Australia Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	E. Europe Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	E. South America Standard Time	adopted	adopted	26 offsets matched
+WindowsTimeZone	Easter Island Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Eastern Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Eastern Standard Time (Mexico)	adopted	adopted	28 offsets matched
+WindowsTimeZone	Egypt Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Ekaterinburg Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	FLE Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Fiji Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	GMT Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	GTB Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Georgian Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Greenland Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Greenwich Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Haiti Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Hawaiian Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	India Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Iran Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Israel Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Jordan Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Kaliningrad Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Kamchatka Standard Time	unmapped	adopted	52 offsets matched
+WindowsTimeZone	Korea Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Libya Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Line Islands Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Lord Howe Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Magadan Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Magallanes Standard Time	adopted	adopted	26 offsets matched
+WindowsTimeZone	Manitoba Standard Time	unmapped	adopted	31 offsets matched
+WindowsTimeZone	Marquesas Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Mauritius Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Mid-Atlantic Standard Time	unmapped	adopted	52 offsets matched
+WindowsTimeZone	Middle East Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Montevideo Standard Time	adopted	adopted	26 offsets matched
+WindowsTimeZone	Morocco Standard Time	adopted	adopted	34 offsets matched
+WindowsTimeZone	Mountain Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Mountain Standard Time (Mexico)	adopted	adopted	28 offsets matched
+WindowsTimeZone	Myanmar Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	N. Central Asia Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Namibia Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Nepal Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	New Zealand Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Newfoundland Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Norfolk Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	North Asia East Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	North Asia Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	North Korea Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Omsk Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Pacific SA Standard Time	adopted	adopted	51 offsets matched
+WindowsTimeZone	Pacific Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Pacific Standard Time (Mexico)	adopted	adopted	52 offsets matched
+WindowsTimeZone	Pakistan Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Paraguay Standard Time	adopted	adopted	26 offsets matched
+WindowsTimeZone	Qyzylorda Standard Time	crash	adopted	28 offsets matched
+WindowsTimeZone	Romance Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Russia Time Zone 10	adopted	adopted	28 offsets matched
+WindowsTimeZone	Russia Time Zone 11	adopted	adopted	28 offsets matched
+WindowsTimeZone	Russia Time Zone 3	adopted	adopted	28 offsets matched
+WindowsTimeZone	Russian Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	SA Eastern Standard Time	adopted	adopted	26 offsets matched
+WindowsTimeZone	SA Pacific Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	SA Western Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	SE Asia Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Saint Pierre Standard Time	adopted	adopted	51 offsets matched
+WindowsTimeZone	Sakhalin Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Samoa Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Sao Tome Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Saratov Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Singapore Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	South Africa Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	South Sudan Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Sri Lanka Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Sudan Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Syria Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Taipei Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Tasmania Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	Tocantins Standard Time	adopted	adopted	26 offsets matched
+WindowsTimeZone	Tokyo Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Tomsk Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Tonga Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Transbaikal Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Turkey Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Turks And Caicos Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	US Eastern Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	US Mountain Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	UTC	crash	adopted	28 offsets matched
+WindowsTimeZone	UTC+12	adopted	adopted	28 offsets matched
+WindowsTimeZone	UTC+13	adopted	adopted	28 offsets matched
+WindowsTimeZone	UTC-02	adopted	adopted	28 offsets matched
+WindowsTimeZone	UTC-08	adopted	adopted	28 offsets matched
+WindowsTimeZone	UTC-09	adopted	adopted	28 offsets matched
+WindowsTimeZone	UTC-11	adopted	adopted	28 offsets matched
+WindowsTimeZone	Ulaanbaatar Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Venezuela Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Vladivostok Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Volgograd Standard Time	crash	adopted	28 offsets matched
+WindowsTimeZone	W. Australia Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	W. Central Africa Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	W. Europe Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	W. Mongolia Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	West Asia Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	West Bank Standard Time	adopted	adopted	52 offsets matched
+WindowsTimeZone	West Pacific Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Yakutsk Standard Time	adopted	adopted	28 offsets matched
+WindowsTimeZone	Yukon Standard Time	crash	adopted	28 offsets matched
+CI comparison	AIROOMExecutionTests.WindowsLinePipeTests.testOnlyThisAccountOnThisComputerMayConnect	failed	passed	previous hosted vs current local
+CI comparison	AIROOMCoreTests.WindowsLoginScriptTests.testOnlyTheCurrentAccountCanAccessTheScriptAndItsPrivateFolders	failed	passed	previous hosted vs current local
+CI comparison	AIROOMCoreTests.WindowsPathBoundaryTests.testAWriteIsNotAcceptedOnTheOtherDrive	skipped	passed	previous hosted vs current local
+CI comparison	AIROOM.Client.Tests.RealHostTests.OldDataIsLookedForBeforeAnythingIsOpened	failed	passed	previous hosted vs current local
+CI comparison	AIROOM.Client.Tests.RealHostTests.PreparationCannotWriteInOldDataOrProvideALockForAnotherFolder	failed	passed	previous hosted vs current local
+CI comparison	AIROOM.Client.Tests.RealHostTests.TypedTextSurvivesACrashOfTheHostAndASecondHostIsRefused	failed	passed	previous hosted vs current local
+WinUI all	attention-empty	dark	1240x830	passed
+WinUI all	attention-empty	light	1240x830	passed
+WinUI all	attention-mixed	dark	1240x830	passed
+WinUI all	attention-mixed	light	1240x830	passed
+WinUI all	command-approve-budget	dark	1240x830	passed
+WinUI all	command-approve-budget	light	1240x830	passed
+WinUI all	command-approve-commit	dark	1240x830	passed
+WinUI all	command-approve-commit	light	1240x830	passed
+WinUI all	command-approve-many	dark	1240x830	passed
+WinUI all	command-approve-many	light	1240x830	passed
+WinUI all	command-delivered	dark	1240x830	passed
+WinUI all	command-delivered	light	1240x830	passed
+WinUI all	command-delivery	dark	1240x830	passed
+WinUI all	command-delivery	light	1240x830	passed
+WinUI all	command-empty	dark	1240x830	passed
+WinUI all	command-empty	light	1240x830	passed
+WinUI all	command-form	dark	1240x830	passed
+WinUI all	command-form	light	1240x830	passed
+WinUI all	command-running	dark	1240x830	passed
+WinUI all	command-running	light	1240x830	passed
+WinUI all	desk-attachments	dark	1240x830	passed
+WinUI all	desk-attachments	light	1240x830	passed
+WinUI all	desk-changes	dark	1240x830	passed
+WinUI all	desk-changes	light	1240x830	passed
+WinUI all	desk-compare-blocked	dark	1240x830	passed
+WinUI all	desk-compare-blocked	light	1240x830	passed
+WinUI all	desk-compare-english	dark	1240x830	passed
+WinUI all	desk-compare-english	light	1240x830	passed
+WinUI all	desk-compare-unavailable	dark	1240x830	passed
+WinUI all	desk-compare-unavailable	light	1240x830	passed
+WinUI all	desk-empty	dark	1240x830	passed
+WinUI all	desk-empty	light	1240x830	passed
+WinUI all	desk-error	dark	1240x830	passed
+WinUI all	desk-error	light	1240x830	passed
+WinUI all	desk-long	dark	1240x830	passed
+WinUI all	desk-long	light	1240x830	passed
+WinUI all	desk-normal	dark	1240x830	passed
+WinUI all	desk-normal	light	1240x830	passed
+WinUI all	desk-recovery	dark	1240x830	passed
+WinUI all	desk-recovery	light	1240x830	passed
+WinUI all	desk-replying	dark	1240x830	passed
+WinUI all	desk-replying	light	1240x830	passed
+WinUI all	empty-live	dark	1240x830	passed
+WinUI all	empty-live	light	1240x830	passed
+WinUI all	home-empty	dark	1240x830	passed
+WinUI all	home-empty	light	1240x830	passed
+WinUI all	home-normal	dark	1240x830	passed
+WinUI all	home-normal	light	1240x830	passed
+WinUI all	home-signed-out	dark	1240x830	passed
+WinUI all	home-signed-out	light	1240x830	passed
+WinUI all	home-working	dark	1240x830	passed
+WinUI all	home-working	light	1240x830	passed
+WinUI all	live-before-english	dark	1240x830	passed
+WinUI all	live-before-english	light	1240x830	passed
+WinUI all	live-before-show	dark	1240x830	passed
+WinUI all	live-before-show	light	1240x830	passed
+WinUI all	live-duplicate-port	dark	1240x830	passed
+WinUI all	live-duplicate-port	light	1240x830	passed
+WinUI all	live-not-saving	dark	1240x830	passed
+WinUI all	live-not-saving	light	1240x830	passed
+WinUI all	live-obs-needs-check	dark	1240x830	passed
+WinUI all	live-obs-needs-check	light	1240x830	passed
+WinUI all	live-on-air	dark	1240x830	passed
+WinUI all	live-on-air	light	1240x830	passed
+WinUI all	live-on-air-summary	dark	1240x830	passed
+WinUI all	live-on-air-summary	light	1240x830	passed
+WinUI all	live-stage	dark	1240x830	passed
+WinUI all	live-stage-english	dark	1240x830	passed
+WinUI all	live-stage-english	light	1240x830	passed
+WinUI all	live-stage	light	1240x830	passed
+WinUI all	live-stage-off	dark	1240x830	passed
+WinUI all	live-stage-off	light	1240x830	passed
+WinUI all	live-stage-reconnecting	dark	1240x830	passed
+WinUI all	live-stage-reconnecting	light	1240x830	passed
+WinUI all	lounge-empty	dark	1240x830	passed
+WinUI all	lounge-empty	light	1240x830	passed
+WinUI all	lounge-hands	dark	1240x830	passed
+WinUI all	lounge-hands	light	1240x830	passed
+WinUI all	lounge-minutes	dark	1240x830	passed
+WinUI all	lounge-minutes	light	1240x830	passed
+WinUI all	lounge-paused	dark	1240x830	passed
+WinUI all	lounge-paused	light	1240x830	passed
+WinUI all	lounge-pictures	dark	1240x830	passed
+WinUI all	lounge-pictures	light	1240x830	passed
+WinUI all	lounge-talking	dark	1240x830	passed
+WinUI all	lounge-talking	light	1240x830	passed
+WinUI all	members-hidden-disabled	dark	1240x830	passed
+WinUI all	members-hidden-disabled	light	1240x830	passed
+WinUI all	members-list-edit	dark	1240x830	passed
+WinUI all	members-list-edit	light	1240x830	passed
+WinUI all	members-memories	dark	1240x830	passed
+WinUI all	members-memories	light	1240x830	passed
+WinUI all	project-write-cleanup	dark	1240x830	passed
+WinUI all	project-write-cleanup	light	1240x830	passed
+WinUI all	project-write-first	dark	1240x830	passed
+WinUI all	project-write-first-english	dark	1240x830	passed
+WinUI all	project-write-first-english	light	1240x830	passed
+WinUI all	project-write-first	light	1240x830	passed
+WinUI all	project-write-interrupted	dark	1240x830	passed
+WinUI all	project-write-interrupted	light	1240x830	passed
+WinUI all	project-write-keep	dark	1240x830	passed
+WinUI all	project-write-keep-english	dark	1240x830	passed
+WinUI all	project-write-keep-english	light	1240x830	passed
+WinUI all	project-write-keep	light	1240x830	passed
+WinUI all	project-write-manual	dark	1240x830	passed
+WinUI all	project-write-manual-english	dark	1240x830	passed
+WinUI all	project-write-manual-english	light	1240x830	passed
+WinUI all	project-write-manual	light	1240x830	passed
+WinUI all	project-write-unreadable	dark	1240x830	passed
+WinUI all	project-write-unreadable-english	dark	1240x830	passed
+WinUI all	project-write-unreadable-english	light	1240x830	passed
+WinUI all	project-write-unreadable	light	1240x830	passed
+WinUI all	projects-acceptance	dark	1240x830	passed
+WinUI all	projects-acceptance	light	1240x830	passed
+WinUI all	projects-board	dark	1240x830	passed
+WinUI all	projects-board	light	1240x830	passed
+WinUI all	projects-change-english	dark	1240x830	passed
+WinUI all	projects-change-english	light	1240x830	passed
+WinUI all	projects-change-plan	dark	1240x830	passed
+WinUI all	projects-change-plan	light	1240x830	passed
+WinUI all	projects-change-round	dark	1240x830	passed
+WinUI all	projects-change-round	light	1240x830	passed
+WinUI all	projects-completed	dark	1240x830	passed
+WinUI all	projects-completed	light	1240x830	passed
+WinUI all	projects-discussion	dark	1240x830	passed
+WinUI all	projects-discussion	light	1240x830	passed
+WinUI all	projects-dispute	dark	1240x830	passed
+WinUI all	projects-dispute	light	1240x830	passed
+WinUI all	projects-empty	dark	1240x830	passed
+WinUI all	projects-empty	light	1240x830	passed
+WinUI all	projects-form	dark	1240x830	passed
+WinUI all	projects-form	light	1240x830	passed
+WinUI all	projects-older	dark	1240x830	passed
+WinUI all	projects-older	light	1240x830	passed
+WinUI all	projects-paused	dark	1240x830	passed
+WinUI all	projects-paused	light	1240x830	passed
+WinUI all	projects-plan	dark	1240x830	passed
+WinUI all	projects-plan	light	1240x830	passed
+WinUI all	projects-quota	dark	1240x830	passed
+WinUI all	projects-quota	light	1240x830	passed
+WinUI all	projects-reports	dark	1240x830	passed
+WinUI all	projects-reports	light	1240x830	passed
+WinUI all	projects-running-elsewhere	dark	1240x830	passed
+WinUI all	projects-running-elsewhere	light	1240x830	passed
+WinUI all	projects-running-here	dark	1240x830	passed
+WinUI all	projects-running-here	light	1240x830	passed
+WinUI all	projects-writer-menu	dark	1240x830	passed
+WinUI all	projects-writer-menu	light	1240x830	passed
+WinUI all	projects-writer-none	dark	1240x830	passed
+WinUI all	projects-writer-none	light	1240x830	passed
+WinUI all	projects-writer-round	dark	1240x830	passed
+WinUI all	projects-writer-round	light	1240x830	passed
+WinUI all	projects-writer-summary	dark	1240x830	passed
+WinUI all	projects-writer-summary	light	1240x830	passed
+WinUI all	quotas-empty	dark	1240x830	passed
+WinUI all	quotas-empty	light	1240x830	passed
+WinUI all	quotas-mixed	dark	1240x830	passed
+WinUI all	quotas-mixed	light	1240x830	passed
+WinUI all	roundtable-compare	dark	1240x830	passed
+WinUI all	roundtable-compare	light	1240x830	passed
+WinUI all	roundtable-conclusion	dark	1240x830	passed
+WinUI all	roundtable-conclusion	light	1240x830	passed
+WinUI all	roundtable-confirmed	dark	1240x830	passed
+WinUI all	roundtable-confirmed	light	1240x830	passed
+WinUI all	roundtable-discussing	dark	1240x830	passed
+WinUI all	roundtable-discussing	light	1240x830	passed
+WinUI all	roundtable-empty	dark	1240x830	passed
+WinUI all	roundtable-empty	light	1240x830	passed
+WinUI all	roundtable-form	dark	1240x830	passed
+WinUI all	roundtable-form	light	1240x830	passed
+WinUI all	roundtable-preparing	dark	1240x830	passed
+WinUI all	roundtable-preparing	light	1240x830	passed
+WinUI all	roundtable-reveal	dark	1240x830	passed
+WinUI all	roundtable-reveal	light	1240x830	passed
+WinUI all	schedules-empty	dark	1240x830	passed
+WinUI all	schedules-empty	light	1240x830	passed
+WinUI all	schedules-form	dark	1240x830	passed
+WinUI all	schedules-form	light	1240x830	passed
+WinUI all	schedules-list	dark	1240x830	passed
+WinUI all	schedules-list	light	1240x830	passed
+WinUI all	settings-connections	dark	1240x830	passed
+WinUI all	settings-connections	light	1240x830	passed
+WinUI all	settings-import-preview	dark	1240x830	passed
+WinUI all	settings-import-preview	light	1240x830	passed
+WinUI all	settings-restore-question	dark	1240x830	passed
+WinUI all	settings-restore-question	light	1240x830	passed
+WinUI all	settings-storage-empty	dark	1240x830	passed
+WinUI all	settings-storage-empty	light	1240x830	passed
+WinUI all	settings-storage-preview	dark	1240x830	passed
+WinUI all	settings-storage-preview	light	1240x830	passed
+WinUI all	settings-storage-unreadable	dark	1240x830	passed
+WinUI all	settings-storage-unreadable	light	1240x830	passed
+WinUI all	settings-workbench	dark	1240x830	passed
+WinUI all	settings-workbench	light	1240x830	passed
+WinUI all	settings-workbench-update	dark	1240x830	passed
+WinUI all	settings-workbench-update	light	1240x830	passed
+WinUI target	projects-quota	dark	1240x830	passed
+WinUI target	projects-quota	light	1240x830	passed
+WinUI target	projects-writer-menu	dark	1240x830	passed
+WinUI target	projects-writer-menu	light	1240x830	passed
+WinUI target	projects-writer-none	dark	1240x830	passed
+WinUI target	projects-writer-none	light	1240x830	passed
+WinUI target	projects-writer-round	dark	1240x830	passed
+WinUI target	projects-writer-round	light	1240x830	passed
+WinUI target	projects-writer-summary	dark	1240x830	passed
+WinUI target	projects-writer-summary	light	1240x830	passed
+WinUI target	projects-quota	dark	600x460	passed
+WinUI target	projects-quota	light	600x460	passed
+WinUI target	projects-writer-menu	dark	600x460	passed
+WinUI target	projects-writer-menu	light	600x460	passed
+WinUI target	projects-writer-none	dark	600x460	passed
+WinUI target	projects-writer-none	light	600x460	passed
+WinUI target	projects-writer-round	dark	600x460	passed
+WinUI target	projects-writer-round	light	600x460	passed
+WinUI target	projects-writer-summary	dark	600x460	passed
+WinUI target	projects-writer-summary	light	600x460	passed
+WinUI target	projects-quota	dark	1920x1080	passed
+WinUI target	projects-quota	light	1920x1080	passed
+WinUI target	projects-writer-menu	dark	1920x1080	passed
+WinUI target	projects-writer-menu	light	1920x1080	passed
+WinUI target	projects-writer-none	dark	1920x1080	passed
+WinUI target	projects-writer-none	light	1920x1080	passed
+WinUI target	projects-writer-round	dark	1920x1080	passed
+WinUI target	projects-writer-round	light	1920x1080	passed
+WinUI target	projects-writer-summary	dark	1920x1080	passed
+WinUI target	projects-writer-summary	light	1920x1080	passed
+Packaging examples	source-windows/README.md	PowerShell	as expected	passed
+Packaging examples	source-windows/Scripts/Packaging/README.md	PowerShell	as expected	passed
+Packaging examples	source-windows/Scripts/New-DesktopPackage.ps1	PowerShell	as expected	passed
+Packaging examples	source-windows/Scripts/Test-DesktopPackage.ps1	PowerShell	as expected	passed
+Packaging examples	source-windows/Scripts/Test-DesktopMigration.ps1	PowerShell	as expected	passed
+Packaging examples	source-windows/Scripts/Packaging/PackageFiles.ps1	PowerShell	as expected	passed
+Packaging examples	source-before-windows.md	PowerShell	as expected	passed
+Packaging examples	source-before-packaging.md	PowerShell	as expected	passed
+Packaging examples	parse-all-9	PowerShell	as expected	passed
+Packaging examples	same-entry	PowerShell	as expected	passed
+Packaging examples	parse-alternatives	PowerShell	as expected	passed
+Packaging examples	no-machine-paths	PowerShell	as expected	passed
+Packaging examples	link-1	PowerShell	as expected	passed
+Packaging examples	link-2	PowerShell	as expected	passed
+Packaging examples	link-3	PowerShell	as expected	passed
+Packaging examples	link-4	PowerShell	as expected	passed
+Packaging examples	link-5	PowerShell	as expected	passed
+Packaging examples	link-6	PowerShell	as expected	passed
+Packaging examples	link-7	PowerShell	as expected	passed
+Packaging examples	link-8	PowerShell	as expected	passed
+Packaging examples	link-9	PowerShell	as expected	passed
+Packaging examples	link-10	PowerShell	as expected	passed
+Packaging examples	link-11	PowerShell	as expected	passed
+Packaging examples	link-12	PowerShell	as expected	passed
+Packaging examples	link-13	PowerShell	as expected	passed
+Packaging examples	link-14	PowerShell	as expected	passed
+Packaging examples	link-15	PowerShell	as expected	passed
+Packaging examples	link-16	PowerShell	as expected	passed
+Packaging examples	link-17	PowerShell	as expected	passed
+Packaging examples	link-18	PowerShell	as expected	passed
+Packaging examples	link-19	PowerShell	as expected	passed
+Packaging examples	link-20	PowerShell	as expected	passed
+Packaging examples	link-21	PowerShell	as expected	passed
+Packaging examples	link-22	PowerShell	as expected	passed
+Packaging examples	link-23	PowerShell	as expected	passed
+Packaging examples	link-24	PowerShell	as expected	passed
+Packaging examples	link-25	PowerShell	as expected	passed
+Packaging examples	link-26	PowerShell	as expected	passed
+Packaging examples	link-27	PowerShell	as expected	passed
+Packaging examples	link-28	PowerShell	as expected	passed
+Packaging examples	link-29	PowerShell	as expected	passed
+Packaging examples	link-30	PowerShell	as expected	passed
+Packaging examples	zcode-live-warning	PowerShell	as expected	passed
+Packaging examples	legacy-build-arguments	PowerShell	as expected	passed
+Packaging examples	legacy-project	PowerShell	as expected	passed
+Packaging examples	offline-arguments-check	PowerShell	as expected	passed
+Packaging examples	versions	PowerShell	as expected	passed
+Packaging examples	parameters-Test-DesktopMigration.ps1	PowerShell	as expected	passed
+Packaging examples	parameters-Test-DesktopPackage.ps1	PowerShell	as expected	passed
+Packaging examples	parameters-New-DesktopPackage.ps1	PowerShell	as expected	passed
+Packaging examples	jobs-valid-1	PowerShell	as expected	passed
+Packaging examples	jobs-valid-128	PowerShell	as expected	passed
+Packaging examples	jobs-invalid-0	PowerShell	as expected	passed
+Packaging examples	jobs-invalid-129	PowerShell	as expected	passed
+Packaging examples	packaging-offline-binds-jobs	PowerShell	as expected	passed
+Packaging examples	packaging-offline-not-a-flag	PowerShell	as expected	passed
+Packaging examples	no-dotnet-exe	PowerShell	as expected	passed
+Packaging examples	old-author-path-57	PowerShell	as expected	passed
+Packaging examples	old-author-path-58	PowerShell	as expected	passed
+Packaging examples	root-new-directory	PowerShell	as expected	passed
+Packaging examples	root-arguments	PowerShell	as expected	passed
+Packaging examples	root-unpacked	PowerShell	as expected	passed
+Packaging examples	legacy-build-refused	PowerShell	as expected	passed
+Packaging examples	negative-legacy-exit-check	PowerShell	as expected	passed
+Packaging examples	guard-restored-legacy-exit	PowerShell	as expected	passed
+Packaging examples	legacy-build-restored	PowerShell	as expected	passed
+Packaging examples	prebuilt-core-parameter	PowerShell	as expected	passed
+Packaging examples	refused-no-hash	PowerShell	as expected	passed
+Packaging examples	restored-no-hash	PowerShell	as expected	passed
+Packaging examples	negative-bad-hash	PowerShell	as expected	passed
+Packaging examples	refused-bad-hash	PowerShell	as expected	passed
+Packaging examples	restored-bad-hash	PowerShell	as expected	passed
+Packaging examples	negative-bad-name	PowerShell	as expected	passed
+Packaging examples	refused-bad-name	PowerShell	as expected	passed
+Packaging examples	restored-bad-name	PowerShell	as expected	passed
+Packaging examples	negative-wrong-version	PowerShell	as expected	passed
+Packaging examples	refused-wrong-version	PowerShell	as expected	passed
+Packaging examples	restored-wrong-version	PowerShell	as expected	passed
+Packaging examples	negative-duplicate	PowerShell	as expected	passed
+Packaging examples	refused-duplicate	PowerShell	as expected	passed
+Packaging examples	restored-duplicate	PowerShell	as expected	passed
+Packaging examples	refused-absent	PowerShell	as expected	passed
+Packaging examples	restored-absent	PowerShell	as expected	passed
+Packaging examples	negative-wrong-inner-version	PowerShell	as expected	passed
+Packaging examples	refused-wrong-inner-version	PowerShell	as expected	passed
+Packaging examples	restored-wrong-inner-version	PowerShell	as expected	passed
+Packaging examples	foreign-new-directory	PowerShell	as expected	passed
+Packaging examples	foreign-arguments	PowerShell	as expected	passed
+Packaging examples	foreign-unpacked	PowerShell	as expected	passed
+Packaging examples	relative-new-directory	PowerShell	as expected	passed
+Packaging examples	relative-arguments	PowerShell	as expected	passed
+Packaging examples	relative-unpacked	PowerShell	as expected	passed
+Packaging examples	drive-root-new-directory	PowerShell	as expected	passed
+Packaging examples	drive-root-arguments	PowerShell	as expected	passed
+Packaging examples	drive-root-unpacked	PowerShell	as expected	passed
+Packaging examples	psdrive-new-directory	PowerShell	as expected	passed
+Packaging examples	psdrive-arguments	PowerShell	as expected	passed
+Packaging examples	psdrive-unpacked	PowerShell	as expected	passed
+Packaging examples	custom-new-directory	PowerShell	as expected	passed
+Packaging examples	custom-folder	PowerShell	as expected	passed
+Packaging examples	custom-arguments	PowerShell	as expected	passed
+Packaging examples	custom-unpacked	PowerShell	as expected	passed
+Packaging examples	offline-new-directory	PowerShell	as expected	passed
+Packaging examples	offline-arguments	PowerShell	as expected	passed
+Packaging examples	offline-unpacked	PowerShell	as expected	passed
+Packaging examples	wrong-root	PowerShell	as expected	passed
+Packaging examples	root-restored-new-directory	PowerShell	as expected	passed
+Packaging examples	root-restored-arguments	PowerShell	as expected	passed
+Packaging examples	root-restored-unpacked	PowerShell	as expected	passed
+Packaging examples	all-private	PowerShell	as expected	passed
+Drive examples	local-path-with-space	PowerShell	3 calls	passed
+Drive examples	relative	PowerShell	0 calls	passed
+Drive examples	root-relative	PowerShell	0 calls	passed
+Drive examples	network-refused-before-inspection	PowerShell	0 calls	passed
+Drive examples	missing-directory	PowerShell	0 calls	passed
+Drive examples	file-instead-of-directory	PowerShell	0 calls	passed
+Drive examples	same-drive	PowerShell	0 calls	passed
+Drive examples	checker-did-not-pass	PowerShell	1 calls	passed
+Drive examples	online-run-did-not-pass	PowerShell	2 calls	passed
+Drive examples	offline-run-did-not-pass	PowerShell	3 calls	passed
+Drive examples	same-drive-guard-removed	PowerShell	3 calls	passed
+Drive examples	restored-same-drive-refused	PowerShell	0 calls	passed
+Drive examples	restored-args	PowerShell	3 calls	passed
+VTS pair	WindowsStudioTests.testVTubeStudioDisconnectWhileAwaitingHotkeysFailsTheRequest	150 processes	150 passed	passed
+VTS pair	WindowsStudioTests.testVTubeStudioTranscriptUsesTheSyntheticMemberAndDropsCleanly	150 processes	150 passed	passed

@@ -1,4 +1,5 @@
 import AIROOMIdentity
+import AIROOMFiles
 import Foundation
 
 /// One file the owner released into work copies. Keyed by content: the release ends as
@@ -193,7 +194,7 @@ public enum CommandPlan {
     /// (Read tool and, inside the sandbox, Bash): it holds the files the copy filtered out.
     public static func arguments(for agent: Executor, access: ExecutionAccess = .readOnly,
                                  options: CLIRunOptions = CLIRunOptions(), patch: String? = nil,
-                                 shielded: String? = nil) -> [String] {
+                                 shielded: String? = nil, rules: PathRules = .current) -> [String] {
         switch agent {
         case .unavailable: return []
         case .zcode:
@@ -212,10 +213,7 @@ public enum CommandPlan {
             // Explicitly read-only. No --full-auto / --dangerously-bypass flags.
             return ["exec", "--json", "--sandbox", access.writes ? "workspace-write" : "read-only", "--skip-git-repo-check", "-"]
         case .claude:
-            // What Claude must not read: the original a copy came from, or what a
-            // command room worker is shielded from around its WIP area.
-            let hidden = access == .stagedWrite ? [] : access == .inPlace ? options.worker?.shielded ?? []
-                : shielded.map { [$0] } ?? []
+            let hidden = hiddenFromClaude(access: access, options: options, shielded: shielded)
             // Print mode via stdin; empty tools list disables tool execution for MVP.
             // Read-only runs get no tools. Writing runs (member desk folders) get
             // file tools only — no Bash or network — and edits are auto-accepted
@@ -231,12 +229,14 @@ public enum CommandPlan {
                 // run is refused rather than retried outside it. No web tools. When a
                 // shielded path has glob characters the sandbox can't be told to hide it
                 // from Bash (see claudeSettings), so that run goes without a shell.
-                let shell = !hidden.contains(where: hasGlobCharacters)
+                // Windows has no such sandbox: there the same settings would let
+                // commands run without one, so no run gets a shell.
+                let shell = rules == .posix && !hidden.contains(where: hasGlobCharacters)
                 claude += ["--tools", shell ? "Bash,Read,Edit,Write,Glob,Grep" : "Read,Edit,Write,Glob,Grep",
                            "--permission-mode", "acceptEdits"]
             }
-            if access != .readOnly, let settings = claudeSettings(sandbox: access == .scratch || access == .inPlace,
-                                                                  shielded: hidden) {
+            if access != .readOnly, let settings = claudeSettings(sandbox: rules == .posix && (access == .scratch || access == .inPlace),
+                                                                  shielded: hidden, rules: rules) {
                 claude += ["--settings", settings]
             }
             if access == .inPlace, let tools = options.worker?.tools {
@@ -262,22 +262,58 @@ public enum CommandPlan {
         claudeSettings(sandbox: sandbox, shielded: shielded.map { [$0] } ?? [])
     }
 
-    static func claudeSettings(sandbox: Bool, shielded: [String]) -> String? {
+    /// What Claude must not read: the original a copy came from, or what a command
+    /// room worker is shielded from around its WIP area.
+    private static func hiddenFromClaude(access: ExecutionAccess, options: CLIRunOptions, shielded: String?) -> [String] {
+        access == .stagedWrite ? [] : access == .inPlace ? options.worker?.shielded ?? [] : shielded.map { [$0] } ?? []
+    }
+
+    /// A path this run must hide but no rule can name, such as one on a network
+    /// share. Without the rule Claude could read it, so the run must not start.
+    static func unshieldablePath(for agent: Executor, access: ExecutionAccess, options: CLIRunOptions, shielded: String?,
+                                 rules: PathRules = .current) -> String? {
+        guard agent == .claude, access != .readOnly, rules == .windows else { return nil }
+        return hiddenFromClaude(access: access, options: options, shielded: shielded).first { claudeRulePath($0, rules: rules) == nil }
+    }
+
+    /// An absolute path as Claude Code's permission rules spell it: `//Users/me/x`,
+    /// where "//" marks it as absolute, and `//c/Users/me/x` for `C:\Users\me\x`.
+    static func claudeRulePath(_ path: String, rules: PathRules = .current) -> String? {
+        switch rules {
+        case .posix:
+            guard path.hasPrefix("/"), path.count > 1 else { return nil }
+            // Glob characters are escaped: that keeps the Read, Grep and Glob tools out
+            // (verified with "odd[1]{x}"), but the sandbox still reads them as a pattern
+            // and lets Bash in, hence no shell then.
+            let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
+            return "/" + trimmed.reduce(into: "") { out, character in
+                if globCharacters.contains(character) { out.append("\\") }
+                out.append(character)
+            }
+        case .windows:
+            guard let (root, names) = rules.rooted(path), !rules.startsWithSeparator(root) else { return nil }
+            // `\` is a separator there, so it cannot escape anything. "?" stands for
+            // the one glob character it replaces, and at worst hides a little more.
+            return "/" + (["", root.prefix(1).lowercased()] + names).joined(separator: "/")
+                .map { globCharacters.contains($0) ? "?" : String($0) }.joined()
+        }
+    }
+
+    static func claudeSettings(sandbox: Bool, shielded: [String], rules: PathRules = .current) -> String? {
         var settings: [String: Any] = [:]
         if sandbox {
             settings["sandbox"] = ["enabled": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false]
         }
         var deny: [String] = []
-        for shielded in shielded where shielded.hasPrefix("/") && shielded.count > 1 {
-            // "//" marks an absolute path in a permission rule. Glob characters are escaped:
-            // that keeps the Read, Grep and Glob tools out (verified with "odd[1]{x}"), but the
-            // sandbox still reads them as a pattern and lets Bash in, hence no shell then.
-            let trimmed = shielded.hasSuffix("/") ? String(shielded.dropLast()) : shielded
-            let path = trimmed.reduce(into: "") { out, character in
-                if globCharacters.contains(character) { out.append("\\") }
-                out.append(character)
-            }
-            deny += ["Read(/\(path))", "Read(/\(path)/**)"]
+        for path in shielded {
+            guard let rule = claudeRulePath(path, rules: rules) else { continue }
+            var named = [rule]
+            #if os(Windows)
+            // There a rule that names a link does not cover the folder behind it.
+            if rules == .windows, let landing = WindowsLandingPath.of(path).flatMap({ claudeRulePath($0, rules: rules) }),
+               landing != rule { named.append(landing) }
+            #endif
+            for path in named { deny += ["Read(\(path))", "Read(\(path)/**)"] }
         }
         if !deny.isEmpty { settings["permissions"] = ["deny": deny] }
         guard !settings.isEmpty,
@@ -290,7 +326,9 @@ public enum CommandPlan {
         let value = settings.workspacePath.trimmingCharacters(in: .whitespacesAndNewlines)
         let path = value.isEmpty ? fallback.path : (value as NSString).expandingTildeInPath
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+        // On Windows a folder saved on a Mac (`/Users/me/x`) would mean the current drive.
+        guard PathRules.current == .posix || PathRules.windows.isAbsolute(path),
+              FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw NativeCLIError.invalidWorkspace(path)
         }
         return URL(fileURLWithPath: path).standardizedFileURL

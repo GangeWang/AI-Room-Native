@@ -1,0 +1,26 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Shell.UpdateBanner"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Visibility="Collapsed">
+
+    <Grid Background="{ThemeResource StudioSurfaceBrush}">
+        <Grid ColumnSpacing="10" Padding="16,8" Background="{ThemeResource StudioNoticeFillBrush}"
+              BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,0,0,1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <FontIcon Glyph="&#xE896;" FontSize="16" Foreground="{ThemeResource StudioOrangeBrush}" AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="Words" Grid.Column="1" Style="{StaticResource StudioBody}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="DownloadButton" Grid.Column="2" Style="{StaticResource StudioButton}" Click="OnDownload" />
+            <Button x:Name="SkipButton" Grid.Column="3" Style="{StaticResource StudioQuietButton}" Click="OnSkip" />
+            <Button x:Name="LaterButton" Grid.Column="4" Style="{StaticResource StudioIconButton}" Click="OnLater">
+                <FontIcon Glyph="&#xE711;" FontSize="12" />
+            </Button>
+        </Grid>
+    </Grid>
+</UserControl>

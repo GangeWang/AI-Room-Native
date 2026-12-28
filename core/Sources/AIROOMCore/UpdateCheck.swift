@@ -14,13 +14,33 @@ public struct ReleaseInfo: Equatable, Sendable {
     public var publishedAt: Date?
 }
 
+/// Which releases of the shared list belong to an app (docs/RELEASING.md).
+public struct ReleaseKind: Sendable {
+    let tagPrefixes: [String]
+    /// What the owner installs from. A release without one is skipped.
+    let fileExtensions: Set<String>
+    /// Where to look when a release names no page of its own.
+    let page: URL
+
+    public static let macOS = ReleaseKind(tagPrefixes: ["macos-v", "v"], fileExtensions: ["dmg"], page: UpdateCheck.releasesPage)
+    /// Never marked Latest, so the list itself is the fallback.
+    public static let windows = ReleaseKind(tagPrefixes: ["windows-v"], fileExtensions: ["zip", "exe", "msi"],
+                                            page: URL(string: "https://github.com/\(UpdateCheck.repository)/releases")!)
+
+    func version(tag: String) -> String? {
+        guard let prefix = tagPrefixes.first(where: tag.hasPrefix) else { return nil }
+        let version = String(tag.dropFirst(prefix.count))
+        return UpdateCheck.components(version) == nil ? nil : version
+    }
+}
+
 /// Tells the owner a newer release exists. It only reads GitHub's public
 /// release list: nothing about the owner is sent, and nothing is downloaded or
 /// installed. Opening the release page is left to the owner.
 ///
-/// The repository also holds the Windows app, so GitHub's single "latest" release
-/// may be a Windows one. The macOS app reads the list and takes the newest macOS
-/// release: tags "v1.2.3" or "macos-v1.2.3" with a DMG attached (docs/RELEASING.md).
+/// The repository holds the macOS and the Windows app, so GitHub's single "latest" release
+/// may be the other one. Each app reads the list and takes the newest of its own kind:
+/// for macOS, tags "v1.2.3" or "macos-v1.2.3" with a DMG attached (docs/RELEASING.md).
 public enum UpdateCheck {
     public static let repository = "GangeWang/AI-Room-Native"
     /// The name before the 2026-11-09 rename; GitHub still redirects it.
@@ -32,26 +52,26 @@ public enum UpdateCheck {
 
     /// Reads GitHub's release JSON. Links must point into this repository's
     /// releases; anything else is dropped rather than offered to the owner.
-    public static func parse(_ data: Data) -> ReleaseInfo? {
+    public static func parse(_ data: Data, kind: ReleaseKind = .macOS) -> ReleaseInfo? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               object["draft"] as? Bool != true, object["prerelease"] as? Bool != true,
-              let tag = object["tag_name"] as? String, let version = macVersion(tag: tag) else { return nil }
-        let page = (object["html_url"] as? String).flatMap(URL.init(string:)).flatMap { isOurs($0) ? $0 : nil } ?? releasesPage
+              let tag = object["tag_name"] as? String, let version = kind.version(tag: tag) else { return nil }
+        let page = (object["html_url"] as? String).flatMap(URL.init(string:)).flatMap { isOurs($0) ? $0 : nil } ?? kind.page
         let download = (object["assets"] as? [[String: Any]] ?? [])
             .compactMap { ($0["browser_download_url"] as? String).flatMap(URL.init(string:)) }
-            .first { $0.pathExtension.lowercased() == "dmg" && isOurs($0) }
+            .first { kind.fileExtensions.contains($0.pathExtension.lowercased()) && isOurs($0) }
         let published = (object["published_at"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
         return ReleaseInfo(version: version, page: page, download: download, publishedAt: published)
     }
 
-    /// The newest macOS release in GitHub's release list. One without a DMG is skipped:
-    /// there would be nothing for the owner to install.
-    public static func newest(_ data: Data) -> ReleaseInfo? {
+    /// The newest release of this kind in GitHub's release list. One without a file to
+    /// install from is skipped: there would be nothing for the owner to install.
+    public static func newest(_ data: Data, kind: ReleaseKind = .macOS) -> ReleaseInfo? {
         guard let list = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return nil }
         return list.compactMap { item -> ReleaseInfo? in
             guard let object = item as? [String: Any],
                   let one = try? JSONSerialization.data(withJSONObject: object) else { return nil }
-            return parse(one)
+            return parse(one, kind: kind)
         }
         .filter { $0.download != nil }
         .max { isNewer($1.version, than: $0.version) }
@@ -59,13 +79,7 @@ public enum UpdateCheck {
 
     /// "v0.2.64" and "macos-v0.2.64" are macOS releases; "windows-v…" or any other
     /// prefix belongs to another platform.
-    static func macVersion(tag: String) -> String? {
-        let version: Substring
-        if tag.hasPrefix("macos-v") { version = tag.dropFirst("macos-v".count) }
-        else if tag.hasPrefix("v") { version = tag.dropFirst() }
-        else { return nil }
-        return components(String(version)) == nil ? nil : String(version)
-    }
+    static func macVersion(tag: String) -> String? { ReleaseKind.macOS.version(tag: tag) }
 
     /// "0.2.60" is newer than "0.2.58"; anything unreadable is never newer.
     public static func isNewer(_ remote: String, than local: String) -> Bool {
@@ -83,14 +97,19 @@ public enum UpdateCheck {
     }
 
     /// One unauthenticated request to GitHub's public API; no identifying data is attached.
-    public static func fetchLatest(timeout: TimeInterval = 10) async throws -> ReleaseInfo {
+    public static func fetchLatest(of kind: ReleaseKind = .macOS, timeout: TimeInterval = 10) async throws -> ReleaseInfo {
         var request = URLRequest(url: releasesAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("AIROOM-Native", forHTTPHeaderField: "User-Agent")
+        #if os(Windows)
+        // FoundationNetworking ends the program when Windows cannot name this folder, as with
+        // a profile kept on a network share that is offline. A look for updates may just fail.
+        guard !FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).isEmpty else { throw URLError(.cannotOpenFile) }
+        #endif
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, let release = newest(data) else {
+        guard (response as? HTTPURLResponse)?.statusCode == 200, let release = newest(data, kind: kind) else {
             throw URLError(.badServerResponse)
         }
         return release

@@ -225,6 +225,19 @@ final class DeskWorkspaceTests: XCTestCase {
 extension DeskWorkspaceTests {
     func testUndoAfterApplyKeepsTheOriginalsPermissions() throws {
         let topic = UUID()
+        #if os(Windows)
+        // Windows has access rules instead of a mode, and they stay with the owner's
+        // file. WindowsFileTreeTests checks them together with its date and attributes.
+        let owned = original.appendingPathComponent("a.txt"), rules = "D:P(A;;FA;;;WD)"
+        try WindowsFileFixture.setRules(rules, on: owned)
+        try desk.beginRound(topic: topic, agent: .claude, original: original.path)
+        try write("v2", to: desk.staging.workingDirectory(topic).appendingPathComponent("a.txt"))
+        try desk.apply(topic: topic, original: original.path)
+        XCTAssertEqual(try WindowsFileFixture.rules(of: owned), rules)
+        try desk.undoRound(topic: topic, agent: .claude, original: original.path)
+        XCTAssertEqual(try WindowsFileFixture.rules(of: owned), rules)
+        XCTAssertEqual(read(owned), "v1")
+        #else
         let script = original.appendingPathComponent("a.txt")
         try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: script.path)
         try desk.beginRound(topic: topic, agent: .claude, original: original.path)
@@ -236,18 +249,29 @@ extension DeskWorkspaceTests {
         try desk.undoRound(topic: topic, agent: .claude, original: original.path)
         XCTAssertEqual(try fm.attributesOfItem(atPath: script.path)[.posixPermissions] as? Int, 0o755)
         XCTAssertEqual(read(script), "v1")
+        #endif
     }
 
+    /// An undo must not take back a permission the owner changed in the meantime.
     func testUndoRejectsPermissionsChangedSinceWriting() throws {
         let topic = UUID()
         let file = original.appendingPathComponent("a.txt")
         try desk.beginRound(topic: topic, agent: .claude, original: original.path)
         try write("written", to: desk.staging.workingDirectory(topic).appendingPathComponent("a.txt"))
         try desk.apply(topic: topic, original: original.path)
+        #if os(Windows)
+        // There an undo leaves the rules alone, so it need not be refused to keep them.
+        let changed = "D:P(A;;FA;;;SY)(A;;FA;;;WD)"
+        try WindowsFileFixture.setRules(changed, on: file)
+        try desk.undoRound(topic: topic, agent: .claude, original: original.path)
+        XCTAssertEqual(read(file), "v1")
+        XCTAssertEqual(try WindowsFileFixture.rules(of: file), changed)
+        #else
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
         XCTAssertThrowsError(try desk.undoRound(topic: topic, agent: .claude, original: original.path))
         XCTAssertEqual(read(file), "written")
         XCTAssertEqual(try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o700)
+        #endif
     }
 
     func testInterruptedPersonalRoundCanBeUndoneWithoutRetainingAFullCopy() throws {
@@ -428,7 +452,8 @@ extension DeskWorkspaceTests {
         try useFixtureTrash()
         let (topic, _) = try createLegacyWriteBack(swappedBaseline: false)
         XCTAssertEqual(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path)?.action, .recover)
-        try desk.recover(topic: topic, agent: .claude, original: original.path)
+        let result = try desk.recover(topic: topic, agent: .claude, original: original.path)
+        XCTAssertTrue(result.remainingSnapshots.isEmpty)
         XCTAssertNil(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path))
         XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
     }
@@ -622,4 +647,31 @@ extension DeskWorkspaceTests {
         XCTAssertTrue(desk.hasCopy(topic: topic))
         XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
     }
+
+    #if os(Windows)
+    /// A project on a drive that was unplugged must not keep its topic locked.
+    func testManualRecoveryFinishesWhileTheProjectsDriveIsGone() throws {
+        let (topic, _, _, _, transaction) = try interruptedWriteBack()
+        let letter = try XCTUnwrap("QRSTUVWXYZ".first { !fm.fileExists(atPath: "\($0):/") })
+        let unavailable = "\(letter):/offline-project"
+        let notice = try XCTUnwrap(desk.recoveryNotice(topic: topic, agent: .claude, original: unavailable))
+        let report = try desk.finishManualRecovery(topic: topic, agent: .claude, original: unavailable, notice: notice)
+        XCTAssertEqual(report.trashedSnapshots.first?.lastPathComponent, transaction.lastPathComponent)
+        XCTAssertThrowsError(try desk.staging.prepare(id: UUID(), source: URL(fileURLWithPath: unavailable, isDirectory: true))) {
+            guard case .missing? = $0 as? WorkspaceError else { return XCTFail("The owner must read that the folder is missing: \($0)") }
+        }
+    }
+
+    /// The recovery folders are thrown away, so the project must not be one of them under another name.
+    func testManualRecoveryRefusesAProjectThatIsItsOwnRecoveryFolder() throws {
+        let (topic, _, _, journal, _) = try interruptedWriteBack()
+        let alias = base.appendingPathComponent("alias")
+        try WindowsFileFixture.junction(at: alias, to: journal.deletingLastPathComponent())
+        for project in [alias.path, journal.deletingLastPathComponent().path.uppercased()] {
+            guard let notice = desk.recoveryNotice(topic: topic, agent: .claude, original: project) else { return XCTFail(project) }
+            XCTAssertThrowsError(try desk.finishManualRecovery(topic: topic, agent: .claude, original: project, notice: notice), project)
+            XCTAssertTrue(fm.fileExists(atPath: journal.path))
+        }
+    }
+    #endif
 }

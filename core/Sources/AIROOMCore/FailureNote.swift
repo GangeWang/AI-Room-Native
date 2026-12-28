@@ -17,6 +17,9 @@ package enum FailureNote: String, NoteTemplate {
     case invalidPrompt = "請輸入內容（最多 30,000 字）。"
     case unreadableReply = "%@ 未輸出可辨識的回覆，沒有自動重送請求。"
     case conversationLost = "先前的 CLI 對話已無法延續"
+    #if os(Windows)
+    case antigravityUnconfirmed = "Antigravity 已回覆，但無法確認是否接續原對話。AI Room 沒有自動重送，請先核對結果。"
+    #endif
     case lineTooLong = "CLI 輸出單行過長，已停止執行"
     case programExited = "%@ 執行失敗（exit %@）：%@"
     case programFailedBecause = "%@ 執行失敗：%@"

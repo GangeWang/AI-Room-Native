@@ -1,0 +1,392 @@
+{
+  "answers" : {
+
+  },
+  "key" : "00000000-0000-4000-8000-000000000001",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000001" : {
+              "id" : "00000000-0000-4000-8000-000000000001",
+              "needsYou" : true,
+              "title" : "茶館官網改版"
+            },
+            "00000000-0000-4000-8000-000000000002" : {
+              "id" : "00000000-0000-4000-8000-000000000002",
+              "needsYou" : false,
+              "title" : "菜單整理"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 1,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "00000000-0000-4000-8000-000000000001",
+      "lists" : {
+        "answers" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "interrupted" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "isEnabled" : true,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              }
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "isEnabled" : true,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              }
+            }
+          }
+        },
+        "messages" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000051",
+            "00000000-0000-4000-8000-000000000052",
+            "00000000-0000-4000-8000-000000000053"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000051" : {
+              "body" : "官網要改版，先做首頁。",
+              "createdAt" : 1798164060000,
+              "id" : "00000000-0000-4000-8000-000000000051",
+              "name" : "你"
+            },
+            "00000000-0000-4000-8000-000000000052" : {
+              "body" : "我先看過現有的檔案，首頁只有一個 HTML。",
+              "createdAt" : 1798164120000,
+              "id" : "00000000-0000-4000-8000-000000000052",
+              "member" : "Claude Code",
+              "name" : "Claude Code"
+            },
+            "00000000-0000-4000-8000-000000000053" : {
+              "body" : "菜單目前寫死在頁面裡，建議抽成資料檔。",
+              "createdAt" : 1798164180000,
+              "id" : "00000000-0000-4000-8000-000000000053",
+              "member" : "Codex",
+              "name" : "Codex"
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000001" : {
+              "folder" : "site",
+              "hasPendingWrite" : true,
+              "id" : "00000000-0000-4000-8000-000000000001",
+              "step" : "驗收",
+              "title" : "茶館官網改版"
+            },
+            "00000000-0000-4000-8000-000000000002" : {
+              "folder" : "menu",
+              "hasPendingWrite" : false,
+              "id" : "00000000-0000-4000-8000-000000000002",
+              "step" : "討論",
+              "title" : "菜單整理"
+            }
+          }
+        },
+        "tasks" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000021",
+            "00000000-0000-4000-8000-000000000022",
+            "00000000-0000-4000-8000-000000000023",
+            "00000000-0000-4000-8000-000000000024"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000021" : {
+              "changes" : 0,
+              "column" : 2,
+              "files" : [
+                "index.html",
+                "style.css"
+              ],
+              "findings" : "",
+              "hasReport" : false,
+              "hasReview" : false,
+              "id" : "00000000-0000-4000-8000-000000000021",
+              "isLeadRuling" : false,
+              "label" : "完成",
+              "member" : "Claude Code",
+              "returns" : 0,
+              "status" : "done",
+              "title" : "首頁版面",
+              "waivers" : 0
+            },
+            "00000000-0000-4000-8000-000000000022" : {
+              "changes" : 1,
+              "column" : 2,
+              "files" : [
+                "menu.json"
+              ],
+              "findings" : "",
+              "hasReport" : true,
+              "hasReview" : false,
+              "id" : "00000000-0000-4000-8000-000000000022",
+              "isLeadRuling" : false,
+              "label" : "完成",
+              "member" : "Codex",
+              "returns" : 0,
+              "status" : "done",
+              "title" : "菜單資料",
+              "waivers" : 0
+            },
+            "00000000-0000-4000-8000-000000000023" : {
+              "changes" : 0,
+              "column" : 2,
+              "files" : [
+                "index.html"
+              ],
+              "findings" : "",
+              "hasReport" : false,
+              "hasReview" : false,
+              "id" : "00000000-0000-4000-8000-000000000023",
+              "isLeadRuling" : false,
+              "label" : "完成",
+              "member" : "Claude Code",
+              "returns" : 0,
+              "status" : "done",
+              "title" : "營業時間",
+              "waivers" : 0
+            },
+            "00000000-0000-4000-8000-000000000024" : {
+              "changes" : 0,
+              "column" : 0,
+              "files" : [
+                "menu.html"
+              ],
+              "findings" : "",
+              "hasReport" : false,
+              "hasReview" : false,
+              "id" : "00000000-0000-4000-8000-000000000024",
+              "isLeadRuling" : false,
+              "label" : "待開始",
+              "member" : "Codex",
+              "returns" : 0,
+              "status" : "pending",
+              "title" : "菜單頁",
+              "waivers" : 0
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "acceptance" : null,
+        "activity" : null,
+        "canDelete" : true,
+        "canEdit" : true,
+        "canRun" : true,
+        "deletionProblem" : null,
+        "disputes" : [
+
+        ],
+        "isRunning" : false,
+        "isTalking" : false,
+        "levels" : [
+          {
+            "detail" : "每項任務和每輪成果都有人檢查；重要的活，呼叫次數多",
+            "id" : "deep",
+            "title" : "深入複核"
+          },
+          {
+            "detail" : "只檢查每輪的匯總成果；大多數情況",
+            "id" : "standard",
+            "title" : "標準複核"
+          },
+          {
+            "detail" : "不安排例行複核，每輪由你決定要不要檢查；最省呼叫",
+            "id" : "fast",
+            "title" : "快速推進"
+          }
+        ],
+        "maxWaivers" : 2,
+        "olderCount" : 0,
+        "plan" : null,
+        "project" : {
+          "calls" : 4,
+          "canContinue" : false,
+          "folder" : "C:/範例/site",
+          "id" : "00000000-0000-4000-8000-000000000001",
+          "isPaused" : false,
+          "lacksSummary" : false,
+          "level" : "standard",
+          "maxParallel" : 2,
+          "members" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "segment" : 1,
+          "step" : "acceptance",
+          "title" : "茶館官網改版"
+        },
+        "round" : null,
+        "runningProject" : null,
+        "steps" : [
+          "討論",
+          "定負責人",
+          "方案",
+          "執行",
+          "驗收",
+          "完成"
+        ],
+        "summary" : null,
+        "waits" : [
+
+        ],
+        "writeRecovery" : {
+          "canFinishManually" : false,
+          "canRecover" : false,
+          "checking" : true,
+          "cleanupOnly" : false,
+          "paths" : [
+
+          ],
+          "project" : "00000000-0000-4000-8000-000000000001",
+          "ticket" : "7212EC78-9D13-4A89-9648-10789DFE96A5"
+        }
+      },
+      "view" : "projects"
+    },
+    {
+      "key" : "00000000-0000-4000-8000-000000000001",
+      "lists" : {
+
+      },
+      "set" : {
+        "writeRecovery" : {
+          "canFinishManually" : false,
+          "canRecover" : true,
+          "checking" : false,
+          "cleanupOnly" : true,
+          "journal" : "C:/範例/data/flows/00000000-0000-4000-8000-000000000001/rounds/00000000-0000-4000-8000-000000000031/write-back.json",
+          "manualAction" : "archiveOnly",
+          "number" : 1,
+          "paths" : [
+            "index.html"
+          ],
+          "project" : "00000000-0000-4000-8000-000000000001",
+          "ticket" : "D0DEC93D-2CE4-4E1D-8896-5E7BF2091893"
+        }
+      },
+      "view" : "projects"
+    }
+  ],
+  "route" : "projects"
+}

@@ -1,0 +1,70 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Live.ShowHeader"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:live="using:AIROOM.Desktop.Pages.Live"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False">
+    <StackPanel Spacing="8">
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <controls:StudioBadge x:Name="Status" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <TextBox x:Name="Topic" Grid.Column="1" VerticalAlignment="Center" MinWidth="64" />
+            <Button Grid.Column="2" x:Name="Start" Click="OnStart" Style="{StaticResource StudioPrimaryButton}" IsEnabled="False">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE768;" FontSize="{StaticResource StudioBodyFontSize}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StartLabel" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="2" x:Name="Stop" Click="OnStop" Style="{StaticResource StudioDangerButton}" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE71A;" FontSize="{StaticResource StudioBodyFontSize}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StopLabel" />
+                </StackPanel>
+            </Button>
+        </Grid>
+        <live:OutputCheck x:Name="Check" />
+        <TextBlock x:Name="Problem" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                   Style="{StaticResource StudioBodyStrong}" Foreground="{ThemeResource StudioWarningTextBrush}" />
+        <TextBlock x:Name="Guide" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="HostsLabel" Style="{StaticResource StudioBodyStrong}" VerticalAlignment="Center" />
+            <controls:StudioWrapPanel x:Name="Hosts" Grid.Column="1" Spacing="12" />
+        </Grid>
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="PaceLabel" Style="{StaticResource StudioBodyStrong}" VerticalAlignment="Center" />
+            <controls:StudioWrapPanel x:Name="Pace" Grid.Column="1" Spacing="16">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock x:Name="DelayLabel" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                    <NumberBox x:Name="Delay" Minimum="0" Maximum="180" SmallChange="1" LargeChange="5"
+                               Width="118" SpinButtonPlacementMode="Inline" VerticalAlignment="Center" />
+                    <TextBlock x:Name="DelayUnit" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock x:Name="TurnsLabel" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                    <NumberBox x:Name="Turns" Minimum="2" Maximum="300" SmallChange="2" LargeChange="10"
+                               Width="118" SpinButtonPlacementMode="Inline" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TurnsUnit" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock x:Name="MinutesLabel" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                    <NumberBox x:Name="Minutes" Minimum="10" Maximum="240" SmallChange="10" LargeChange="30"
+                               Width="118" SpinButtonPlacementMode="Inline" VerticalAlignment="Center" />
+                    <TextBlock x:Name="MinutesUnit" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                </StackPanel>
+            </controls:StudioWrapPanel>
+        </Grid>
+    </StackPanel>
+</UserControl>

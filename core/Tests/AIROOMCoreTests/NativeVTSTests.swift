@@ -94,6 +94,14 @@ private final class FakeInstance: VTSTransport, @unchecked Sendable {
         pending.forEach { $0.resume(throwing: VTSError.disconnected) }
     }
     /// VTS quitting or crashing.
+    #if os(Windows)
+    func sendUnmatchedError(_ value: Double) throws {
+        let error = VTSEnvelope(requestID: "unsolicited", messageType: "APIError",
+                                data: .object(["errorID": .number(value), "message": .string("fixture")]))
+        push(try VTSProtocol.encode(error))
+    }
+    #endif
+
     func drop() { close() }
     private func push(_ text: String) {
         lock.lock()
@@ -197,6 +205,20 @@ final class NativeVTSTests: XCTestCase {
         let now = try await client.currentModel()
         XCTAssertEqual(now.name, "hiyori")
     }
+
+    #if os(Windows)
+    func testUnmatchedOversizedErrorKeepsTheNextModelRequestUsable() async throws {
+        let instance = FakeInstance(grants: SharedGrants())
+        let client = VTubeStudioClient(makeTransport: { _ in instance })
+        _ = try await client.connect(port: 8001, token: "", plugin: "AIROOM Native (claude)")
+        try instance.sendUnmatchedError(1e100)
+        // The model reply comes after the uncorrelated diagnostic on this transport.
+        _ = try await client.currentModel()
+        let last = await client.lastUnmatchedError
+        XCTAssertEqual(last, .api(code: -1, message: "fixture"))
+        await client.disconnect()
+    }
+    #endif
 
     func testDropIsReportedButADeliberateDisconnectIsNot() async throws {
         let lost = expectation(description: "lost")

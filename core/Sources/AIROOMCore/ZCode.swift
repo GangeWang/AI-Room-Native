@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 /// ZCode (GLM) runs headless through its own `zcode.cjs app-server`: a line protocol
@@ -207,6 +208,9 @@ public enum ZCode {
     /// on its next turn.
     static func isWritable(_ path: String, in workspace: URL) -> Bool {
         guard !path.isEmpty, !path.contains("\0") else { return false }
+        #if os(Windows)
+        return FolderBoundary.plainNames(to: path, in: workspace)?.allSatisfy { !$0.hasPrefix(".") } ?? false
+        #else
         let target = (path.hasPrefix("/") ? URL(fileURLWithPath: path) : workspace.appendingPathComponent(path))
             .standardizedFileURL.pathComponents
         let roots = [workspace.standardizedFileURL, workspace.resolvingSymlinksInPath().standardizedFileURL].map(\.pathComponents)
@@ -220,6 +224,7 @@ public enum ZCode {
                type == .typeSymbolicLink { return false }
         }
         return true
+        #endif
     }
 
     // MARK: Turn messages

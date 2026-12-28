@@ -102,9 +102,8 @@ final class DeskFolderSwitchTests: XCTestCase {
             try FileManager.default.createSymbolicLink(at: link, withDestinationURL: source)
         } catch {
             #if os(Windows)
-            // Without developer mode an account may not create links, and some volumes have none.
-            guard Self.windowsRefusesLinks(error) else { throw error }
-            throw XCTSkip("This account or volume cannot create symbolic links: \(error)")
+            // A junction exercises the same alias with accounts that cannot create symbolic links.
+            try WindowsFileFixture.junction(at: link, to: source)
             #else
             throw error
             #endif
@@ -122,15 +121,6 @@ final class DeskFolderSwitchTests: XCTestCase {
         bench.engine.undoRound(.claude, topicID: bench.topic)
         XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
     }
-
-    #if os(Windows)
-    /// ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED and ERROR_PRIVILEGE_NOT_HELD, also when wrapped.
-    private static func windowsRefusesLinks(_ error: any Error) -> Bool {
-        let error = error as NSError
-        if error.domain == "org.swift.Foundation.WindowsError" { return [1, 50, 1314].contains(error.code) }
-        return (error.userInfo[NSUnderlyingErrorKey] as? any Error).map(windowsRefusesLinks) ?? false
-    }
-    #endif
 
     /// With nothing to undo, choosing the folder again stays the way to rebuild the copy from the original.
     func testChoosingTheOriginalFolderAgainRebuildsACopyWithNothingToLose() async throws {
@@ -258,9 +248,17 @@ final class DeskFolderSwitchTests: XCTestCase {
             try self.write("MODE=fixture", to: $0.appendingPathComponent(".env"))
         }
         let before = bench.state.archive
-        files.fails = true
-
+        #if os(Windows)
+        // Windows clears snapshots through Win32. Keep a real file open without delete sharing.
+        let blocker = bench.desk.root.appendingPathComponent("rounds/\(bench.topic)/busy")
+        try write("Open", to: blocker)
+        let release = try WindowsFileFixture.denyDeletion(of: blocker)
         bench.engine.setTopicFolder(.claude, to: nil)
+        release()
+        #else
+        files.fails = true
+        bench.engine.setTopicFolder(.claude, to: nil)
+        #endif
 
         let saved = trash.appendingPathComponent(bench.topic.uuidString)
         XCTAssertEqual(try? read(saved.appendingPathComponent("work/note.txt")), "Edited")
@@ -269,7 +267,11 @@ final class DeskFolderSwitchTests: XCTestCase {
             return XCTFail("Expected the location, got \(reports)")
         }
         XCTAssertEqual(copy.path, saved.path)
+        #if os(Windows)
+        XCTAssertEqual((failure as NSError?)?.code, WindowsFileFixture.sharingViolation)
+        #else
         XCTAssertEqual((failure as? CocoaError)?.code, .fileWriteNoPermission)
+        #endif
         XCTAssertTrue(bench.state.archive == before)
         XCTAssertEqual(bench.engine.undoable.contains(bench.topic), bench.desk.canUndo(topic: bench.topic))
 

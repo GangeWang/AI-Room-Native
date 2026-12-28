@@ -26,6 +26,97 @@ enum WindowsFileFixture {
         }
     }
 
+    /// A link to a folder that needs no privilege, unlike a symbolic link.
+    /// The target may be missing; a relative one starts at the link's own folder.
+    static func junction(at link: URL, to target: URL) throws {
+        func native(_ url: URL) -> String { url.standardizedFileURL.path.replacingOccurrences(of: "/", with: "\\") }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "C:/Windows/System32/cmd.exe")
+        process.arguments = ["/d", "/c", "mklink", "/J", native(link), native(target)]
+        process.standardOutput = Pipe()
+        process.standardError = Pipe()
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    /// The last name of the 8.3 spelling, or the long name when the volume makes none.
+    static func shortName(of url: URL) -> String? {
+        url.path.withCString(encodedAs: UTF16.self) { path in
+            var buffer = [WCHAR](repeating: 0, count: 1_024)
+            let count = GetShortPathNameW(path, &buffer, DWORD(buffer.count))
+            guard count > 0, count < buffer.count else { return nil }
+            return String(decoding: buffer.prefix(Int(count)), as: UTF16.self).split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init)
+        }
+    }
+
+    private static func check(_ succeeded: Bool) throws {
+        guard succeeded else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
+    }
+
+    private static func native(_ url: URL) -> String { url.path.replacingOccurrences(of: "/", with: "\\") }
+
+    /// Any name NTFS takes, also those that Windows' usual calls would change.
+    static func makeFolder(named name: String, in folder: URL) throws {
+        try check(("\\\\?\\" + native(folder) + "\\" + name).withCString(encodedAs: UTF16.self) { CreateDirectoryW($0, nil) })
+    }
+
+    static func setAttributes(_ url: URL, readOnly: Bool, hidden: Bool) throws {
+        let value = (readOnly ? DWORD(FILE_ATTRIBUTE_READONLY) : 0) | (hidden ? DWORD(FILE_ATTRIBUTE_HIDDEN) : 0)
+        try check(native(url).withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, value == 0 ? DWORD(FILE_ATTRIBUTE_NORMAL) : value) })
+    }
+
+    static func isHidden(_ url: URL) throws -> Bool {
+        let value = native(url).withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
+        try check(value != INVALID_FILE_ATTRIBUTES)
+        return value & DWORD(FILE_ATTRIBUTE_HIDDEN) != 0
+    }
+
+    /// Access rules in Windows' own notation (SDDL).
+    static func setRules(_ rules: String, on url: URL) throws {
+        var descriptor: PSECURITY_DESCRIPTOR?
+        try check(rules.withCString(encodedAs: UTF16.self) {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW($0, DWORD(SDDL_REVISION_1), &descriptor, nil)
+        })
+        defer { LocalFree(descriptor) }
+        try check(native(url).withCString(encodedAs: UTF16.self) { SetFileSecurityW($0, DWORD(DACL_SECURITY_INFORMATION), descriptor) })
+    }
+
+    /// Without the note that Windows worked the inherited part out itself (`AI`),
+    /// which its own tools add or drop and which grants nothing.
+    static func rules(of url: URL) throws -> String {
+        var size: DWORD = 0
+        _ = native(url).withCString(encodedAs: UTF16.self) { GetFileSecurityW($0, DWORD(DACL_SECURITY_INFORMATION), nil, 0, &size) }
+        let memory = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: 16)
+        defer { memory.deallocate() }
+        try check(native(url).withCString(encodedAs: UTF16.self) { GetFileSecurityW($0, DWORD(DACL_SECURITY_INFORMATION), memory, size, &size) })
+        var text: LPWSTR?
+        try check(ConvertSecurityDescriptorToStringSecurityDescriptorW(memory, DWORD(SDDL_REVISION_1), DWORD(DACL_SECURITY_INFORMATION), &text, nil))
+        defer { LocalFree(text) }
+        let value = text.map { String(decodingCString: $0, as: UTF16.self) } ?? ""
+        return value.replacingOccurrences(of: "D:PAI(", with: "D:P(").replacingOccurrences(of: "D:AI(", with: "D:(")
+    }
+
+    /// Marks an empty folder as OneDrive and other system parts do.
+    static func setTag(_ tag: UInt32, on folder: URL) throws {
+        let handle = native(folder).withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_WRITE), 0, nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT), nil)
+        }
+        try check(handle != INVALID_HANDLE_VALUE)
+        defer { CloseHandle(handle) }
+        // Tag, length of the data, reserved, and four bytes of data.
+        var record = withUnsafeBytes(of: tag.littleEndian) { Array($0) } + [4, 0, 0, 0, 0, 0, 0, 0], count: DWORD = 0
+        try check(DeviceIoControl(handle, 0x0009_00A4, &record, DWORD(record.count), nil, 0, &count, nil))
+    }
+
+    /// For this process only. The test puts the old value back.
+    static func setEnvironment(_ name: String, _ value: String?) {
+        name.withCString(encodedAs: UTF16.self) { name in
+            if let value { _ = value.withCString(encodedAs: UTF16.self) { SetEnvironmentVariableW(name, $0) } }
+            else { _ = SetEnvironmentVariableW(name, nil) }
+        }
+    }
+
     private static func open(_ url: URL, share: DWORD) throws -> HANDLE {
         let handle = url.path.withCString(encodedAs: UTF16.self) {
             CreateFileW($0, DWORD(GENERIC_READ), share, nil, DWORD(OPEN_EXISTING),

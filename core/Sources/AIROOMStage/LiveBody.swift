@@ -17,6 +17,10 @@ public struct LiveBodyConfig: Codable, Equatable, Sendable {
     public var plugin: String
     public var mouthParameter: String
     public var voiceIdentifier: String
+    #if os(Windows)
+    /// Local body IPC only. Earlier hosts omitted this flag and always spoke.
+    public var speechEnabled: Bool?
+    #endif
     public var speechRate: Double
     public var pitch: Double
     public var english: Bool
@@ -51,6 +55,11 @@ public struct LiveBodyMessage: Codable, Equatable, Sendable {
     public var kind: Kind
     public var member: String?
     public var secret: String?
+    #if os(Windows)
+    /// Advertised only by a helper that honors speechEnabled. An older
+    /// decoder silently ignores that setting even in a muted show.
+    package var supportsSpeechToggle: Bool?
+    #endif
     public var config: LiveBodyConfig?
     public var granted: Bool?
     public var text: String?

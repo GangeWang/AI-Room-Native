@@ -13,9 +13,17 @@ package final class ProjectSession {
                  progress: @escaping @MainActor (ProjectProgress?) -> Void,
                  notify: @escaping @MainActor (ProjectNotice) -> Void) {
         quotaWaits = ProjectQuotaWaits(state: state, quotas: quotas, notify: notify)
-        coordinator = ProjectFlowCoordinator(state: state, services: ProjectFlowServices(
+        var services = ProjectFlowServices(
             runner: runner, workspace: workspace, quotaWaits: quotaWaits, activity: activity,
-            post: lounge.post, report: report, progress: progress, notify: notify))
+            post: lounge.post, report: report, progress: progress, notify: notify)
+        #if os(Windows)
+        // The Windows editor clears the owner's input on acceptance.
+        services.saveOwnerDecision = state.persistConfirmed
+        services.post = { [rooms = lounge.rooms] id, question, name in
+            rooms.dispatch(roomID: id, question: question, target: nil, displayName: name, requireSave: true)
+        }
+        #endif
+        coordinator = ProjectFlowCoordinator(state: state, services: services)
     }
 
     package func prepareUpgrade(title: String, folder: String, members: [MemberID]) -> ProjectFlowDraft? {

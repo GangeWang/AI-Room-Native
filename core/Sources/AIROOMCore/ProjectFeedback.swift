@@ -22,6 +22,10 @@ public enum ProjectReport: Sendable {
     case questionFailed(detail: String)
     case noOpenRound
     case storageUnavailable
+    #if os(Windows)
+    /// The project files changed before the archive could record acceptance.
+    case acceptanceNotSaved(lastRound: Bool)
+    #endif
     case locatingCopiesFailed(any Error)
     case savingDeletionFailed(any Error)
     case restoringDeletionFailed(copies: URL, cause: any Error)

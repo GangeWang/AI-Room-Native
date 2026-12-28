@@ -59,6 +59,7 @@ public struct WorkstationServices {
     public var deskWorkspace: DeskWorkspace?
     public var draftScheduler: (any DraftSaveScheduling)?
     public var fileAccess: (any ScopedFileAccess)?
+    public var commandRooms = CommandRoomOutside()
     /// Whether an official CLI is installed and signed in; it blocks, so it runs off the main actor.
     public var accountProbe: OfficialCLIAccountChecks.Probe
     /// The clock for launch, restore and quota decisions. Schedules tick on their own.

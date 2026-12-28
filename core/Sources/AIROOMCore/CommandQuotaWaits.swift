@@ -49,7 +49,7 @@ public final class CommandQuotaWaits: SavedStateBacked {
     private func blockingReason(for member: MemberID, wait: (index: Int, recovered: Bool)?) -> String? {
         if let wait, !wait.recovered {
             if let reset = archive.commandQuotaWaits[wait.index].resetAt {
-                return line(.quotaUntil, reset.formatted(date: .omitted, time: .shortened))
+                return line(.quotaUntil, reset.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: Calendar.current.timeZone)))
             }
             return line(.quotaUnknown)
         }

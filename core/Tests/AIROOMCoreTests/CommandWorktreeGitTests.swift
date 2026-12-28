@@ -9,7 +9,7 @@ final class CommandWorktreeGitTests: XCTestCase {
     private let worktree = CommandWorktree()
 
     override func setUpWithError() throws {
-        try XCTSkipUnless(fm.isExecutableFile(atPath: "/usr/bin/git"), "git is not installed")
+        try XCTSkipUnless(fm.isExecutableFile(atPath: GitProcessRunner.installed.path), "git is not installed")
         sandbox = fm.temporaryDirectory.appendingPathComponent("airoom-git-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: sandbox, withIntermediateDirectories: true)
         // Resolve /var → /private/var so paths compare equal to git's.
@@ -53,12 +53,17 @@ final class CommandWorktreeGitTests: XCTestCase {
         let folder = sandbox.appendingPathComponent("plain", isDirectory: true)
         try write("hello\n", "readme.txt", in: folder)
         try write("TOKEN=1\n", ".env", in: folder)
-        try write("key\n", "keys/id [1]*.pem", in: folder)
+        #if os(Windows)
+        let key = "keys/id [1]!.pem" // `*` cannot be part of a name there
+        #else
+        let key = "keys/id [1]*.pem"
+        #endif
+        try write("key\n", key, in: folder)
         try write("own rule\n", ".gitignore", in: folder)
         let before = try await worktree.ownerRepository.repositoryRoot(of: folder)
         XCTAssertNil(before)
 
-        try await worktree.ownerRepository.initializeRepository(at: folder, excluding: [".env", "keys/id [1]*.pem"])
+        try await worktree.ownerRepository.initializeRepository(at: folder, excluding: [".env", key])
         let root = try await worktree.ownerRepository.repositoryRoot(of: folder)
         XCTAssertEqual(root?.path, folder.path)
         XCTAssertEqual(Set(try git(["ls-files"], in: folder).split(separator: "\n").map(String.init)), [".gitignore", "readme.txt"])
@@ -88,13 +93,55 @@ final class CommandWorktreeGitTests: XCTestCase {
         let repository = try await makeRepository()
         let (room, _, head) = try await makeRoom(repository)
         try write("updated", "src/details.txt", in: room.work)
+        #if os(Windows)
+        try WindowsFileFixture.junction(at: room.work.appendingPathComponent("docs"), to: room.work.appendingPathComponent("src"))
+        #else
         try fm.createSymbolicLink(atPath: room.work.appendingPathComponent("docs").path, withDestinationPath: "src")
+        #endif
 
         let commit = try await worktree.commit(path: "docs/details.txt", message: "Add details",
                                                in: room, expectedHead: head)
 
         XCTAssertEqual(try git(["show", "--format=", "--name-only", commit], in: room.work), "src/details.txt\n")
     }
+
+    /// A member can write into a repository's hooks folder, or name another one.
+    func testNoHookRunsForTheAppsOwnCommands() async throws {
+        let repository = try await makeRepository(), marker = sandbox.appendingPathComponent("hook-ran")
+        for name in ["reference-transaction", "pre-commit", "post-checkout"] {
+            let hook = repository.appendingPathComponent(".git/hooks/" + name)
+            try write("#!/bin/sh\necho \(name) >> \"\(marker.path)\"\n", ".git/hooks/" + name, in: repository)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+        }
+        try git(["branch", "proof"], in: repository)
+        XCTAssertTrue(fm.fileExists(atPath: marker.path), "Git itself does run these hooks.")
+        try fm.removeItem(at: marker)
+
+        let (room, branch, head) = try await makeRoom(repository)
+        try write("changed\n", "notes.md", in: room.work)
+        let made = try await worktree.commit(path: "notes.md", message: "m", in: room, expectedHead: head)
+        try await worktree.ownerRepository.deliver(room, head: made, as: branch, to: repository)
+        XCTAssertFalse(fm.fileExists(atPath: marker.path), (try? String(contentsOf: marker, encoding: .utf8)) ?? "")
+    }
+
+    #if os(Windows)
+    /// A history made on Linux can hold folders that differ only in case. The disk
+    /// then has one of them, and Git's index the other.
+    func testAFileIsCommittedUnderTheCaseGitKnowsItBy() async throws {
+        let repository = try await makeRepository()
+        try write("one\n", "Docs/guide.md", in: repository)
+        try git(["add", "Docs/guide.md"], in: repository)
+        let blob = try git(["hash-object", "-w", "Docs/guide.md"], in: repository).trimmingCharacters(in: .newlines)
+        try git(["update-index", "--add", "--cacheinfo", "100644,\(blob),docs/notes.md"], in: repository)
+        try git(["-c", "user.name=T", "-c", "user.email=t@localhost", "commit", "-qm", "mixed case"], in: repository)
+        let (room, _, head) = try await makeRoom(repository)
+        try write("two\n", "docs/notes.md", in: room.work)
+        for path in ["docs/notes.md", "Docs/notes.md"] {
+            let prepared = try await worktree.prepareCommit(path: path, in: room, expectedHead: head)
+            XCTAssertEqual(prepared.path, "docs/notes.md", path)
+        }
+    }
+    #endif
 
     func testAnEmptyFolderStillGetsAFirstCommit() async throws {
         let folder = sandbox.appendingPathComponent("empty", isDirectory: true)
@@ -125,7 +172,9 @@ final class CommandWorktreeGitTests: XCTestCase {
         let (room, branch, head) = try await makeRoom(repository)
 
         XCTAssertEqual(room.work.path, repository.appendingPathComponent(".airoom-wip/" + branch.split(separator: "/").last!).path)
-        XCTAssertEqual(try String(contentsOf: room.work.appendingPathComponent("brief.txt"), encoding: .utf8), "brief\n",
+        // Git for Windows checks text out with CRLF unless the owner turned that off.
+        XCTAssertEqual(try String(contentsOf: room.work.appendingPathComponent("brief.txt"), encoding: .utf8)
+                        .replacingOccurrences(of: "\r\n", with: "\n"), "brief\n",
                        "The room starts from the owner's last commit, not their unfinished edit.")
         XCTAssertEqual(try git(["status", "--porcelain", "--untracked-files=all"], in: repository), " M brief.txt\n",
                        "The owner's git does not see the WIP area.")
@@ -246,7 +295,11 @@ final class CommandWorktreeGitTests: XCTestCase {
     func testASymlinkCannotCarryACommitOutside() async throws {
         let repository = try await makeRepository()
         let (room, _, start) = try await makeRoom(repository)
+        #if os(Windows)
+        try WindowsFileFixture.junction(at: room.work.appendingPathComponent("out"), to: sandbox)
+        #else
         try fm.createSymbolicLink(atPath: room.work.appendingPathComponent("out").path, withDestinationPath: sandbox.path)
+        #endif
         do {
             _ = try await worktree.commit(path: "out/x.txt", message: "m", in: room, expectedHead: start)
             XCTFail("should refuse")
@@ -263,6 +316,9 @@ final class CommandWorktreeGitTests: XCTestCase {
 
         let dotGit = room.work.appendingPathComponent(".git")
         let original = try Data(contentsOf: dotGit)
+        #if os(Windows)
+        try fm.removeItem(at: dotGit) // Git hides it, and a hidden file cannot be written over
+        #endif
         try Data("gitdir: \(repository.appendingPathComponent(".git").path)\n".utf8).write(to: dotGit)
         try write("sneaky\n", "notes.md", in: room.work)
         do {
@@ -297,9 +353,14 @@ final class CommandWorktreeGitTests: XCTestCase {
         let repository = try await makeRepository()
         let (room, _, start) = try await makeRoom(repository)
         try write("changed\n", "notes.md", in: room.work)
-        try write("odd name\n", "*.md", in: room.work)
-        let made = try await worktree.commit(path: "*.md", message: "Add the odd file", in: room, expectedHead: start)
-        XCTAssertEqual(try git(["show", "--name-only", "--format=", made], in: room.work), "*.md\n")
+        #if os(Windows)
+        let odd = "[n]otes.md"
+        #else
+        let odd = "*.md"
+        #endif
+        try write("odd name\n", odd, in: room.work)
+        let made = try await worktree.commit(path: odd, message: "Add the odd file", in: room, expectedHead: start)
+        XCTAssertEqual(try git(["show", "--name-only", "--format=", made], in: room.work), odd + "\n")
         let left = try await worktree.changes(in: room)
         XCTAssertEqual(left, [WorktreeChange(path: "notes.md", kind: .modified)], "notes.md was not swept in.")
     }

@@ -1,0 +1,262 @@
+{
+  "attachments" : {
+
+  },
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 1,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "entries" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000011",
+            "00000000-0000-4000-8000-000000000012",
+            "00000000-0000-4000-8000-000000000013"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000011" : {
+              "at" : 1798167600000,
+              "body" : "發版前還缺什麼？",
+              "id" : "00000000-0000-4000-8000-000000000011",
+              "isMinutes" : false,
+              "kind" : "owner",
+              "name" : "你",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+
+              ]
+            },
+            "00000000-0000-4000-8000-000000000012" : {
+              "agent" : "Claude Code",
+              "at" : 1798167660000,
+              "body" : "缺一次完整的安裝測試。",
+              "id" : "00000000-0000-4000-8000-000000000012",
+              "isMinutes" : false,
+              "kind" : "member",
+              "name" : "Claude Code",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+
+              ]
+            },
+            "00000000-0000-4000-8000-000000000013" : {
+              "agent" : "Codex",
+              "at" : 1798167720000,
+              "body" : "文件的版本號還沒改。",
+              "id" : "00000000-0000-4000-8000-000000000013",
+              "isMinutes" : false,
+              "kind" : "member",
+              "name" : "Codex",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+
+              ]
+            }
+          }
+        },
+        "hands" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "agent" : "Claude Code",
+              "canAdd" : true,
+              "want" : 3,
+              "why" : "想補充安裝測試要用哪台機器"
+            },
+            "Codex" : {
+              "agent" : "Codex",
+              "canAdd" : false,
+              "want" : 0,
+              "why" : ""
+            }
+          }
+        },
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "isEnabled" : true,
+              "isPresent" : true,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              }
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "isEnabled" : true,
+              "isPresent" : true,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              }
+            }
+          }
+        },
+        "questions" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "topics" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000001" : {
+              "id" : "00000000-0000-4000-8000-000000000001",
+              "title" : "發版會議"
+            },
+            "00000000-0000-4000-8000-000000000002" : {
+              "id" : "00000000-0000-4000-8000-000000000002",
+              "title" : "菜單文案"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "activity" : null,
+        "canDraw" : true,
+        "canEdit" : true,
+        "canSave" : true,
+        "draft" : {
+          "after" : "00000000-0000-4000-8000-000000000011",
+          "edit" : 0,
+          "text" : ""
+        },
+        "isLive" : false,
+        "isRunning" : false,
+        "referenceLimit" : 4,
+        "room" : {
+          "handRaise" : true,
+          "hasMeeting" : true,
+          "hostPick" : true,
+          "id" : "00000000-0000-4000-8000-000000000001",
+          "phase" : "awaitingHost",
+          "reason" : "有人舉手了，請點名誰補充。",
+          "style" : "meeting",
+          "title" : "發版會議"
+        },
+        "shared" : {
+          "included" : 3,
+          "omitted" : 0,
+          "total" : 3
+        }
+      },
+      "view" : "lounge"
+    }
+  ],
+  "route" : "lounge"
+}

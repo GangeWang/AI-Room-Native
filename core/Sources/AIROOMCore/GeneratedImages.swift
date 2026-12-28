@@ -81,9 +81,7 @@ public enum GeneratedImages {
             guard encoded.count % 4 == 0, let decoded = Data(base64Encoded: encoded), !decoded.isEmpty else { throw ImageGenerationError.malformed }
             data = decoded
         } else if let saved = payload.savedPath {
-            let file = URL(fileURLWithPath: saved).resolvingSymlinksInPath()
-            let root = codexHome.resolvingSymlinksInPath().path
-            guard file.path.hasPrefix(root.hasSuffix("/") ? root : root + "/") else { throw ImageGenerationError.outsideStore }
+            guard let file = FolderBoundary.landing(of: saved, in: codexHome) else { throw ImageGenerationError.outsideStore }
             switch read(file, maxBytes) {
             case .tooLarge: throw ImageGenerationError.tooLarge
             case .bytes(let read): data = read

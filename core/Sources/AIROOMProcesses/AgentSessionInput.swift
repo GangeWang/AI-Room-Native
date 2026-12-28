@@ -3,6 +3,8 @@ import Foundation
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import WinSDK
 #endif
 
 /// Serializes complete JSON lines. Non-blocking writes let close discard
@@ -20,13 +22,25 @@ package final class AgentSessionInput: @unchecked Sendable {
         package var errorDescription: String? {
             switch self {
             case .timedOut: return "Agent stdin did not accept the message before the write deadline."
-            case .pipe(let code): return "Agent stdin: \(String(cString: strerror(code)))."
+            case .pipe(let code):
+                #if os(Windows)
+                // The CRT's shared error buffer can be reused by the next call.
+                let message = withUnsafeTemporaryAllocation(of: CChar.self, capacity: 256) { buffer in
+                    guard let bytes = buffer.baseAddress, strerror_s(bytes, buffer.count, code) == 0 else { return String(code) }
+                    return String(cString: bytes)
+                }
+                return "Agent stdin: \(message)."
+                #else
+                return "Agent stdin: \(String(cString: strerror(code)))."
+                #endif
             }
         }
     }
 
     private let handle: FileHandle
+    #if !os(Windows)
     private let fd: Int32
+    #endif
     private let timeout: TimeInterval
     private let queue = DispatchQueue(label: "AIROOM agent session input")
     private let lock = NSLock()
@@ -34,7 +48,11 @@ package final class AgentSessionInput: @unchecked Sendable {
 
     package init(_ handle: FileHandle, timeout: TimeInterval = 10) throws {
         #if os(Windows)
-        throw CocoaError(.featureUnsupported)
+        // An anonymous pipe is a named one underneath, and takes the same setting.
+        var mode = DWORD(PIPE_READMODE_BYTE) | DWORD(PIPE_NOWAIT)
+        guard SetNamedPipeHandleState(handle._handle, &mode, nil, nil) else { throw WriteError.pipe(EBADF) }
+        self.handle = handle
+        self.timeout = timeout
         #else
         let fd = handle.fileDescriptor
         let flags = fcntl(fd, F_GETFL)
@@ -68,7 +86,22 @@ package final class AgentSessionInput: @unchecked Sendable {
 
     private func sendLine(_ data: Data, offset: inout Int) throws {
         #if os(Windows)
-        throw CocoaError(.featureUnsupported)
+        let deadline = DispatchTime.now() + timeout
+        try data.withUnsafeBytes { bytes in
+            while offset < bytes.count {
+                guard DispatchTime.now() < deadline else { throw WriteError.timedOut }
+                let written = try lock.withLock { () -> Int in
+                    guard !closed else { throw CancellationError() }
+                    var count: DWORD = 0
+                    // Small parts: a pipe without room for all of a write may take none of it.
+                    let size = DWORD(min(bytes.count - offset, 4_096))
+                    guard WriteFile(handle._handle, bytes.baseAddress! + offset, size, &count, nil) else { throw WriteError.pipe(EPIPE) }
+                    return Int(count)
+                }
+                offset += written
+                if written == 0 { Sleep(5) }
+            }
+        }
         #else
         let deadline = DispatchTime.now() + timeout
         try data.withUnsafeBytes { bytes in

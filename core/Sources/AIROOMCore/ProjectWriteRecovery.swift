@@ -8,6 +8,8 @@ public struct ProjectWriteNotice: Equatable, Sendable {
     public let journal: URL
     public let paths: [String]
     public let canRecover: Bool
+    /// A verified rollback already finished. Retrying can only retire the record and its snapshots.
+    package let cleanupOnly: Bool
     /// A first write can use the normal whole-round comparison on reopen. Only a
     /// verified replacement may install a receipt during manual confirmation.
     package enum ManualAction: Equatable, Sendable {
@@ -156,7 +158,7 @@ package struct ProjectWriteCheck: Equatable, Sendable {
     fileprivate func verifiedNotice(files: any ProjectWriteFiles, copies: WorkspaceCopies) -> ProjectWriteNotice {
         let round = UUID(uuidString: journal.deletingLastPathComponent().lastPathComponent)
         var paths: [String] = []
-        var available = false
+        var available = false, cleanupOnly = false
         var manual: ProjectWriteNotice.ManualAction = .archiveOnly
         if let data, let record = try? JSONDecoder().decode(DeskRecovery.Record.self, from: data),
            let identity = record.project, identity.round == round, record.legacyCleanup != true,
@@ -165,6 +167,7 @@ package struct ProjectWriteCheck: Equatable, Sendable {
             let recovery = transaction(files: files, copies: copies)
             available = eligible && (try? identity.validate(original, journal: journal, files: files)) != nil
                 && recovery.availableAction(data) == .recover
+            cleanupOnly = available && record.rolledBack
             if receipt.before {
                 if available && awaitingAcceptance && (try? recovery.matchesCompletedWrite(record)) == true {
                     manual = .updateReceipt
@@ -176,7 +179,7 @@ package struct ProjectWriteCheck: Equatable, Sendable {
             }
         }
         return ProjectWriteNotice(projectID: projectID, roundNumber: roundNumber, journal: journal, paths: paths,
-                                  canRecover: available, manualAction: manual,
+                                  canRecover: available, cleanupOnly: cleanupOnly, manualAction: manual,
                                   revision: revision, destination: destination)
     }
 }

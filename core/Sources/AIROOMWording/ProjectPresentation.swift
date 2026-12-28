@@ -90,6 +90,16 @@ package struct ProjectPresentation: BilingualPresentation {
         case .noOpenRound: return pick("現在沒有進行中的輪次，沒辦法追加任務。", "No round is open, so no task can be added.")
         case .noTargetTask: return pick("這位成員目前沒有進行中或待開始的任務。", "This member has no active or pending tasks.")
         case .storageUnavailable: return text("目前無法儲存，已保留專案和副本。")
+        #if os(Windows)
+        case .acceptanceNotSaved(let lastRound):
+            let message = pick("檔案已套用，但驗收紀錄尚未儲存。已保留副本，無須再次套用。",
+                               "The files were applied, but the acceptance record was not saved. The copy was kept. No need to apply the files again.")
+            if lastRound {
+                return message + pick("排除儲存問題後，按「再寫一次總結」。儲存成功後才會請負責人撰寫。",
+                                      " Fix the storage problem and click “Write the summary again”. The lead will be asked only after the record is saved.")
+            }
+            return message + pick("請先排除儲存問題，再繼續下一輪。", " Fix the storage problem before starting the next round.")
+        #endif
         case .locatingCopiesFailed(let error):
             return "\(text("無法確認專案副本的位置，已保留專案")): \(failure(error))"
         case .savingDeletionFailed(let error):

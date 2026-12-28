@@ -1,0 +1,54 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Controls.StudioSegments"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False">
+
+    <UserControl.Resources>
+        <Style x:Key="Segment" TargetType="RadioButton">
+            <Setter Property="MinWidth" Value="64" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="14,3" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+            <Setter Property="FocusVisualMargin" Value="-1" />
+            <Setter Property="CornerRadius" Value="{StaticResource StudioSmallControlRadius}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid x:Name="Face" Background="{ThemeResource StudioClearBrush}" BorderBrush="{ThemeResource StudioClearBrush}" BorderThickness="1"
+                              CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Words.Opacity" Value="0.8" /></VisualState.Setters></VisualState>
+                                    <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Words.Opacity" Value="0.6" /></VisualState.Setters></VisualState>
+                                    <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="Words.Opacity" Value="0.45" /></VisualState.Setters></VisualState>
+                                </VisualStateGroup>
+                                <VisualStateGroup x:Name="CheckStates">
+                                    <VisualState x:Name="Checked">
+                                        <VisualState.Setters>
+                                            <Setter Target="Face.Background" Value="{ThemeResource StudioElevatedHoverBrush}" />
+                                            <Setter Target="Face.BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+                                            <Setter Target="Words.Foreground" Value="{ThemeResource StudioOrangeTextBrush}" />
+                                            <Setter Target="Words.FontWeight" Value="Bold" />
+                                            <Setter Target="Words.FontFamily" Value="{StaticResource StudioStrongFont}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Unchecked" />
+                                    <VisualState x:Name="Indeterminate" />
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <ContentPresenter x:Name="Words" Content="{TemplateBinding Content}" Foreground="{ThemeResource StudioInkBrush}" FontSize="14"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{ThemeResource StudioWellBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
+            CornerRadius="{StaticResource StudioControlRadius}" Padding="1" HorizontalAlignment="Left">
+        <StackPanel x:Name="Row" Orientation="Horizontal" Spacing="2" TabFocusNavigation="Once" />
+    </Border>
+</UserControl>

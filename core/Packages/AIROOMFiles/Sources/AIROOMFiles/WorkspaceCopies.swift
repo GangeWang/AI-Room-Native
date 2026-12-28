@@ -20,6 +20,10 @@ public struct WorkspaceCopies {
     public func exists(_ file: URL) -> Bool { manager.fileExists(atPath: file.path) }
 
     public func requireDirectory(_ directory: URL) throws {
+        #if os(Windows)
+        // A folder saved on a Mac (`/Users/me/x`) would mean the current drive.
+        guard PathRules.windows.isAbsolute(directory.path) else { throw WorkspaceFileError.missing(directory.path) }
+        #endif
         var isDirectory: ObjCBool = false
         guard manager.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw WorkspaceFileError.missing(directory.path)
@@ -39,12 +43,17 @@ public struct WorkspaceCopies {
         (try? file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
     }
 
-    /// This lexical check uses native path conventions. The caller separately
-    /// resolves links when selecting the destination for a write-back.
+    /// A lexical check on Mac and Linux, where the caller separately resolves
+    /// links when selecting the destination for a write-back. Windows compares
+    /// where both land. A folder that is there but cannot be placed counts as
+    /// overlapping; one on a drive that is gone can only be compared as text.
     public func overlaps(_ first: URL, _ second: URL) -> Bool {
         #if os(Windows)
-        let a = first.path.lowercased(), b = second.path.lowercased()
-        return a == b || a.hasPrefix(b.hasSuffix("/") ? b : b + "/") || b.hasPrefix(a.hasSuffix("/") ? a : a + "/")
+        func place(_ folder: URL) -> String? {
+            (WindowsLandingPath.of(folder.path) ?? (exists(folder) ? nil : folder.path))?.lowercased()
+        }
+        guard let a = place(first), let b = place(second) else { return true }
+        return a == b || PathRules.windows.relative(a, to: b) != nil || PathRules.windows.relative(b, to: a) != nil
         #else
         let a = first.path, b = second.path
         return a == b || a.hasPrefix(b + "/") || b.hasPrefix(a + "/")
@@ -68,13 +77,34 @@ public struct WorkspaceCopies {
     }
 
     public func size(of file: URL) throws -> Int {
-        try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        #if os(Windows)
+        // Foundation's resource values stop at 260 characters.
+        return try manager.attributesOfItem(atPath: file.path)[.size] as? Int ?? 0
+        #else
+        return try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        #endif
     }
 
     public func read(_ file: URL) throws -> Data { try Data(contentsOf: file) }
+    #if os(Windows)
+    private var keepDates = false
+
+    /// The desk can restore an individual file from a later copy of its snapshot.
+    public func keepingFileDates() -> Self {
+        var result = self
+        result.keepDates = true
+        return result
+    }
+
+    public func copy(_ source: URL, to destination: URL) throws {
+        try WindowsTree.copy(source, to: destination, keepDates: keepDates)
+    }
+    public func remove(_ item: URL) throws { try WindowsTree.remove(item) }
+    #else
     public func copy(_ source: URL, to destination: URL) throws { try manager.copyItem(at: source, to: destination) }
-    public func move(_ source: URL, to destination: URL) throws { try manager.moveItem(at: source, to: destination) }
     public func remove(_ item: URL) throws { try manager.removeItem(at: item) }
+    #endif
+    public func move(_ source: URL, to destination: URL) throws { try manager.moveItem(at: source, to: destination) }
 }
 
 /// Failures with workflow meaning. The host supplies localized messages.
@@ -97,21 +127,9 @@ extension WorkspaceRoot {
 
     public static func pathComponents(_ path: String) throws -> [String] {
         let components = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard !components.isEmpty,
-              components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\0") }) else {
+        guard !components.isEmpty, components.allSatisfy(PathRules.current.isPlainName) else {
             throw WorkspaceFileError.unsafeFile(path)
         }
-        #if os(Windows)
-        for name in components {
-            let base = name.prefix { $0 != "." }.trimmingCharacters(in: .whitespaces).uppercased()
-            let device = ["AUX", "NUL", "PRN", "CON", "CONIN$", "CONOUT$"].contains(base)
-                || (base.count == 4 && (base.hasPrefix("COM") || base.hasPrefix("LPT"))
-                    && "0123456789¹²³".contains(base.suffix(1)))
-            guard !device, !name.contains("\\"), !name.contains(":"), !name.hasSuffix("."), !name.hasSuffix(" ") else {
-                throw WorkspaceFileError.unsafeFile(path)
-            }
-        }
-        #endif
         return components
     }
 }

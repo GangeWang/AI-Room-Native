@@ -39,6 +39,8 @@ public final class LineSocket: Sendable {
     public static func connect(to path: String) -> LineSocket? {
         #if canImport(Darwin) || canImport(Glibc)
         return UnixConnection.connect(to: path).map(LineSocket.init(connection:))
+        #elseif os(Windows)
+        return WindowsPipeConnection.connect(to: path).map(LineSocket.init(connection:))
         #else
         return nil
         #endif
@@ -55,6 +57,8 @@ public enum LocalListener {
     public static func open(_ path: String) throws -> any LineSocketListening {
         #if canImport(Darwin) || canImport(Glibc)
         return try LineSocketListener(path: path)
+        #elseif os(Windows)
+        return try WindowsPipeListener(path: path)
         #else
         throw LineSocketError.cannotListen(path)
         #endif
@@ -181,19 +185,12 @@ private final class UnixConnection: LineConnection, @unchecked Sendable {
     /// peer that sends more than `limit` bytes without a newline is cut off.
     public func readLines(limit: Int = 1_000_000, _ handle: (Data) -> Void) {
         defer { close() }
-        var buffer = Data()
+        var lines = LineBuffer(limit: limit)
         var chunk = [UInt8](repeating: 0, count: 16_384)
         while let count = descriptor.use({ read($0, &chunk, chunk.count) }) {
             if count < 0 && errno == EINTR { continue }
             guard count > 0 else { return }
-            buffer.append(contentsOf: chunk[0..<count])
-            while let newline = buffer.firstIndex(of: 0x0A) {
-                guard newline - buffer.startIndex <= limit else { return }
-                let line = Data(buffer[buffer.startIndex..<newline])
-                buffer.removeSubrange(buffer.startIndex...newline)
-                handle(line)
-            }
-            if buffer.count > limit { return }
+            guard lines.append(chunk[0..<count], handle) else { return }
         }
     }
 

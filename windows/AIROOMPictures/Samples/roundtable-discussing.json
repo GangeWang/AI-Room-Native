@@ -1,0 +1,448 @@
+{
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000040"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000040" : {
+              "id" : "00000000-0000-4000-8000-000000000040",
+              "needsYou" : false,
+              "title" : "茶館官網改版"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "entries" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000031",
+            "00000000-0000-4000-8000-000000000032",
+            "00000000-0000-4000-8000-000000000033"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000031" : {
+              "body" : "第 1 點我估兩天，可以先用現有照片。",
+              "id" : "00000000-0000-4000-8000-000000000031",
+              "isMinutes" : false,
+              "isOwn" : false,
+              "isReaction" : false,
+              "isWorking" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "speaker" : "Claude Code"
+            },
+            "00000000-0000-4000-8000-000000000032" : {
+              "body" : "第 2 點改成手機用卡片、桌機用表格。",
+              "id" : "00000000-0000-4000-8000-000000000032",
+              "isMinutes" : false,
+              "isOwn" : false,
+              "isReaction" : false,
+              "isWorking" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "speaker" : "Codex"
+            },
+            "00000000-0000-4000-8000-000000000033" : {
+              "body" : "營業時間放頁首。",
+              "id" : "00000000-0000-4000-8000-000000000033",
+              "isMinutes" : false,
+              "isOwn" : true,
+              "isReaction" : false,
+              "isWorking" : false,
+              "speaker" : "你"
+            }
+          }
+        },
+        "legacy" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "art" : "claudia.webp",
+              "color" : "#d9692f",
+              "executor" : "Claude Code",
+              "face" : {
+                "x" : 0.5,
+                "y" : 0.123,
+                "zoom" : 3.6
+              },
+              "id" : "Claude Code",
+              "name" : "Claude Code",
+              "offsetX" : 0,
+              "offsetY" : 0,
+              "scale" : 1
+            },
+            "Codex" : {
+              "art" : "gptia.webp",
+              "color" : "#7b6fd6",
+              "executor" : "Codex",
+              "face" : {
+                "x" : 0.487,
+                "y" : 0.113,
+                "zoom" : 3.6
+              },
+              "id" : "Codex",
+              "name" : "Codex",
+              "offsetX" : 0,
+              "offsetY" : 0,
+              "scale" : 1
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000040"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000040" : {
+              "id" : "00000000-0000-4000-8000-000000000040",
+              "title" : "茶館官網改版"
+            }
+          }
+        },
+        "reviews" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "agent" : "Claude Code",
+              "isAdopted" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "name" : "Claude Code",
+              "succeeded" : true,
+              "text" : "表格在手機上會太寬。"
+            },
+            "Codex" : {
+              "agent" : "Codex",
+              "isAdopted" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "name" : "Codex",
+              "succeeded" : true,
+              "text" : "照片沒有替代方案。"
+            }
+          }
+        },
+        "topics" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000003"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000001" : {
+              "id" : "00000000-0000-4000-8000-000000000001",
+              "kind" : "方案比較",
+              "status" : "discussing",
+              "title" : "官網首頁要走哪個方向"
+            },
+            "00000000-0000-4000-8000-000000000002" : {
+              "id" : "00000000-0000-4000-8000-000000000002",
+              "kind" : "評審",
+              "status" : "confirmed",
+              "title" : "檢查新菜單的文案"
+            },
+            "00000000-0000-4000-8000-000000000003" : {
+              "id" : "00000000-0000-4000-8000-000000000003",
+              "kind" : "比稿",
+              "status" : "discussing",
+              "title" : "開幕活動名稱"
+            }
+          }
+        },
+        "versions" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "agent" : "Claude Code",
+              "isAdopted" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "name" : "Claude Code",
+              "succeeded" : true,
+              "text" : "**暖色主視覺**：首頁放夜景照片，菜單用卡片排。\n- 優點：和店面一致\n- 風險：照片要重拍"
+            },
+            "Codex" : {
+              "agent" : "Codex",
+              "isAdopted" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "name" : "Codex",
+              "succeeded" : true,
+              "text" : "**極簡文字**：大量留白，菜單用表格。\n- 優點：載入快\n- 風險：少了氣氛"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "form" : {
+          "canOpen" : true,
+          "kinds" : [
+            {
+              "detail" : "大家各自檢查同一份材料，挑出問題",
+              "id" : "review",
+              "title" : "評審"
+            },
+            {
+              "detail" : "每人獨立寫一版同樣的東西",
+              "id" : "candidates",
+              "title" : "比稿"
+            },
+            {
+              "detail" : "每人提出一個方案",
+              "id" : "proposals",
+              "title" : "方案比較"
+            }
+          ],
+          "maxFiles" : 8
+        },
+        "isRunning" : false,
+        "topic" : {
+          "attachments" : [
+
+          ],
+          "calls" : 7,
+          "canHandOff" : false,
+          "canPickHand" : false,
+          "canRecompile" : true,
+          "canResume" : false,
+          "canSpeak" : true,
+          "canWriteMinutes" : true,
+          "completed" : 2,
+          "conclusion" : "",
+          "findingCount" : 3,
+          "findings" : "1. 照片重拍的時間沒有估\n2. 表格在手機上的排法沒說明\n3. 兩個方案都沒提到營業時間放哪裡",
+          "folder" : "",
+          "hasCandidates" : true,
+          "hasRoom" : true,
+          "id" : "00000000-0000-4000-8000-000000000001",
+          "isMissingSome" : false,
+          "isTalking" : false,
+          "kind" : "方案比較",
+          "lead" : "Claude Code",
+          "material" : "茶館官網要改版，請各提一個首頁方向，說明優點和風險。",
+          "members" : [
+            {
+              "isLead" : true,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "name" : "Claude Code",
+              "succeeded" : true
+            },
+            {
+              "isLead" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "name" : "Codex",
+              "succeeded" : true
+            }
+          ],
+          "minutesBy" : [
+            {
+              "agent" : "Claude Code",
+              "name" : "Claude Code"
+            },
+            {
+              "agent" : "Codex",
+              "name" : "Codex"
+            }
+          ],
+          "peerReview" : true,
+          "status" : "discussing",
+          "title" : "官網首頁要走哪個方向",
+          "total" : 2
+        }
+      },
+      "view" : "roundtable"
+    }
+  ],
+  "route" : "roundtable"
+}

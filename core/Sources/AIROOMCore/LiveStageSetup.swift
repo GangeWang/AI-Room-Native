@@ -35,6 +35,9 @@ public final class LiveStageSetup: SavedStateBacked {
     /// Made on first use: building it starts the audio engine.
     private let stage: () -> any LiveStageRehearsing
     private let obs: any LiveSceneBuilding
+    package var requiresSavedChanges = false
+    package var canAcceptGrant: ((LiveCharacterStage) -> Bool)?
+    package var canConnectAvatar: ((MemberID) -> Bool)?
 
     public init(state: any SavedStateHolding, activity: ActivityState, stage: @escaping () -> any LiveStageRehearsing,
                 obs: any LiveSceneBuilding) {
@@ -48,6 +51,13 @@ public final class LiveStageSetup: SavedStateBacked {
     /// avatar the stage drives get a VTube Studio source.
     public func buildOBSScene(participants: [MemberID]) {
         guard state.storageAvailable else { return }
+        let request = sceneRequest(participants: participants)
+        let obs = obs
+        Task { await obs.buildScene(hosts: request.hosts, topic: request.topic) }
+    }
+
+    /// A host that must serialize setup commands can await the same request.
+    package func sceneRequest(participants: [MemberID]) -> (hosts: [(name: String, vtsPort: Int?)], topic: String) {
         let hosts = participants.filter { agent in archive.members.contains { $0.agent == agent && $0.enabled } }
         let stageSettings = archive.liveStage
         let entries = hosts.map { agent -> (name: String, vtsPort: Int?) in
@@ -56,8 +66,7 @@ public final class LiveStageSetup: SavedStateBacked {
         }
         // Shown on air until a show sets its topic.
         let fallback = archive.settings.language == .english ? "AI Room Live" : "AI Room 直播"
-        let obs = obs, topic = archive.liveShow.topic.isEmpty ? fallback : archive.liveShow.topic
-        Task { await obs.buildScene(hosts: entries, topic: topic) }
+        return (entries, archive.liveShow.topic.isEmpty ? fallback : archive.liveShow.topic)
     }
 
     public func updateLiveStage(_ change: (inout LiveStageSettings) -> Void) {
@@ -80,13 +89,37 @@ public final class LiveStageSetup: SavedStateBacked {
         if save { persist() }
     }
 
+    /// A rejected model or grant must not become the default on a later save or reconnect.
+    private func saveBeforeControl(_ agent: MemberID, _ change: (inout LiveCharacterStage) -> Void) -> Bool {
+        guard requiresSavedChanges else {
+            updateStageCharacter(agent, change)
+            return true
+        }
+        guard state.storageAvailable, state.canEdit else { return false }
+        let previous = archive.liveStage.characters
+        updateStageCharacter(agent, persist: false, change)
+        guard state.persistConfirmed() else {
+            archive.liveStage.characters = previous
+            return false
+        }
+        return true
+    }
+
     public func connectVTubeStudio(_ agent: MemberID) {
-        guard state.storageAvailable else { return }
+        guard state.storageAvailable, canConnectAvatar?(agent) != false else { return }
         let character = archive.liveStage.character(agent)
         stage().connect(agent, port: character.vtsPort, token: character.vtsToken,
                         modelID: character.vtsModelID, aiRig: character.aiRig,
                         mouthParameter: character.mouthParameter) { [weak self] token in
-            self?.updateStageCharacter(agent) { $0.vtsToken = token }
+            guard let self else { return }
+            if let canAcceptGrant, !canAcceptGrant(character) || token.isEmpty || token.count > 512 {
+                self.stage().disconnect(agent)
+                return
+            }
+            if !self.saveBeforeControl(agent, { $0.vtsToken = token }) {
+                // Remove this link before the director can load its avatar or retry.
+                self.stage().disconnect(agent)
+            }
         }
     }
 
@@ -95,15 +128,36 @@ public final class LiveStageSetup: SavedStateBacked {
         archive.members.filter(\.enabled).map(\.agent).filter { archive.liveStage.character($0).drivesAvatar }
     }
 
+    #if os(Windows)
+    // Launching can wait for several studio processes. Re-enabling a card
+    // must not restore the right to connect under an earlier launch.
+    private var opening: (id: UUID, members: Set<MemberID>)?
+
+    package func retainLaunchingAvatars(in enabled: Set<MemberID>) {
+        opening?.members.formIntersection(enabled)
+    }
+    #endif
+
     /// Opens one native VTube Studio per avatar member, lowest port first so
     /// ports and NDI names come out the same every time, then connects them.
     public func launchVTubeStudio() {
         guard state.storageAvailable, archive.liveStage.vtsEnabled else { return }
         let members = avatarMembers
         let stage = stage()
+        #if os(Windows)
+        let launch = UUID()
+        opening = (launch, Set(members))
+        #endif
         stage.launchVTubeStudio(ports: members.map { archive.liveStage.character($0).vtsPort }) { [weak self] in
             guard let self else { return }
-            for agent in members where !stage.isConnected(agent) && !stage.isBusy(agent) {
+            #if os(Windows)
+            guard let opening = self.opening, opening.id == launch else { return }
+            self.opening = nil
+            let requested = members.filter(opening.members.contains)
+            #else
+            let requested = members
+            #endif
+            for agent in requested where !stage.isConnected(agent) && !stage.isBusy(agent) {
                 self.connectVTubeStudio(agent)
             }
         }
@@ -130,10 +184,10 @@ public final class LiveStageSetup: SavedStateBacked {
 
     public func chooseStageModel(_ agent: MemberID, _ model: VTSModel?) {
         guard state.canEdit else { return }
-        updateStageCharacter(agent) {
+        guard saveBeforeControl(agent, {
             $0.vtsModelID = model?.id ?? ""
             $0.vtsModelName = model?.name ?? ""
-        }
+        }) else { return }
         stage().useModel(agent, modelID: model?.id ?? "")
     }
 

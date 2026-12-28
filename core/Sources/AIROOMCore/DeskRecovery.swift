@@ -120,7 +120,7 @@ final class DeskRecovery {
     private func decodeJournal(_ data: Data) throws -> Journal {
         let destination = folder.standardizedFileURL.path
         if let record = try? JSONDecoder().decode(Record.self, from: data) {
-            guard record.destination == destination,
+            guard PathRules.current.isSame(record.destination, destination),
                   Set(record.edits.map(\.path)).count == record.edits.count,
                   Set(record.snapshots.map(\.target)).count == record.snapshots.count,
                   record.snapshots.allSatisfy({ targets[$0.target] != nil }) else {
@@ -128,7 +128,8 @@ final class DeskRecovery {
             }
             return .current(record)
         }
-        guard let legacy = try? JSONDecoder().decode(Legacy.self, from: data), legacy.destination == destination else {
+        guard let legacy = try? JSONDecoder().decode(Legacy.self, from: data),
+              PathRules.current.isSame(legacy.destination, destination) else {
             throw WorkspaceError.recoveryRequired(journal.path)
         }
         return .legacy(legacy)

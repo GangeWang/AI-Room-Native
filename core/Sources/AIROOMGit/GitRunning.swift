@@ -52,7 +52,7 @@ public struct GitProcessRunner: GitRunning {
 
     /// Git may exit before reading its input; with SIGPIPE ignored that write
     /// fails with EPIPE instead of killing AI Room.
-    public init(executable: URL = URL(fileURLWithPath: "/usr/bin/git"), timeout: TimeInterval = 120,
+    public init(executable: URL = GitProcessRunner.installed, timeout: TimeInterval = 120,
                 passing: [String] = GitProcessRunner.passedEnvironment, extraEnvironment: [String: String] = [:]) {
         self.executable = executable
         self.timeout = timeout
@@ -63,13 +63,30 @@ public struct GitProcessRunner: GitRunning {
         #endif
     }
 
+    #if os(Windows)
+    /// Looked up once. A computer without Git gets the usual place, which fails to start.
+    public static let installed = WindowsGit.installed() ?? URL(fileURLWithPath: "C:/Program Files/Git/cmd/git.exe", isDirectory: false)
+    /// Git and its helpers find the account's folders and the system through these.
+    public static let passedEnvironment = ["HOME", "PATH", "LANG", "LC_ALL", "TEMP", "TMP", "USERNAME", "USERPROFILE", "HOMEDRIVE",
+                                           "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "SYSTEMROOT",
+                                           "SYSTEMDRIVE", "COMSPEC", "PATHEXT"]
+    #else
+    public static let installed = URL(fileURLWithPath: "/usr/bin/git")
     public static let passedEnvironment = ["HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "USER", "LOGNAME"]
+    #endif
 
     public func run(_ arguments: [String], in directory: URL, input: Data?, environment overrides: [String: String]) throws -> GitResult {
         #if os(Windows)
-        // The Windows host supplies its own GitRunning. Do not launch a
-        // blocking child without process-group and pipe deadline support.
-        throw CocoaError(.featureUnsupported)
+        // Windows ignores the case of variable names: PATH is often spelled Path.
+        let names = Set(passing.map { $0.uppercased() })
+        var environment = ProcessInfo.processInfo.environment.filter { names.contains($0.key.uppercased()) }
+        environment["GIT_TERMINAL_PROMPT"] = "0"
+        environment["GIT_OPTIONAL_LOCKS"] = "0"
+        // The credential manager would open a window and wait for an answer.
+        environment["GCM_INTERACTIVE"] = "never"
+        environment.merge(extraEnvironment) { _, new in new }
+        environment.merge(overrides) { _, new in new }
+        return try WindowsGit.run(executable, arguments, in: directory, input: input ?? Data(), environment: environment, timeout: timeout)
         #else
         let process = Process()
         process.executableURL = executable

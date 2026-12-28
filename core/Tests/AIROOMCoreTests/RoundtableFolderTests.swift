@@ -55,6 +55,24 @@ final class RoundtableFolderTests: XCTestCase {
         XCTAssertEqual(legacy.folder, "")
     }
 
+    #if os(Windows)
+    func testWindowsFolderSuggestionsKeepTheirOrderAndIgnoreRepeatedSpellings() {
+        let material = #"請看 E:\proj、e:/PROJ/，另有「D:\測試 空間\src」和 C:/茶水間。最後 "C:\New Folder\docs"."#
+        XCTAssertEqual(RoundtableFlow.mentionedFolders(in: material), ["E:/proj", "D:/測試 空間/src", "C:/茶水間", "C:/New Folder/docs"])
+        XCTAssertEqual(RoundtableFlow.mentionedFolders(in: #"比較 E:/one、/Users/sample/project，再看 e:\two."#),
+                       ["E:/one", "/Users/sample/project", "e:/two"])
+    }
+
+    func testWindowsFolderSuggestionsDoNotProbeOtherKindsOfLocations() {
+        for candidate in [#"D:\"#, #"C:relative"#, #"E:\\double"#, #"\\server\share"#, #"\\?\C:\device"#,
+                          #"\\.\C:\device"#, #"D:\folder\..\outside"#, #"D:\a\."#, #"D:\NUL\other"#,
+                          #"D:\file:stream"#, #"D:\GIT~1\config"#, #"E:\.git\hooks"#, #"D:\bad*\name"#,
+                          #"https://example.org/D:/archive"#, #"partE:\not-a-folder"#, #"file:///C:/secret"#] {
+            XCTAssertEqual(RoundtableFlow.mentionedFolders(in: candidate), [], candidate)
+        }
+    }
+    #endif
+
     func testMentionedFolders() {
         XCTAssertEqual(RoundtableFlow.mentionedFolders(in: "互相審查/Users/gange/AIROOMNative的mac端的實作品質"),
                        ["/Users/gange/AIROOMNative"])
@@ -66,8 +84,9 @@ final class RoundtableFolderTests: XCTestCase {
 
     func testScratchAccessPerExecutor() {
         XCTAssertTrue(ExecutionAccess.scratch.writes)
+        // Mac and Linux; CommandWorkerRunTests covers Claude Code on Windows, which has no sandbox.
         XCTAssertFalse(ExecutionAccess.readFiles.writes)
-        let claudeArgs = CommandPlan.arguments(for: .claude, access: .scratch, shielded: "/Users/x/My Repo/")
+        let claudeArgs = CommandPlan.arguments(for: .claude, access: .scratch, shielded: "/Users/x/My Repo/", rules: .posix)
         let tools = claudeArgs[claudeArgs.firstIndex(of: "--tools")! + 1]
         XCTAssertEqual(tools, "Bash,Read,Edit,Write,Glob,Grep")
         XCTAssertFalse(tools.contains("Web"))
@@ -79,18 +98,18 @@ final class RoundtableFolderTests: XCTestCase {
         XCTAssertEqual((settings["permissions"] as? [String: [String]])?["deny"],
                        ["Read(//Users/x/My Repo)", "Read(//Users/x/My Repo/**)"])
         // Reading runs are shielded too, without a sandbox (they have no shell).
-        let reading = CommandPlan.arguments(for: .claude, access: .readFiles, shielded: "/p")
+        let reading = CommandPlan.arguments(for: .claude, access: .readFiles, shielded: "/p", rules: .posix)
         XCTAssertEqual(reading.last, #"{"permissions":{"deny":["Read(//p)","Read(//p/**)"]}}"#)
         // Glob characters: escaped for the tools, and no shell (the sandbox can't hide such a path).
-        let odd = CommandPlan.arguments(for: .claude, access: .scratch, shielded: "/Users/x/odd[1]{x}")
+        let odd = CommandPlan.arguments(for: .claude, access: .scratch, shielded: "/Users/x/odd[1]{x}", rules: .posix)
         XCTAssertEqual(odd[odd.firstIndex(of: "--tools")! + 1], "Read,Edit,Write,Glob,Grep")
         let oddSettings = try! JSONSerialization.jsonObject(with: Data(odd[odd.firstIndex(of: "--settings")! + 1].utf8)) as! [String: Any]
         XCTAssertEqual((oddSettings["permissions"] as? [String: [String]])?["deny"]?.first, #"Read(//Users/x/odd\[1\]\{x\})"#)
         // Writing runs edit the folder they're given, and tool-less runs need no settings.
-        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .stagedWrite, shielded: "/p").contains("--settings"))
-        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .readOnly, shielded: "/p").contains("--settings"))
+        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .stagedWrite, shielded: "/p", rules: .posix).contains("--settings"))
+        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .readOnly, shielded: "/p", rules: .posix).contains("--settings"))
         // Writing runs without the scratch flag keep no shell.
-        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .stagedWrite).contains { $0.contains("Bash") })
+        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .stagedWrite, rules: .posix).contains { $0.contains("Bash") })
         XCTAssertTrue(CommandPlan.arguments(for: .codex, access: .scratch).contains("workspace-write"))
         XCTAssertEqual(DeepSeekHarness.permissionMode(.scratch), "workspace-write")
         XCTAssertEqual(ZCode.mode(for: .scratch), "build")

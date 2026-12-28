@@ -1,0 +1,41 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Projects.NewProjectForm"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:projects="using:AIROOM.Desktop.Pages.Projects"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <StackPanel Spacing="16">
+        <TextBlock x:Name="TitleText" Style="{StaticResource StudioTitle}" AutomationProperties.HeadingLevel="Level1" />
+        <Border Style="{StaticResource StudioPanel}">
+            <StackPanel Spacing="16">
+                <StackPanel Spacing="6">
+                    <TextBlock x:Name="FolderLabel" Style="{StaticResource StudioBodyStrong}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="FolderBox" TextChanged="OnFolderTyped" />
+                        <Button x:Name="ChooseButton" Grid.Column="1" Style="{StaticResource StudioButton}" Click="OnChoose" />
+                    </Grid>
+                    <controls:WithheldFilesNotice x:Name="Withheld" />
+                </StackPanel>
+                <StackPanel Spacing="6">
+                    <TextBlock x:Name="NameLabel" Style="{StaticResource StudioBodyStrong}" />
+                    <TextBox x:Name="NameBox" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                    <TextBlock x:Name="MembersLabel" Style="{StaticResource StudioBodyStrong}" />
+                    <controls:StudioMemberPicker x:Name="Members" Margin="-8,0,0,0" />
+                </StackPanel>
+                <projects:LevelPicker x:Name="Level" />
+                <TextBlock x:Name="PromiseText" Style="{StaticResource StudioCaption}" />
+            </StackPanel>
+        </Border>
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button x:Name="CancelButton" Style="{StaticResource StudioButton}" Click="OnCancel" />
+            <Button x:Name="CreateButton" Style="{StaticResource StudioPrimaryButton}" Click="OnCreate" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

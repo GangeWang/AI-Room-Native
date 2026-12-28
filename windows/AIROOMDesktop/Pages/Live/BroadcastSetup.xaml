@@ -1,0 +1,42 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Live.BroadcastSetup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:live="using:AIROOM.Desktop.Pages.Live"
+    xmlns:controls="using:AIROOM.Desktop.Controls" IsTabStop="False">
+    <Border Style="{StaticResource StudioPanel}">
+        <StackPanel Spacing="10">
+            <controls:StudioWrapPanel Spacing="16">
+                <CheckBox x:Name="EnabledBox" Click="OnEnabled" FontSize="{StaticResource StudioBodyFontSize}" />
+                <controls:StudioBadge x:Name="Connection" VerticalAlignment="Center" />
+            </controls:StudioWrapPanel>
+            <TextBlock x:Name="Instructions" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" Margin="28,0,0,0" />
+            <controls:StudioWrapPanel Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock x:Name="PortLabel" Style="{StaticResource StudioBodyStrong}" VerticalAlignment="Center" />
+                    <NumberBox x:Name="Port" Width="110" Minimum="1024" Maximum="65535" SpinButtonPlacementMode="Hidden" />
+                </StackPanel>
+                <PasswordBox x:Name="Secret" Width="224" PasswordRevealMode="Hidden" PasswordChanged="OnSecret" />
+                <Button x:Name="Apply" Click="OnApply" Style="{StaticResource StudioButton}" />
+                <Button x:Name="ClearSecret" Click="OnClear" Style="{StaticResource StudioSmallButton}" VerticalAlignment="Center" />
+            </controls:StudioWrapPanel>
+            <TextBlock x:Name="PortNote" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" Visibility="Collapsed" />
+            <controls:StudioWrapPanel Spacing="9">
+                <Button x:Name="ConnectButton" Click="OnConnect" Style="{StaticResource StudioButton}" />
+                <Button x:Name="BuildScene" Click="OnBuild" Style="{StaticResource StudioButton}" />
+                <TextBlock x:Name="SceneState" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </controls:StudioWrapPanel>
+            <controls:StudioWrapPanel Spacing="12">
+                <TextBlock x:Name="OutputTitle" Style="{StaticResource StudioBodyStrong}" VerticalAlignment="Center" />
+                <ComboBox x:Name="Output" SelectionChanged="OnOutput" MinWidth="168" />
+                <CheckBox x:Name="Notes" VerticalAlignment="Center" Click="OnNotes" />
+            </controls:StudioWrapPanel>
+            <TextBlock x:Name="Result" Style="{StaticResource StudioBody}" Visibility="Collapsed" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" IsTextSelectionEnabled="True" />
+            <TextBlock x:Name="Warning" Style="{StaticResource StudioBody}" Foreground="{ThemeResource StudioWarningTextBrush}"
+                       Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+            <live:OutputCheck x:Name="Check" />
+            <TextBlock x:Name="MixerHint" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
+        </StackPanel>
+    </Border>
+</UserControl>

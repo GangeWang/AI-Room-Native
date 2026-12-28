@@ -1,0 +1,21 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Lounge.DrawForm"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False">
+
+    <StackPanel Spacing="12" Width="510">
+        <TextBlock x:Name="NoteText" Style="{StaticResource StudioCaption}" />
+        <TextBox x:Name="RequestBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="118" MaxHeight="220" Padding="12,9"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" TextChanged="OnTyped" />
+        <controls:StudioWrapPanel x:Name="References" />
+        <Button x:Name="AddButton" Style="{StaticResource StudioButton}" Click="OnAdd">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <FontIcon FontSize="14" Glyph="&#xEB9F;" AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock x:Name="AddText" />
+            </StackPanel>
+        </Button>
+        <controls:StudioNotice x:Name="Problem" Glyph="&#xE7BA;" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" />
+    </StackPanel>
+</UserControl>

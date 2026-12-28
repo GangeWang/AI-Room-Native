@@ -1,0 +1,49 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Members.MemberArtworkPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <Border Style="{StaticResource StudioPanel}">
+        <StackPanel Spacing="12">
+            <TextBlock x:Name="TitleText" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+            <Grid ColumnSpacing="18">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                <Border x:Name="Frame" Width="150" Height="220" CornerRadius="{StaticResource StudioBubbleRadius}" VerticalAlignment="Top">
+                    <controls:StudioCardPortrait x:Name="Portrait" Height="220" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="10">
+                    <controls:StudioWrapPanel>
+                        <Button x:Name="PortraitButton" Click="OnPickPortrait">
+                            <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8B9;" FontSize="14" /><TextBlock x:Name="PortraitButtonText" /></StackPanel>
+                        </Button>
+                        <Button x:Name="OriginalButton" Click="OnRemovePortrait" />
+                    </controls:StudioWrapPanel>
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                        <controls:StudioAvatar x:Name="Avatar" VerticalAlignment="Center" />
+                        <controls:StudioWrapPanel Grid.Column="1" VerticalAlignment="Center">
+                            <Button x:Name="AvatarButton" Click="OnPickAvatar">
+                                <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE77B;" FontSize="14" /><TextBlock x:Name="AvatarButtonText" /></StackPanel>
+                            </Button>
+                            <Button x:Name="NoAvatarButton" Click="OnRemoveAvatar" />
+                            <Button x:Name="CropButton" Click="OnCrop">
+                                <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE7A8;" FontSize="14" /><TextBlock x:Name="CropButtonText" /></StackPanel>
+                            </Button>
+                        </controls:StudioWrapPanel>
+                    </Grid>
+                    <StackPanel>
+                        <Grid><TextBlock x:Name="ScaleLabel" Style="{StaticResource StudioCaption}" /><TextBlock x:Name="ScaleText" Style="{StaticResource StudioCaption}" HorizontalAlignment="Right" /></Grid>
+                        <Slider x:Name="ScaleSlider" Minimum="60" Maximum="160" Margin="0,-4" IsThumbToolTipEnabled="False" ValueChanged="OnFrame" />
+                        <Grid><TextBlock x:Name="XLabel" Style="{StaticResource StudioCaption}" /><TextBlock x:Name="XText" Style="{StaticResource StudioCaption}" HorizontalAlignment="Right" /></Grid>
+                        <Slider x:Name="XSlider" Minimum="-50" Maximum="50" Margin="0,-4" IsThumbToolTipEnabled="False" ValueChanged="OnFrame" />
+                        <Grid><TextBlock x:Name="YLabel" Style="{StaticResource StudioCaption}" /><TextBlock x:Name="YText" Style="{StaticResource StudioCaption}" HorizontalAlignment="Right" /></Grid>
+                        <Slider x:Name="YSlider" Minimum="-50" Maximum="50" Margin="0,-4" IsThumbToolTipEnabled="False" ValueChanged="OnFrame" />
+                    </StackPanel>
+                    <Button x:Name="ResetFrameButton" Style="{StaticResource StudioSmallButton}" Click="OnResetFrame" />
+                </StackPanel>
+            </Grid>
+            <TextBlock x:Name="NoteText" Style="{StaticResource StudioCaption}" />
+        </StackPanel>
+    </Border>
+</UserControl>

@@ -500,7 +500,7 @@ public enum LoungeEngine {
         var lines = ["# \(room.title)", "", "_\(t("匯出於", "Exported")) \(stamp.string(from: exportedAt))_", ""]
         if !room.carriedSummary.isEmpty { lines += [t("> 延續自上一個話題的摘要：", "> Summary carried over from the previous topic:"), "> " + room.carriedSummary.replacingOccurrences(of: "\n", with: "\n> "), ""] }
         for entry in room.entries {
-            let time = entry.createdAt.formatted(date: .omitted, time: .shortened)
+            let time = entry.createdAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: Calendar.current.timeZone))
             switch entry.speaker {
             case .system: lines += ["*— \(entry.body) —*", ""]
             case .user: lines += ["**\(entry.displayName)**\(t("（\(time)）", " (\(time))"))", "", entry.body, ""]

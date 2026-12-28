@@ -128,8 +128,13 @@ final class CommandWorktreeTests: XCTestCase {
         let branch = "command-room/x"
         _ = try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [.claude])
 
+        #if os(Windows)
+        let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=|", "-c", "core.fsmonitor=false",
+                       "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.longpaths=true", "-c", "core.protectNTFS=true"]
+        #else
         let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
                        "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+        #endif
         let scoped = ["--git-dir=\(room.gitDirectory.path)", "--work-tree=\(room.work.path)"]
         let expected = [
             ["init", "--quiet"],
@@ -249,7 +254,11 @@ final class CommandWorktreeTests: XCTestCase {
             catch { XCTAssertEqual(error as? CommandWorktreeError, .worktreeLinkChanged(room.work.path), tamper) }
         }
         try FileManager.default.removeItem(at: dotGit)
+        #if os(Windows)
+        try WindowsFileFixture.junction(at: dotGit, to: room.gitDirectory)
+        #else
         try FileManager.default.createSymbolicLink(atPath: dotGit.path, withDestinationPath: room.gitDirectory.path)
+        #endif
         do { _ = try await worktree.changes(in: room); XCTFail("symlink") }
         catch { XCTAssertEqual(error as? CommandWorktreeError, .worktreeLinkChanged(room.work.path)) }
         XCTAssertTrue(git.calls.isEmpty, "No git command ran in a work area with an edited pointer.")

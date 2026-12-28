@@ -1,6 +1,10 @@
 import AIROOMFiles
 import Foundation
 
+#if os(Windows)
+package typealias WindowsUndoRefusal = AIROOMFiles.WindowsOriginalKept
+#endif
+
 /// Preserve the public Core error contract across the filesystem boundary.
 func workspaceIO<T>(_ operation: () throws -> T) throws -> T {
     do { return try operation() }
@@ -112,7 +116,7 @@ final class WorkspaceDirectory {
         let data = try JSONSerialization.data(withJSONObject: ["destination": folder.path, "edits": entries],
                                               options: [.prettyPrinted, .sortedKeys])
         try Self.writeJournal(data, to: journal)
-        try applyJournaled(edits, journal: journal, commit: commit)
+        try applyJournaled(edits, journal: journal, usingSnapshots: false, commit: commit)
         do { try copies.remove(journal) }
         catch { throw WorkspaceError.recoveryRequired(journal.path) }
     }
@@ -126,11 +130,20 @@ final class WorkspaceDirectory {
         try workspaceIO { try WorkspaceRoot.writeJournal(data, to: journal) }
     }
 
-    func applyJournaled(_ edits: [Edit], journal: URL, commit: () throws -> Void) throws {
+    func applyJournaled(_ edits: [Edit], journal: URL, usingSnapshots: Bool = true, commit: () throws -> Void) throws {
         var applied: [Edit] = []
+        #if os(Windows)
+        let removals = WorkspaceRoot.PendingRemovals(in: root, beside: journal)
+        #endif
         do {
             try preflight(edits)
             for edit in edits {
+                #if os(Windows)
+                if let before = edit.before, edit.after == nil {
+                    try workspaceIO { try removals.hold(edit.path, expected: before, verifyingSnapshot: usingSnapshots) }
+                    continue
+                }
+                #endif
                 try replace(edit.path, expected: edit.before, with: edit.after, checkPermissions: edit.checkPermissions)
                 applied.append(edit)
             }
@@ -141,11 +154,19 @@ final class WorkspaceDirectory {
                 do { try replace(edit.path, expected: edit.after, with: edit.before, checkPermissions: edit.checkPermissions) }
                 catch { restored = false }
             }
+            #if os(Windows)
+            try workspaceIO { try removals.rollback() }
+            #endif
             if case WorkspaceError.recoveryRequired = error { throw error }
             if !restored { throw WorkspaceError.recoveryRequired(journal.path) }
             try? copies.remove(journal)
             throw error
         }
+        #if os(Windows)
+        // The accompanying metadata is already committed. A cleanup failure
+        // keeps the original and the journal, and must not roll back other edits.
+        try workspaceIO { try removals.commit() }
+        #endif
     }
 
     /// Capture the on-disk original and the exact replacement before exposing a recovery record.
@@ -156,7 +177,12 @@ final class WorkspaceDirectory {
             if let expected = edit.before {
                 let saved = folder.appendingPathComponent("before-\(index)")
                 try workspaceIO {
+                    #if os(Windows)
+                    try root.saveOriginal(edit.path, expected: expected, to: saved, checkPermissions: edit.checkPermissions,
+                                          removing: edit.after == nil)
+                    #else
                     try root.saveOriginal(edit.path, expected: expected, to: saved, checkPermissions: edit.checkPermissions)
+                    #endif
                 }
                 before = saved
             }
@@ -179,6 +205,11 @@ final class WorkspaceDirectory {
         for edit in edits.reversed() {
             if try matches(edit.path, edit.before, checkPermissions: edit.checkPermissions) { continue }
             if try matches(edit.path, edit.after, checkPermissions: edit.checkPermissions) {
+                #if os(Windows)
+                if edit.before == nil, edit.after != nil {
+                    try workspaceIO { try root.checkRecoveryRemoval(edit.path) }
+                }
+                #endif
                 needed.append(Edit(path: edit.path, before: edit.after, after: edit.before, checkPermissions: edit.checkPermissions))
             } else {
                 conflicts.append(edit.path)

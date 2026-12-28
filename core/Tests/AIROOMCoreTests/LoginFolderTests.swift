@@ -6,7 +6,7 @@ final class LoginFolderTests: XCTestCase {
     func testDefaultLoginFolderIsStableAcrossRequests() {
         let first = LoginScript.defaultFolder
         XCTAssertEqual(LoginScript.defaultFolder, first)
-        #if os(Linux)
+        #if os(Linux) || os(Windows)
         XCTAssertNotNil(UUID(uuidString: String(first.lastPathComponent.dropFirst("airoom-login-".count))))
         XCTAssertTrue(first.lastPathComponent.hasPrefix("airoom-login-"))
         #else

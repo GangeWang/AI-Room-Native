@@ -1,22 +1,22 @@
+import AIROOMFiles
 import Foundation
 
 /// A path inside a command room's worktree, as members and the app name it.
 public enum WorktreePath {
-    /// Relative, without `.`/`..` steps, outside `.git`; nil when it would leave
-    /// the worktree or is not a file path at all. Lexical only: a symlink inside
-    /// the worktree can still point outside it, so whoever touches the file
-    /// checks `staysInside` as well.
-    public static func normalize(_ raw: String) -> String? {
+    /// Relative with `/` between names, without `.`/`..` steps, outside `.git`;
+    /// nil when it would leave the worktree or is not a file path at all. On
+    /// Windows that includes drives, streams, devices and names Windows would
+    /// rewrite. Lexical only: a link inside the worktree can still point outside
+    /// it, so whoever touches the file checks `staysInside` as well.
+    public static func normalize(_ raw: String, rules: PathRules = .current) -> String? {
         // Spaces belong to file names; only a stray line break is dropped.
         let trimmed = raw.trimmingCharacters(in: .newlines)
-        guard !trimmed.trimmingCharacters(in: .whitespaces).isEmpty, !trimmed.hasPrefix("/"), !trimmed.hasPrefix("~"),
-              !trimmed.hasSuffix("/"), !trimmed.contains("\0"), !trimmed.contains("\n") else { return nil }
+        guard !trimmed.trimmingCharacters(in: .whitespaces).isEmpty, !rules.startsWithSeparator(trimmed), !trimmed.hasPrefix("~"),
+              !rules.endsWithSeparator(trimmed), !trimmed.contains("\0"), !trimmed.contains("\n") else { return nil }
         var parts: [String] = []
-        for part in trimmed.split(separator: "/", omittingEmptySubsequences: true) {
-            if part == "." { continue }
-            // APFS ignores case, so `.GIT` is the same entry as `.git`.
-            if part == ".." || part.lowercased() == ".git" { return nil }
-            parts.append(String(part))
+        for part in rules.names(in: trimmed) where part != "." {
+            guard rules.isPlainName(part), !rules.isGitFolder(part) else { return nil }
+            parts.append(part)
         }
         return parts.isEmpty ? nil : parts.joined(separator: "/")
     }
@@ -30,16 +30,26 @@ public enum WorktreePath {
 
     /// A worktree-relative path to the same file for both locking and committing.
     public static func resolveInside(_ path: String, root: URL, files: FileManager = .default) -> String? {
-        guard let normalized = normalize(path), let base = resolve(root.path, hops: 0, files: files) else { return nil }
-        let prefix = base == "/" ? base : base + "/"
-        guard let target = resolve(prefix + normalized, hops: 0, files: files),
-              target.hasPrefix(prefix) else { return nil }
-        let relative = String(target.dropFirst(prefix.count))
+        resolve(root.path, hops: 0, files: files).flatMap { resolveInside(path, base: $0, files: files) }
+    }
+
+    /// `base` is where the root lands, so that many paths can share one lookup.
+    static func resolveInside(_ path: String, base: String, files: FileManager = .default) -> String? {
+        guard let normalized = normalize(path) else { return nil }
+        guard let target = resolve(PathRules.current.join(base, normalized), hops: 0, files: files),
+              let relative = PathRules.current.relative(target, to: base) else { return nil }
         return normalize(relative) == relative ? relative : nil
     }
 
-    /// Follows symlinks one component at a time; nil after too many hops (a loop).
+    /// Where a path lands after following links; nil after too many hops (a loop).
+    ///
+    /// Windows follows the links itself, without `files`: the text of a link can
+    /// name a volume or a device, and one file can have a long and a short name.
+    /// nil there also means that Windows cannot tell, as with a dangling link.
     static func resolve(_ path: String, hops: Int, files: FileManager = .default) -> String? {
+        #if os(Windows)
+        return WindowsLandingPath.of(path)
+        #else
         guard hops < 32 else { return nil }
         let parts = path.split(separator: "/").map(String.init)
         var resolved = "/"
@@ -55,6 +65,7 @@ public enum WorktreePath {
             resolved = next
         }
         return resolved
+        #endif
     }
 
     /// Normalize Unicode and fold case conservatively across APFS volumes.
@@ -106,26 +117,31 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
     }
 
     public mutating func claim(_ paths: [String], for task: UUID) -> ClaimResult {
+        let base = WorktreePath.resolve(root.path, hops: 0, files: files)
         var wanted: [(key: String, path: String, requested: String)] = []
         var invalid: [String] = []
         for raw in paths {
-            guard let requested = WorktreePath.normalize(raw),
-                  let path = WorktreePath.resolveInside(requested, root: root, files: files) else { invalid.append(raw); continue }
+            guard let base, let requested = WorktreePath.normalize(raw),
+                  let path = WorktreePath.resolveInside(requested, base: base, files: files) else { invalid.append(raw); continue }
             let key = WorktreePath.lockKey(path)
             if !wanted.contains(where: { $0.key == key }) { wanted.append((key, path, requested)) }
         }
         if !invalid.isEmpty { return .invalid(invalid) }
+        // Where each hold lands is looked up once, not again for every wanted path.
+        var covered = holds.values.map { (hold: $0, keys: landings(of: $0, base: base)) }
         var busy: [String: UUID] = [:]
         for item in wanted {
-            for hold in holding(item.key) where hold.task != task { busy[hold.path] = hold.task }
+            for (hold, keys) in covered where hold.task != task && keys.contains(item.key) { busy[hold.path] = hold.task }
         }
         if !busy.isEmpty { return .busy(busy) }
         var granted: [String] = []
         for item in wanted {
-            if let own = holds[item.key] ?? holding(item.key).min(by: { $0.path < $1.path }) {
+            if let own = holds[item.key] ?? covered.filter({ $0.keys.contains(item.key) }).map(\.hold).min(by: { $0.path < $1.path }) {
                 granted.append(own.path)
             } else {
-                holds[item.key] = Hold(path: item.path, requested: item.requested, task: task)
+                let hold = Hold(path: item.path, requested: item.requested, task: task)
+                holds[item.key] = hold
+                covered.append((hold, landings(of: hold, base: base)))
                 granted.append(item.path)
             }
         }
@@ -167,7 +183,8 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
         } else {
             guard let resolved = WorktreePath.resolveInside(requested, root: root, files: files) else { return false }
             let key = WorktreePath.lockKey(resolved)
-            matches = mine.filter { landings(of: $0.value).contains(key) }
+            let base = WorktreePath.resolve(root.path, hops: 0, files: files)
+            matches = mine.filter { landings(of: $0.value, base: base).contains(key) }
         }
         guard matches.count == 1, let key = matches.keys.first else { return false }
         holds.removeValue(forKey: key)
@@ -176,13 +193,14 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
 
     /// The holds that cover the file with this key, by where they landed then or land now.
     private func holding(_ key: String) -> [Hold] {
-        holds.values.filter { landings(of: $0).contains(key) }
+        let base = WorktreePath.resolve(root.path, hops: 0, files: files)
+        return holds.values.filter { landings(of: $0, base: base).contains(key) }
     }
 
-    private func landings(of hold: Hold) -> Set<String> {
+    private func landings(of hold: Hold, base: String?) -> Set<String> {
         var keys: Set<String> = [WorktreePath.lockKey(hold.path)]
         for path in [hold.path, hold.requested] {
-            if let now = WorktreePath.resolveInside(path, root: root, files: files) { keys.insert(WorktreePath.lockKey(now)) }
+            if let base, let now = WorktreePath.resolveInside(path, base: base, files: files) { keys.insert(WorktreePath.lockKey(now)) }
         }
         return keys
     }

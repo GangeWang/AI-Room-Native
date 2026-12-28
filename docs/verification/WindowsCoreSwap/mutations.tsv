@@ -1,0 +1,9 @@
+case	original	single_change	failed_test	reason	failed_cases	restored_suite
+availability	return notice.canRecordCompletedWrite || !notice.canRecover || problem != nil	return !notice.canRecover || problem != nil	ProjectWritePanelTests.testManualConfirmationCanKeepCompletedReplacementButCannotReuseATicket	完整替換不能手動保留	1	23/23
+mode	"case .compareFirstWrite: return ""compareFirstWrite"""	"case .compareFirstWrite: return ""archiveOnly"""	ProjectWritePanelTests.testFirstWriteListsTheWholeRoundAndDoesNotAdoptAnUnconfirmedReceipt	首次核對被誤報為一般封存	1	23/23
+stale	$0.ticket == decision.ticket && $0.project == decision.project	$0.project == decision.project	ProjectWritePanelTests.testManualConfirmationCanKeepCompletedReplacementButCannotReuseATicket	舊票號或舊頁面錯誤通過	1	23/23
+unknown	_ => false,	_ => true,	ProjectWritePromptTests.MissingOrInconsistentReceiptCannotFallBackToArchive	未知類型仍可手動確認	1	11/11
+stale	ReferenceEquals(this, current)	current is not null	ProjectWritePromptTests.CancelOrStalePageCannotAnswerTheCurrentPrompt	舊票號或舊頁面錯誤通過	5	11/11
+approval	accepted && ReferenceEquals(this, current)	ReferenceEquals(this, current)	ProjectWritePromptTests.CancelOrStalePageCannotAnswerTheCurrentPrompt	取消後仍可送出	2	11/11
+paths	const int limit = 5;	const int limit = 6;	ProjectWritePromptTests.ManualDecisionDescribesTheDisplayedVersionsAndOnlyEchoesTheTicket	第六個路徑露出，未顯示完整清單提醒	2	11/11
+explain	Conflicts will still block a later write.	Skip the review.	ProjectWritePromptTests.EnglishConfirmationUsesTheSameOperationAndListsOnlyAffectedVersions	失去英文衝突警語	1	11/11

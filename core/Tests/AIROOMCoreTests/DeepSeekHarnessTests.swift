@@ -85,7 +85,7 @@ final class DeepSeekHarnessTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let record = dir.appendingPathComponent("record.txt")
-        let script = dir.appendingPathComponent("dsh")
+        var script = dir.appendingPathComponent("dsh")
         let source = """
         #!/bin/sh
         input=$(cat)
@@ -98,7 +98,7 @@ final class DeepSeekHarnessTests: XCTestCase {
         echo "{\\"type\\":\\"final\\",\\"text\\":\\"收到：$input\\"}"
         """
         try Data(source.utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
 
         let ds = MemberID(rawValue: "m-d5d5d5")
         let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
@@ -128,9 +128,9 @@ final class DeepSeekHarnessTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let script = dir.appendingPathComponent("dsh")
+        var script = dir.appendingPathComponent("dsh")
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         do {
             _ = try await runner.runDetailed(agent: ds, prompt: "看圖", settings: NativeSettings(deepseekPath: script.path, workspacePath: dir.path),
                                              fallbackWorkspace: dir, options: options) { _ in }
@@ -145,7 +145,7 @@ final class DeepSeekHarnessTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("project"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try Data("x".utf8).write(to: dir.appendingPathComponent("project/a.txt"))
-        let script = dir.appendingPathComponent("dsh")
+        var script = dir.appendingPathComponent("dsh")
         let source = """
         #!/bin/sh
         cat > /dev/null
@@ -153,7 +153,7 @@ final class DeepSeekHarnessTests: XCTestCase {
         echo "{\\"type\\":\\"final\\",\\"text\\":\\"$(pwd -P)\\"}"
         """
         try Data(source.utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         let ds = MemberID(rawValue: "m-aaaaaa"), other = MemberID(rawValue: "m-bbbbbb")
         runner.setDefaults(ds, executor: .deepseek, model: "", effort: "")
@@ -174,7 +174,7 @@ final class DeepSeekHarnessTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let script = dir.appendingPathComponent("dsh")
+        var script = dir.appendingPathComponent("dsh")
         let source = """
         #!/bin/sh
         input=$(cat)
@@ -188,7 +188,7 @@ final class DeepSeekHarnessTests: XCTestCase {
         echo "{\\"type\\":\\"final\\",\\"text\\":\\"$input\\"}"
         """
         try Data(source.utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         let ds = MemberID(rawValue: "m-cccccc")
         runner.setDefaults(ds, executor: .deepseek, model: "", effort: "")

@@ -1,0 +1,84 @@
+name: Windows
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Swift 6.4.3 ships Clang 21. Use VS 2022 because the VS 2026 STL requires Clang 22.
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Compare the exception list against the actual PR base or pre-push main.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Leave out the documents
+        shell: bash
+        run: bash .github/scripts/tested.sh drop
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.403'
+      - name: Install Swift 6.4.3 x64
+        run: |
+          # Same installer and SHA-256 as the WinGet Swift.Toolchain 6.4.3 manifest.
+          $installer = Join-Path $env:RUNNER_TEMP 'swift-6.4.3.exe'
+          $url = 'https://download.swift.org/swift-6.4.3-release/windows10/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-windows10.exe'
+          Invoke-WebRequest -Uri $url -OutFile $installer -MaximumRetryCount 3
+          if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne 'A4F1369833F77DE28DBAC998C8DEBE1C1D6044410DC6380238AE61A0D7CE5F77') {
+            throw 'Swift installer checksum mismatch'
+          }
+          $install = Start-Process -FilePath $installer -ArgumentList '/quiet','/norestart' -WindowStyle Hidden -Wait -PassThru
+          if ($install.ExitCode -notin 0, 3010) { throw "Swift installer exited with $($install.ExitCode)" }
+          foreach ($scope in 'Machine', 'User') {
+            [Environment]::GetEnvironmentVariable('Path', $scope) -split ';' |
+              Where-Object { $_ -match '\\Swift\\' } | Add-Content -LiteralPath $env:GITHUB_PATH
+            $sdk = [Environment]::GetEnvironmentVariable('SDKROOT', $scope)
+            if ($sdk) { "SDKROOT=$sdk" | Add-Content -LiteralPath $env:GITHUB_ENV }
+          }
+      - name: Verify the Windows test checker
+        run: |
+          if (!(Test-Path -LiteralPath global.json)) {
+            '{"sdk":{"version":"10.0.403","rollForward":"latestPatch"}}' | Set-Content -LiteralPath global.json
+          }
+          Get-Command swift,swiftCore.dll -ErrorAction Stop
+          swift --version
+          dotnet --version
+          python -B -X utf8 -m unittest discover -s windows/Scripts -p 'test_checker.py' -v
+      - name: Test Swift packages, Windows x64 desktop and client
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Keep test fixtures on the system NTFS volume for short names.
+          # The cross-drive junction test needs the Swift binaries on a different volume.
+          $temp = Join-Path $env:SystemDrive "airoom-${{ github.run_id }}-${{ github.run_attempt }}\t"
+          $build = Join-Path $env:RUNNER_TEMP 'airoom-build'
+          if ([IO.Path]::GetPathRoot($temp) -eq [IO.Path]::GetPathRoot($build)) {
+            throw 'The Windows tests need two separate volumes for TEMP and the build.'
+          }
+          New-Item -ItemType Directory -Path $temp -Force | Out-Null
+          $env:TEMP = $temp
+          $env:TMP = $temp
+          python -B -X utf8 windows/Scripts/test_windows.py --base $env:BASE_SHA --scratch $build --logs "$env:RUNNER_TEMP\windows-tests"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-test-results
+          path: |
+            ${{ runner.temp }}/windows-tests/*.txt
+            ${{ runner.temp }}/windows-tests/*.tsv
+            ${{ runner.temp }}/windows-tests/*.trx
+          if-no-files-found: warn

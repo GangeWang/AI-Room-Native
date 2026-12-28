@@ -1,0 +1,49 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Six sizes: 12, 14, 16, 20, 28, 32. Nothing is smaller than 12.
+
+         Emphasis is Bold, never SemiBold or Medium. Microsoft JhengHei UI has only
+         Light, Regular and Bold; at 600 Windows smears the Regular sideways, so small
+         Chinese gets black verticals, grey horizontals and looks like a serif face.
+         StudioStrongFont gives Latin the lighter Semibold cut to match: JhengHei's
+         Bold is thinner than Segoe's. Plain text keeps the system font. -->
+    <FontFamily x:Key="StudioStrongFont">Segoe UI Semibold, Microsoft JhengHei UI</FontFamily>
+
+    <Style x:Key="StudioBody" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="21" />
+        <Setter Property="Foreground" Value="{ThemeResource StudioInkBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="StudioBodyStrong" TargetType="TextBlock" BasedOn="{StaticResource StudioBody}">
+        <Setter Property="FontFamily" Value="{StaticResource StudioStrongFont}" />
+        <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <!-- Page introductions and other supporting text. -->
+    <Style x:Key="StudioSubtitle" TargetType="TextBlock" BasedOn="{StaticResource StudioBody}">
+        <Setter Property="Foreground" Value="{ThemeResource StudioMutedBrush}" />
+    </Style>
+    <!-- Times, model names, hints. -->
+    <Style x:Key="StudioCaption" TargetType="TextBlock" BasedOn="{StaticResource StudioSubtitle}">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="LineHeight" Value="17" />
+    </Style>
+    <Style x:Key="StudioSectionTitle" TargetType="TextBlock" BasedOn="{StaticResource StudioBodyStrong}">
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="LineHeight" Value="22" />
+    </Style>
+    <Style x:Key="StudioDialogTitle" TargetType="TextBlock" BasedOn="{StaticResource StudioBodyStrong}">
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="LineHeight" Value="28" />
+    </Style>
+    <Style x:Key="StudioTitle" TargetType="TextBlock" BasedOn="{StaticResource StudioBodyStrong}">
+        <Setter Property="FontSize" Value="28" />
+        <Setter Property="LineHeight" Value="38" />
+    </Style>
+    <Style x:Key="StudioHeroTitle" TargetType="TextBlock" BasedOn="{StaticResource StudioBodyStrong}">
+        <Setter Property="FontSize" Value="32" />
+        <Setter Property="LineHeight" Value="42" />
+    </Style>
+</ResourceDictionary>

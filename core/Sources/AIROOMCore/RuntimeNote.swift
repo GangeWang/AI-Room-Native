@@ -9,6 +9,7 @@ package enum RuntimeNote: String, NoteTemplate {
 
     // Codex App Server and the command line programs.
     case codexNoThread = "Codex App Server did not return a thread ID"
+    case codexSandboxMissing = "Codex is not using the sandbox AI Room asked for, so nothing was sent. Turn on the Windows sandbox in Codex and try again."
     case codexReplyTooLarge = "Codex output exceeds 1 MB"
     case codexTurnEnded = "Codex turn ended: %@"
     case codexPollingFailed = "Codex App Server pipe polling failed"
@@ -20,6 +21,9 @@ package enum RuntimeNote: String, NoteTemplate {
     case programTimedOut = "CLI timed out"
     case bodySocketPathTooLong = "socket path too long"
     case bodySocketUnavailable = "cannot listen on the body socket"
+    #if os(Windows)
+    case bodyMuteUnsupported = "This airoom-body cannot confirm that speech is off. Use the helper included with this version of AI Room."
+    #endif
 
     // Local storage.
     case keychainFailed = "Keychain error: %@. State was not written as plaintext."

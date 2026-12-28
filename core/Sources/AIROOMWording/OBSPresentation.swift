@@ -25,6 +25,21 @@ extension OBSFailure {
             case let .requestFailed(type, comment): return "OBS rejected \(type): \(language.obsReason(comment))"
             case .disconnected: return "Disconnected from OBS."
             case .timedOut(let type): return "OBS did not respond to \(type)."
+            #if os(Windows)
+            case .localNDIHostUnavailable: return "Could not identify this computer. No NDI sources were set."
+            case .invalidHostNames:
+                return "Give each avatar a distinct display name. Avoid blank names, control characters and differences in case, spacing or character width alone."
+            case .invalidNDIPorts:
+                return "Assign a different VTube Studio port from 8001 to 65535 to each avatar."
+            case .unexpectedNDIInput(let name):
+                return "“\(OBSProtocol.sceneName)” includes an unselected NDI source, “\(name)”. Hide it in OBS or adjust the hosts before rebuilding."
+            case .incompleteSceneList:
+                return "Could not verify all OBS scenes and sources. Check the connection or multi-canvas settings."
+            case .ambiguousSceneInput(let name):
+                return "Could not verify that “\(name)” belongs only to “\(OBSProtocol.sceneName)”. Check for duplicate or shared sources in OBS."
+            case .missingTextInput(let name):
+                return "OBS has no source named “\(name)”. Skipped this update. Build the AI Room scene to use this panel."
+            #endif
             }
         case .other(let description): return OBSPresentation(language: language).failure(description)
         }

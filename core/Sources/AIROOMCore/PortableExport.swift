@@ -16,6 +16,18 @@ public struct PortableExport: Codable, Equatable, Sendable {
         self.state = state
         self.attachments = attachments
     }
+
+    /// The destination has its own OBS outputs and avatar authorizations.
+    /// A password export is distinct from encrypted in-place rollback.
+    fileprivate var forTransfer: Self {
+        #if os(Windows)
+        var copy = self
+        copy.state.clearStudioAccess()
+        return copy
+        #else
+        return self
+        #endif
+    }
 }
 
 extension SavedState {
@@ -33,7 +45,20 @@ extension SavedState {
         settings.workspacePath = ""
         // Releases let files past the secret check; only the owner of this Mac grants them.
         settings.releasedFiles = []
+        #if os(Windows)
+        clearStudioAccess()
+        #endif
     }
+
+    #if os(Windows)
+    package mutating func clearStudioAccess() {
+        liveStage.obs.enabled = false
+        liveStage.obs.password = ""
+        liveStage.obs.output = .none
+        liveStage.vtsEnabled = false
+        for index in liveStage.characters.indices { liveStage.characters[index].vtsToken = "" }
+    }
+    #endif
 
     /// Folders that topics and projects point at, for the owner to look over before importing.
     public var referencedFolders: [String] {
@@ -72,6 +97,13 @@ public protocol PortableExportCryptography: Sendable {
     func decrypt(_ ciphertext: Data, password: String, salt: Data, rounds: UInt32, header: Data) throws -> Data
 }
 
+/// A platform may also read a payload written by a previous host. This is
+/// separate from the cipher. Only authenticated JSON reaches this reader.
+/// Return nil for the normal format, throw for a damaged older export.
+package protocol EarlierPortableExportReading {
+    func earlierExport(from authenticatedJSON: Data) throws -> PortableExport?
+}
+
 /// File layout: "AIROOMX1\n" · salt (16 bytes) · PBKDF2 rounds (UInt32, big-endian) · AES-256-GCM box.
 /// The key comes from the password with PBKDF2-HMAC-SHA256; the header is authenticated
 /// with the payload, so changing the salt or rounds also fails to open.
@@ -94,7 +126,7 @@ public enum PortableExportCodec {
         guard password.count >= minimumPasswordLength else { throw PortableExportError.passwordTooShort(minimumPasswordLength) }
         guard roundsRange.contains(rounds) else { throw PortableExportError.unsupportedVersion }
         // Default date coding, same as the state file, so timestamps come back exactly.
-        let plaintext = try JSONEncoder().encode(export)
+        let plaintext = try JSONEncoder().encode(export.forTransfer)
         let salt = try crypto.randomBytes(saltLength)
         guard salt.count == saltLength else { throw PortableExportError.cryptoUnavailable }
         var header = magic + salt
@@ -113,9 +145,11 @@ public enum PortableExportCodec {
         let plaintext = try crypto.decrypt(Data(data.dropFirst(headerLength)), password: password, salt: salt, rounds: rounds,
                                            header: Data(data.prefix(headerLength)))
         let export: PortableExport
-        do { export = try JSONDecoder().decode(PortableExport.self, from: plaintext) }
-        catch { throw PortableExportError.wrongPasswordOrDamaged }
+        do {
+            let earlier = try (crypto as? any EarlierPortableExportReading)?.earlierExport(from: plaintext)
+            export = try earlier ?? JSONDecoder().decode(PortableExport.self, from: plaintext)
+        } catch { throw PortableExportError.wrongPasswordOrDamaged }
         guard export.version == 1 else { throw PortableExportError.unsupportedVersion }
-        return export
+        return export.forTransfer
     }
 }

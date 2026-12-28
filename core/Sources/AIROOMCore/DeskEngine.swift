@@ -7,6 +7,8 @@ public struct DeskServices {
     public var workspace: URL
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
+    /// When supplied, commit the request together with the new undo point before dispatch.
+    var saveSubmission: (@MainActor () -> Bool)?
     /// Desk outcome, separate from the conversation.
     public var report: @MainActor (DeskReport) -> Void
     /// Structured notice for the host to present.
@@ -44,6 +46,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         case stopping
     }
     private var activeRuns: [MemberID: Run] = [:]
+    private struct SubmissionNotSaved: Error {}
     // Even looking up a personal folder can create directories. Keep the lazy workspace
     // for later recovery, but do not open or use it while writes are suspended.
     private var desk: DeskWorkspace? { state.storageAvailable ? workspace : nil }
@@ -172,7 +175,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
               let persistence = state.persistence else { return false }
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty || !attachments.isEmpty else { return false }
-        let limit = 30_000
+        let limit = CLIRunOptions.promptLimit
         guard prompt.count <= limit else { services.report(.inputTooLong(limit: limit)); return false }
         // The member's executor may have changed since these files were added.
         let program = executor(of: agent)
@@ -197,7 +200,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             return false
         }
         let topic = archive.conversations[index]
-        let history = topic.messages.filter { !$0.body.isEmpty }
+        let history = topic.messages.filter(\.belongsInHistory)
         let needsNewCopy = !topic.workFolder.isEmpty && desk?.hasCompleteCopy(topic: topic.id) != true
         // Images from the last couple of user turns are re-sent so follow-up
         // questions about them still work (each run is a fresh CLI request).
@@ -238,15 +241,43 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             services.report(.failure(error))
             return false
         }
-        // Rounds may edit the topic's folder: snapshot first so the round can be undone.
+        let replyID = UUID()
+        func recordSubmission() {
+            if topic.messages.isEmpty && !topic.titleLocked {
+                archive.conversations[index].title = prompt.isEmpty
+                    ? (attachments.first?.fileName.prefix(20).description ?? TopicNaming.defaultTitle)
+                    : TopicNaming.title(from: prompt)
+            }
+            archive.conversations[index].messages.append(ChatMessage(role: .user, body: prompt, attachments: attachments))
+            archive.conversations[index].messages.append(ChatMessage(id: replyID, role: .assistant, body: archiveText(.deskRunning),
+                                                                       delivery: .inProgress))
+            archive.conversations[index].updatedAt = .now
+            archive.conversations[index].draft = ""
+            archive.conversations[index].draftAttachments = []
+        }
+
+        // A round can edit files. Never spend the last undo point on a request
+        // that did not make it to disk, and do not reserve a run until then.
         let folder: URL
         do {
             guard let desk else { throw WorkspaceError.missing("desk") }
-            try desk.beginRound(topic: topic.id, agent: agent, original: topic.workFolder)
-            folder = try desk.workingFolder(topic: topic.id, agent: agent, original: topic.workFolder)
+            if let save = services.saveSubmission {
+                folder = try desk.beginRound(topic: topic.id, agent: agent, original: topic.workFolder) {
+                    recordSubmission()
+                    guard save() else {
+                        archive.conversations[index] = topic
+                        throw SubmissionNotSaved()
+                    }
+                }
+            } else {
+                try desk.beginRound(topic: topic.id, agent: agent, original: topic.workFolder)
+                folder = try desk.workingFolder(topic: topic.id, agent: agent, original: topic.workFolder)
+            }
         } catch {
             try? FileManager.default.removeItem(at: scratch)
-            services.report(.workspaceFailed(error))
+            // The save already reported its own failure. A failed rollback
+            // must still reach the owner as a separate workspace problem.
+            if !(error is SubmissionNotSaved) { services.report(.workspaceFailed(error)) }
             refresh(topic.id)
             return false
         }
@@ -259,23 +290,13 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         let options = CLIRunOptions(model: topic.model, effort: topic.effort, attachments: prepared,
                                     session: SessionPlan(resumeID: resumeID, fallbackPrompt: fullPrompt))
         let sentPrompt = resumeID != nil ? delta : fullPrompt
-        let replyID = UUID(), runID = UUID()
-        if topic.messages.isEmpty && !topic.titleLocked {
-            archive.conversations[index].title = prompt.isEmpty
-                ? (attachments.first?.fileName.prefix(20).description ?? TopicNaming.defaultTitle)
-                : TopicNaming.title(from: prompt)
-        }
-        archive.conversations[index].messages.append(ChatMessage(role: .user, body: prompt, attachments: attachments))
-        archive.conversations[index].messages.append(ChatMessage(id: replyID, role: .assistant, body: archiveText(.deskRunning),
-                                                                   delivery: .inProgress))
-        archive.conversations[index].updatedAt = .now
-        archive.conversations[index].draft = ""
-        archive.conversations[index].draftAttachments = []
+        let runID = UUID()
+        if services.saveSubmission == nil { recordSubmission() }
         services.activity.busyAgents.insert(agent)
         services.runner.reserve(runID)
         activeRuns[agent] = .running(runID)
         let progress = ReplyProgress()
-        persist()
+        if services.saveSubmission == nil { persist() }
         var settings = archive.settings
         settings.workspacePath = folder.path
         let topicID = topic.id
@@ -362,8 +383,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     /// The folder the member works in now: the personal folder, the task copy, or the original.
     public func folderURL(for agent: MemberID) -> URL? {
         guard let topic = activeTopic(for: agent), let desk else { return nil }
-        return topic.workFolder.isEmpty ? try? desk.personalFolder(agent)
-            : (desk.hasCopy(topic: topic.id) ? desk.staging.workingDirectory(topic.id) : URL(fileURLWithPath: topic.workFolder))
+        if topic.workFolder.isEmpty { return try? desk.personalFolder(agent) }
+        return try? desk.existingCopy(topic: topic.id) ?? URL(fileURLWithPath: topic.workFolder)
     }
 
     /// Re-reads the topic's task copy: pending changes, undo, and any recovery the owner must handle.
@@ -386,6 +407,12 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             comparisonFailures[topicID] = DeskComparisonFailure(copy: copy, cause: error)
         }
         if desk.canUndo(topic: topicID) { undoable.insert(topicID) } else { undoable.remove(topicID) }
+    }
+
+    /// Both sides of one changed file in the open topic's task copy, for the owner to read.
+    public func preview(_ agent: MemberID, file path: String) throws -> (before: String, after: String) {
+        guard let topic = activeTopic(for: agent), !topic.workFolder.isEmpty, let desk else { throw WorkspaceError.invalidPhase }
+        return try desk.preview(topic: topic.id, file: path)
     }
 
     public func recover(_ agent: MemberID) {

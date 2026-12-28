@@ -1,0 +1,25 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- The palette, for the three Windows appearances. Values mirror the macOS
+         StudioTheme. AIROOMSpecimen checks that the three files have the same keys.
+
+         Each file stands alone, and its brushes take their colors with StaticResource from
+         that same file, as WinUI's own dictionaries do. An earlier version shared one file
+         between two themes and used ThemeResource; a focused text field in the dark theme
+         then kept the light theme's dark text.
+
+         The HighContrast entry must exist. Without it Windows falls back to Light or Dark,
+         brand colors included.
+
+         Text has three steps, and they are colors, not opacity:
+         Ink (primary), Muted (secondary, at least 4.5:1 on every face), Disabled.
+         Studio<Tone>TextBrush is the readable text shade of a tone on its own tint;
+         the plain Studio<Tone>Brush is for dots, icons and tints. -->
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light" Source="ms-appx:///Design/StudioLight.xaml" />
+        <ResourceDictionary x:Key="Dark" Source="ms-appx:///Design/StudioDark.xaml" />
+        <ResourceDictionary x:Key="HighContrast" Source="ms-appx:///Design/StudioHighContrast.xaml" />
+    </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

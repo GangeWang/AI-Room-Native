@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 /// Manages the owner's repository. AI Room initializes a folder when needed,
@@ -116,8 +117,8 @@ public actor OwnerRepository {
     }
 
     func prepareForWorkspace(in repository: URL) throws {
-        guard let root = try repositoryRoot(of: repository),
-              WorktreePath.resolve(root.path, hops: 0) == WorktreePath.resolve(repository.path, hops: 0) else {
+        guard let root = try repositoryRoot(of: repository), let top = WorktreePath.resolve(root.path, hops: 0),
+              top == WorktreePath.resolve(repository.path, hops: 0) else {
             throw CommandWorktreeError.notRepositoryRoot(repository.path)
         }
         guard try hasCommits(repository) else { throw CommandWorktreeError.noCommits(repository.path) }
@@ -153,7 +154,7 @@ public actor OwnerRepository {
         guard !(skipIfEmpty && lines.count <= 1) else { return }
         let relative = try commands.check(["rev-parse", "--git-path", "info/exclude"], in: repository).output
             .trimmingCharacters(in: .newlines)
-        let exclude = relative.hasPrefix("/") ? URL(fileURLWithPath: relative) : repository.appendingPathComponent(relative)
+        let exclude = PathRules.current.isAbsolute(relative) ? URL(fileURLWithPath: relative) : repository.appendingPathComponent(relative)
         try files.createDirectory(at: exclude.deletingLastPathComponent(), withIntermediateDirectories: true)
         let existing = (try? String(contentsOf: exclude, encoding: .utf8)) ?? ""
         let missing = lines.filter { !existing.components(separatedBy: "\n").contains($0) }

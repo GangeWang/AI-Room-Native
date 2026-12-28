@@ -1,0 +1,25 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Members.MemoryRow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Border BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,0,0,1" Padding="0,8">
+        <Grid ColumnSpacing="4">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <ToggleSwitch x:Name="OnSwitch" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Top" Margin="0,-4,8,0" Toggled="OnSwitched" />
+            <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock x:Name="MemoryText" Style="{StaticResource StudioBody}" IsTextSelectionEnabled="True" />
+                <StackPanel x:Name="EditPart" Spacing="8" Margin="0,0,0,4" Visibility="Collapsed">
+                    <TextBox x:Name="EditBox" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="190" TextChanged="OnEditChanged" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="SaveButton" Click="OnSave" />
+                        <Button x:Name="CancelButton" Style="{StaticResource StudioQuietButton}" Click="OnCancel" />
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock x:Name="SourceText" Style="{StaticResource StudioCaption}" />
+            </StackPanel>
+            <Button x:Name="EditButton" Grid.Column="2" Style="{StaticResource StudioIconButton}" VerticalAlignment="Top" Click="OnEdit"><FontIcon Glyph="&#xE70F;" FontSize="14" /></Button>
+            <Button x:Name="RemoveButton" Grid.Column="3" Style="{StaticResource StudioIconButton}" VerticalAlignment="Top" Click="OnRemove"><FontIcon Glyph="&#xE74D;" FontSize="14" /></Button>
+        </Grid>
+    </Border>
+</UserControl>

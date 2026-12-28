@@ -12,6 +12,15 @@ public enum OBSError: Error, LocalizedError, Equatable {
     case sceneNotFound(String)
     case disconnected
     case timedOut(String)
+    #if os(Windows)
+    case localNDIHostUnavailable
+    case invalidHostNames
+    case invalidNDIPorts
+    case unexpectedNDIInput(String)
+    case incompleteSceneList
+    case ambiguousSceneInput(String)
+    case missingTextInput(String)
+    #endif
 
     public var errorDescription: String? {
         switch self {
@@ -22,6 +31,21 @@ public enum OBSError: Error, LocalizedError, Equatable {
         case .requestFailed(let type, let comment): return "OBS 拒絕了 \(type)：\(comment)"
         case .disconnected: return "和 OBS 的連線中斷了。"
         case .timedOut(let type): return "OBS 沒有回應 \(type)。"
+        #if os(Windows)
+        case .localNDIHostUnavailable: return "無法確認這台電腦的名稱，已取消設定 NDI 來源。"
+        case .invalidHostNames:
+            return "請在人物卡替每個形象設定不同的顯示名稱，避免空白名稱、控制字元或只改變大小寫、間距和全半形。"
+        case .invalidNDIPorts:
+            return "請為每個形象指定不同的 VTube Studio 連接埠，範圍為 8001 到 65535。"
+        case .unexpectedNDIInput(let name):
+            return "「\(OBSProtocol.sceneName)」有本次未選用的 NDI 來源「\(name)」。請在 OBS 隱藏該來源，或調整上場成員後再建立場景。"
+        case .incompleteSceneList:
+            return "無法核對 OBS 的完整場景與來源清單，請檢查連線或多畫布設定。"
+        case .ambiguousSceneInput(let name):
+            return "無法確認「\(name)」只供「AI Room 直播」使用，請在 OBS 檢查同名或共用的來源。"
+        case .missingTextInput(let name):
+            return "OBS 沒有「\(name)」。已略過這次更新，需要這個面板時請先建立 AI Room 場景。"
+        #endif
         }
     }
 }
@@ -449,8 +473,8 @@ public actor OBSClient {
     private func deliver(_ text: String, from link: any VTSTransport) {
         guard transport === link,
               let data = text.data(using: .utf8), let message = try? JSONDecoder().decode(JSONValue.self, from: data),
-              let op = message["op"]?.number, let d = message["d"] else { return }
-        switch Int(op) {
+              let op = message["op"]?.wireInteger, let d = message["d"] else { return }
+        switch op {
         case 0:
             if let waiter = hello { hello = nil; waiter.resume(returning: d) } else { earlyHello = d }
         case 2:
@@ -470,12 +494,12 @@ public actor OBSClient {
             let start = outputStarts.first { $0.value.requestID == id }.flatMap { outputStarts.removeValue(forKey: $0.key) }
             guard waiter != nil || start != nil else { return }
             let status = d["requestStatus"]
-            OBSLog.note("← \(d["requestType"]?.string ?? "?") ok=\(status?["result"]?.bool ?? false) code=\(Int(status?["code"]?.number ?? 0)) \(status?["comment"]?.string ?? "")")
+            OBSLog.note("← \(d["requestType"]?.string ?? "?") ok=\(status?["result"]?.bool ?? false) code=\(status?["code"]?.wireInteger ?? 0) \(status?["comment"]?.string ?? "")")
             if status?["result"]?.bool == true {
                 start?.receive(.accepted)
                 waiter?.resume(returning: d["responseData"] ?? .object([:]))
             } else {
-                let reason = status?["comment"]?.string ?? "code \(Int(status?["code"]?.number ?? 0))"
+                let reason = status?["comment"]?.string ?? "code \(status?["code"]?.wireInteger ?? 0)"
                 if status?["result"]?.bool == false { start?.receive(.rejected(reason)) }
                 let type = d["requestType"]?.string ?? "?"
                 // obs-websocket 5 ResourceNotFound. Comments may be localized.

@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 /// Something a command room is about to do that passes through the app, and
@@ -61,7 +62,7 @@ public struct CommandRiskPolicy: Equatable, Sendable {
     /// release automation, what git ignores (secrets could start being
     /// committed), and the instructions agents follow in this repository.
     public static func isSensitive(_ normalizedPath: String) -> Bool {
-        let parts = normalizedPath.split(separator: "/").map { $0.lowercased() }
+        let parts = PathRules.current.names(in: normalizedPath).map { $0.lowercased() }
         guard let name = parts.last else { return false }
         if parts.contains(where: { sensitiveDirectories.contains($0) }) { return true }
         if sensitiveNames.contains(name) { return true }

@@ -46,6 +46,8 @@ public final class WorkstationHost: Sendable {
     public private(set) var isLoaded = false { willSet { changes.send() } }
     public private(set) var initialLoadError: Error?
     public var storage: StorageStatus { state.storage }
+    /// The clock the workstation goes by.
+    package func now() -> Date { services.now() }
     public var stateRoot: URL? { state.persistence?.root }
     public var archive: SavedState { state.archive }
     public var preferences: WorkstationSettings { WorkstationSettings(state: state) }
@@ -82,11 +84,15 @@ public final class WorkstationHost: Sendable {
                                 bodyExecutable: services.bodyExecutable, bodyServices: services.bodyServices,
                                 quotaNow: services.now, report: { outlets.report(.live($0)) })
         broadcast = services.broadcast
-        let lounge = LoungeSession(state: state, services: LoungeRoomServices(
+        var roomServices = LoungeRoomServices(
             runner: runner, workspace: workspace, activity: activity,
             report: { outlets.report(.room($0)) },
             progress: { outlets.report(.roomProgress($0)) },
-            notify: { outlets.notify(.room($0, $1)) }))
+            notify: { outlets.notify(.room($0, $1)) })
+        #if os(Windows)
+        roomServices.confirmManualSends = true
+        #endif
+        let lounge = LoungeSession(state: state, services: roomServices)
         loungeSession = lounge
         roundtable = lounge.makeRoundtable()
         let projects = ProjectSession(state: state, runner: runner, workspace: workspace, activity: activity,
@@ -105,8 +111,11 @@ public final class WorkstationHost: Sendable {
             notify: { outlets.notify(.memoryProposal($0)) })
         life.willChangeProposals = { [changes] in changes.send() }
         memberLife = MemberLifeEngine(state: state, services: life)
+        let outside = services.commandRooms
         commands = CommandRoomHub(archiveStore: state, activity: activity, quotas: quotas, runner: runner,
                                   dataFolder: root.appendingPathComponent("command-rooms", isDirectory: true),
+                                  socketFolder: outside.socketFolder, toolExecutable: outside.toolExecutable,
+                                  makeCommander: outside.makeCommander, delivery: outside.delivery, moveAside: outside.moveAside,
                                   prepareProject: projects.prepareUpgrade, selectProject: outlets.selectProject,
                                   notify: { outlets.notify(.commandRoom($0)) })
         let input = composer ?? Input(changes: changes)

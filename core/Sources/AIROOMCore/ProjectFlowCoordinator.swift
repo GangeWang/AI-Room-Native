@@ -12,54 +12,6 @@ public struct ProjectFlowDraft {
     }
 }
 
-/// Members out of quota in a project, and the waits recorded for them.
-/// The app's quota waits are the real one; tests use a stand-in.
-@MainActor
-public protocol FlowQuotaWaiting: AnyObject {
-    func clear(_ id: UUID, refreshingAccounts: Bool)
-    /// Members who get no new task now.
-    func unavailableMembers(_ id: UUID) -> Set<MemberID>
-    func recordWait(_ id: UUID, agent: MemberID, stage: String, message: String)
-}
-
-/// Everything a project flow uses from outside itself, passed in so tests can use stand-ins.
-public struct ProjectFlowServices {
-    public var runner: any CLITaskRunning
-    /// The working folder calls fall back to when the settings name none.
-    public var workspace: URL
-    public var quotaWaits: any FlowQuotaWaiting
-    /// What is running across the app; features that must not overlap check it here.
-    public var activity: ActivityState
-    /// Posts the owner's message to the project's meeting room and lets the members answer.
-    public var post: @MainActor (_ roomID: UUID, _ text: String, _ displayName: String) -> Bool
-    /// An action outcome. Nil clears the status on cancellation.
-    public var report: @MainActor (ProjectReport?) -> Void
-    /// What the project room is doing right now; nil when it is idle.
-    public var progress: @MainActor (ProjectProgress?) -> Void
-    /// Structured notice for the host to present.
-    public var notify: @MainActor (ProjectNotice) -> Void
-    /// Moves a deleted project's copies out of the way; the Trash unless a test puts them elsewhere.
-    public var moveToTrash: (URL) throws -> Void
-
-    public init(runner: any CLITaskRunning, workspace: URL, quotaWaits: any FlowQuotaWaiting,
-                activity: ActivityState,
-                post: @escaping @MainActor (UUID, String, String) -> Bool = { _, _, _ in false },
-                report: @escaping @MainActor (ProjectReport?) -> Void = { _ in },
-                progress: @escaping @MainActor (ProjectProgress?) -> Void = { _ in },
-                notify: @escaping @MainActor (ProjectNotice) -> Void = { _ in },
-                moveToTrash: @escaping (URL) throws -> Void = { _ = try SystemTrash().move($0) }) {
-        self.runner = runner
-        self.workspace = workspace
-        self.quotaWaits = quotaWaits
-        self.activity = activity
-        self.post = post
-        self.report = report
-        self.progress = progress
-        self.notify = notify
-        self.moveToTrash = moveToTrash
-    }
-}
-
 package enum ProjectDismissalError: Error {
     case projectRunning
 }
@@ -195,12 +147,25 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     // MARK: Plan
 
+    /// Decisions and meeting entries are made synchronously together. A failed
+    /// first write can still be rolled back without replaying a member's work.
+    private func saveDecision(revertingTo previous: SavedState, onFailure report: ProjectReport? = nil) -> Bool {
+        guard let save = services.saveOwnerDecision else { persist(); return true }
+        guard save() else {
+            archive = previous
+            if let report { services.report(report) }
+            return false
+        }
+        return true
+    }
+
     /// Step 2 → 3: the chosen lead drafts the plan.
     public func chooseLead(_ id: UUID, agent: MemberID) {
         guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running, archive.projectFlows[index].members.contains(agent) else { return }
+        let previous = archive
         archive.projectFlows[index].lead = agent
         archive.projectFlows[index].step = .leader
-        persist()
+        guard saveDecision(revertingTo: previous) else { return }
         draftPlan(id)
     }
 
@@ -221,11 +186,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running,
               archive.projectFlows[index].canRevisePlan else { return false }
         guard let value = ownerInput(note), !value.isEmpty else { return false }
+        let previous = archive
         if archive.projectFlows[index].pendingPlanChange != value {
             archive.projectFlows[index].planRequests.append(value)
         }
         archive.projectFlows[index].revisionPending = true
-        persist()
+        guard saveDecision(revertingTo: previous) else { return false }
         draftPlan(id)
         return true
     }
@@ -291,6 +257,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
               var plan = archive.projectFlows[index].plan else { return false }
         let roundIndex = archive.projectFlows[index].currentRound
         guard plan.rounds.indices.contains(roundIndex), let note = ownerInput(note) else { return false }
+        let previous = archive
         if let reviewLevel { archive.projectFlows[index].reviewLevel = reviewLevel }
         plan.rounds[roundIndex].startNote = note
         plan.rounds[roundIndex].status = .executing
@@ -301,7 +268,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         archive.projectFlows[index].revisionPending = nil
         archive.projectFlows[index].paused = false
         quotaWaits.clear(id, refreshingAccounts: false)
-        persist()
+        guard saveDecision(revertingTo: previous) else { return false }
         runRound(id)
         return true
     }
@@ -319,14 +286,15 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     /// A segment whose rounds are all accepted only lacks its summary, which is asked for again.
     public func resume(_ id: UUID) {
         guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running else { return }
+        let previous = archive
         archive.projectFlows[index].paused = false
         quotaWaits.clear(id, refreshingAccounts: true)
         if archive.projectFlows[index].lacksSummary {
-            persist()
+            guard saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
             writeCompletion(id)
             return
         }
-        if archive.projectFlows[index].awaitsWithOpenTasks { return finishOpenTasks(id) }
+        if archive.projectFlows[index].awaitsWithOpenTasks { return finishOpenTasks(id, revertingTo: previous) }
         // A round report that stopped part-way is written again from the finished tasks.
         if archive.projectFlows[index].activeRound?.status == .checking {
             archive.projectFlows[index].plan?.rounds[archive.projectFlows[index].currentRound].status = .executing
@@ -338,7 +306,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                 && ![.done, .disputed, .pending].contains(plan.tasks[t].status) { goOn(&plan.tasks[t], in: workspace) }
             archive.projectFlows[index].plan = plan
         }
-        persist()
+        guard saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
         if archive.projectFlows[index].activeRound?.status == .executing { runRound(id) }
     }
 
@@ -465,8 +433,10 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         var ruled = current
         ProjectFlowEngine.applyRulings(&ruled, verdicts: verdicts)
         guard ruled.status != .disputed else { services.report(.unresolvedDisputes); return }
+        let previous = archive
         addRecord(id, from: nil, ProjectFlowEngine.rulingCard(ruled, rulings: Array(ruled.rulings.dropFirst(current.rulings.count)), names: memberNames))
-        updateTask(id, taskID) { $0 = ruled }
+        guard editTask(id, taskID, { $0 = ruled }),
+              saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
         continueRound(id)
     }
 
@@ -510,10 +480,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             goOn(&plan.tasks[t], in: workspace)
             plan.tasks[t].error = nil
         }
+        let previous = archive
         archive.projectFlows[index].plan = plan
         // The member is still out of quota: reviews that need them keep waiting.
         archive.projectFlows[index].paused = false
-        persist()
+        guard saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
         continueRound(id)
     }
 
@@ -590,7 +561,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
               round.status == .awaitingAcceptance, let workspace = flowWorkspace(id) else { return }
         guard archive.projectFlows[index].plan?.isFinished(round) == true else {
             services.report(.openTasks)
-            return finishOpenTasks(id)
+            return finishOpenTasks(id, revertingTo: archive)
         }
         do {
             try workspace.acceptRound(round.id, original: archive.projectFlows[index].folder, reported: round.changes)
@@ -608,7 +579,16 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             archive.projectFlows[index].step = .executing // waits for 按原計劃開始 / 要求修改方案
         }
         // A saved state that still says "waiting for acceptance" needs the copy to see that its files are written.
-        if state.persistConfirmed() { workspace.dropRound(round.id) }
+        let saved = state.persistConfirmed()
+        if saved { workspace.dropRound(round.id) }
+        #if os(Windows)
+        if !saved, services.saveOwnerDecision != nil {
+            // Files are already applied. Keep the accepted state and copy for
+            // a save retry. Only an explicit resume can request the summary.
+            services.report(.acceptanceNotSaved(lastRound: isLast))
+            return
+        }
+        #endif
         if isLast { writeCompletion(id) }
     }
 
@@ -625,9 +605,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         return true
     }
 
-    private func finishOpenTasks(_ id: UUID) {
-        guard reopenRound(id) else { return }
-        persist()
+    private func finishOpenTasks(_ id: UUID, revertingTo previous: SavedState) {
+        guard reopenRound(id) else {
+            if services.saveOwnerDecision != nil { archive = previous }
+            return
+        }
+        guard saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
         continueRound(id)
     }
 
@@ -639,6 +622,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
               let round = archive.projectFlows[index].activeRound, round.status == .awaitingAcceptance else { return false }
         guard let text = ownerInput(opinion) else { return false }
         guard !text.isEmpty else { services.report(.revisionRequired); return false }
+        let previous = archive
         guard reopenRound(id), var plan = archive.projectFlows[index].plan else { return false }
         let r = archive.projectFlows[index].currentRound
         plan.rounds[r].userOpinion = text
@@ -653,7 +637,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                                        criteria: ["驗收意見中提到的問題都已處理"], files: files))
         }
         archive.projectFlows[index].plan = plan
-        persist()
+        guard saveDecision(revertingTo: previous) else { return false }
         runRound(id)
         return true
     }
@@ -710,12 +694,13 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             services.report(.invalidTask(limit: limit))
             return false
         }
+        let previous = archive
         let reopens = round.status == .awaitingAcceptance
         guard !reopens || reopenRound(id), var plan = archive.projectFlows[index].plan else { return false }
         plan.tasks.append(FlowTask(key: "\(round.key)-add\(plan.tasks.count)", roundKey: round.key,
                                    title: String(text.prefix(40)), member: member, goal: text))
         archive.projectFlows[index].plan = plan
-        persist()
+        guard saveDecision(revertingTo: previous) else { return false }
         if reopens { continueRound(id) }
         return true
     }
@@ -737,8 +722,9 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                 ?? open.first(where: { $0.status != .pending }) ?? open.first else {
             services.report(.noTargetTask); return false
         }
-        updateTask(id, target.id) { $0.addSupplement(text) }
-        return true
+        let previous = archive
+        guard editTask(id, target.id, { $0.addSupplement(text) }) else { return false }
+        return saveDecision(revertingTo: previous)
     }
 
     /// 成員匯報: ask a member about their work (read-only, no task changes).

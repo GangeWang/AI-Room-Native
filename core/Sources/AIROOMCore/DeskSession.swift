@@ -10,6 +10,11 @@ package struct DeskSession {
                  deskWorkspace: DeskWorkspace? = nil, scheduler: (any DraftSaveScheduling)? = nil,
                  fileAccess: (any ScopedFileAccess)? = nil,
                  reportBackup: @escaping @MainActor (BackupReport) -> Void) {
+        #if os(Windows)
+        // A Windows desk accepts the send only after confirming this specific write.
+        var services = services
+        services.saveSubmission = state.persistConfirmed
+        #endif
         engine = DeskEngine(state: state, services: services, deskWorkspace: deskWorkspace)
         editing = DeskDraftCoordinator(engine: engine, composer: composer, scheduler: scheduler,
                                        fileAccess: fileAccess, report: services.report)

@@ -1,0 +1,391 @@
+{
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 3,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : true,
+        "language" : "en",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "rooms" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000001" : {
+              "approvals" : 3,
+              "folder" : "tea-shop-site",
+              "id" : "00000000-0000-4000-8000-000000000001",
+              "isBranched" : true,
+              "status" : "running",
+              "title" : "整理舊頁面"
+            },
+            "00000000-0000-4000-8000-000000000002" : {
+              "approvals" : 0,
+              "folder" : "icons",
+              "id" : "00000000-0000-4000-8000-000000000002",
+              "isBranched" : true,
+              "status" : "paused",
+              "title" : "換掉舊圖示"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "canEdit" : true,
+        "offer" : {
+          "commanders" : [
+            {
+              "id" : "Claude Code",
+              "title" : "Claude Code · Claude"
+            },
+            {
+              "id" : "Codex",
+              "title" : "Codex"
+            }
+          ],
+          "members" : [
+            {
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "usesTools" : true
+            },
+            {
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "usesTools" : true
+            }
+          ],
+          "suggestedCommander" : "Claude Code",
+          "suggestedMembers" : [
+            "Claude Code",
+            "Codex"
+          ]
+        },
+        "pending" : null
+      },
+      "view" : "command-rooms"
+    },
+    {
+      "key" : "00000000-0000-4000-8000-000000000001",
+      "lists" : {
+        "approvals" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000201",
+            "00000000-0000-4000-8000-000000000202",
+            "00000000-0000-4000-8000-000000000203"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000201" : {
+              "content" : "{\"action\":{\"commit\":{\"change\":\"deleted\",\"path\":\"old/menu-2019.html\",\"removedFraction\":1}},\"id\":\"00000000-0000-4000-8000-000000000201\",\"message\":\"刪掉沒有任何頁面連到的舊菜單。\",\"reason\":\"deletesFile\",\"requestedAt\":1798161120000,\"taskID\":\"00000000-0000-4000-8000-000000000012\"}",
+              "id" : "00000000-0000-4000-8000-000000000201",
+              "isDeciding" : false,
+              "kind" : "commit",
+              "member" : "Claude Code",
+              "message" : "刪掉沒有任何頁面連到的舊菜單。",
+              "reason" : "This change deletes a file.",
+              "title" : "Delete and commit old/menu-2019.html"
+            },
+            "00000000-0000-4000-8000-000000000202" : {
+              "content" : "{\"action\":{\"commit\":{\"change\":\"modified\",\"path\":\"styles/site.css\",\"removedFraction\":0.63}},\"id\":\"00000000-0000-4000-8000-000000000202\",\"message\":\"拿掉沒有頁面用到的樣式。\",\"reason\":\"largeRemoval\",\"requestedAt\":1798161120000,\"taskID\":\"00000000-0000-4000-8000-000000000012\"}",
+              "id" : "00000000-0000-4000-8000-000000000202",
+              "isDeciding" : false,
+              "kind" : "commit",
+              "member" : "Claude Code",
+              "message" : "拿掉沒有頁面用到的樣式。",
+              "reason" : "This change removes 63% of the file's lines.",
+              "title" : "Commit styles/site.css"
+            },
+            "00000000-0000-4000-8000-000000000203" : {
+              "content" : "{\"action\":{\"commit\":{\"change\":\"modified\",\"path\":\".github/workflows/deploy.yml\",\"removedFraction\":0.1}},\"id\":\"00000000-0000-4000-8000-000000000203\",\"message\":\"部署時不要再複製 old 資料夾。\",\"reason\":\"sensitivePath\",\"requestedAt\":1798161120000,\"taskID\":\"00000000-0000-4000-8000-000000000012\"}",
+              "id" : "00000000-0000-4000-8000-000000000203",
+              "isDeciding" : false,
+              "kind" : "commit",
+              "member" : "Claude Code",
+              "message" : "部署時不要再複製 old 資料夾。",
+              "reason" : "This is a sensitive file (CI, git settings or agent instructions).",
+              "title" : "Commit .github/workflows/deploy.yml"
+            }
+          }
+        },
+        "decided" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "log" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000100",
+            "00000000-0000-4000-8000-000000000101",
+            "00000000-0000-4000-8000-000000000102",
+            "00000000-0000-4000-8000-000000000103",
+            "00000000-0000-4000-8000-000000000109",
+            "00000000-0000-4000-8000-000000000110"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000100" : {
+              "at" : 1798160400000,
+              "body" : "The worktree is ready at C:/範例/tea-shop-site/.airoom-wip/tidy-old-pages, on the branch command-room/tidy-old-pages. Uncommitted changes in your checkout are not included.",
+              "id" : "00000000-0000-4000-8000-000000000100",
+              "kind" : "system"
+            },
+            "00000000-0000-4000-8000-000000000101" : {
+              "at" : 1798160460000,
+              "body" : "先整理菜單，再處理舊頁面。",
+              "id" : "00000000-0000-4000-8000-000000000101",
+              "kind" : "owner"
+            },
+            "00000000-0000-4000-8000-000000000102" : {
+              "at" : 1798160520000,
+              "author" : "Claude Code",
+              "body" : "了解。菜單先交給 Codex，我來找沒有用到的頁面。",
+              "id" : "00000000-0000-4000-8000-000000000102",
+              "kind" : "commander"
+            },
+            "00000000-0000-4000-8000-000000000103" : {
+              "at" : 1798160580000,
+              "author" : "Codex",
+              "body" : "把菜單抽成 menu.json，首頁改成讀這個檔。",
+              "id" : "00000000-0000-4000-8000-000000000103",
+              "kind" : "dispatch"
+            },
+            "00000000-0000-4000-8000-000000000109" : {
+              "at" : 1798160940000,
+              "author" : "Codex",
+              "body" : "完成，共 24 道。首頁已改成讀 `menu.json`。",
+              "id" : "00000000-0000-4000-8000-000000000109",
+              "kind" : "taskResult",
+              "taskStatus" : "done"
+            },
+            "00000000-0000-4000-8000-000000000110" : {
+              "at" : 1798161000000,
+              "author" : "Claude Code",
+              "body" : "清掉沒有用到的舊頁面，先列出來再刪。",
+              "id" : "00000000-0000-4000-8000-000000000110",
+              "kind" : "dispatch"
+            }
+          }
+        },
+        "tasks" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000012",
+            "00000000-0000-4000-8000-000000000011"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000011" : {
+              "commits" : [
+                "8f21c4d"
+              ],
+              "expected" : [
+
+              ],
+              "held" : [
+
+              ],
+              "id" : "00000000-0000-4000-8000-000000000011",
+              "instruction" : "把菜單抽成 menu.json，首頁改成讀這個檔。",
+              "isFinished" : true,
+              "member" : "Codex",
+              "result" : "完成，共 24 道。首頁已改成讀 `menu.json`。",
+              "status" : "done",
+              "unclaimed" : [
+
+              ]
+            },
+            "00000000-0000-4000-8000-000000000012" : {
+              "commits" : [
+
+              ],
+              "expected" : [
+                "old/menu-2019.html"
+              ],
+              "held" : [
+
+              ],
+              "id" : "00000000-0000-4000-8000-000000000012",
+              "instruction" : "清掉沒有用到的舊頁面，先列出來再刪。",
+              "isFinished" : false,
+              "member" : "Claude Code",
+              "result" : "",
+              "status" : "running",
+              "unclaimed" : [
+
+              ]
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "canEdit" : true,
+        "controls" : {
+          "canDeliver" : true,
+          "canPause" : true,
+          "canStart" : false,
+          "canStop" : true,
+          "canUpgrade" : true,
+          "isOpen" : true,
+          "isStarting" : false
+        },
+        "delivery" : null,
+        "error" : null,
+        "ownerName" : "柑橘",
+        "people" : [
+          {
+            "id" : "Claude Code",
+            "look" : {
+              "art" : "claudia.webp",
+              "color" : "#d9692f",
+              "executor" : "Claude Code",
+              "face" : {
+                "x" : 0.5,
+                "y" : 0.123,
+                "zoom" : 3.6
+              },
+              "id" : "Claude Code",
+              "name" : "Claude Code",
+              "offsetX" : 0,
+              "offsetY" : 0,
+              "scale" : 1
+            },
+            "name" : "Claude Code"
+          },
+          {
+            "id" : "Codex",
+            "look" : {
+              "art" : "gptia.webp",
+              "color" : "#7b6fd6",
+              "executor" : "Codex",
+              "face" : {
+                "x" : 0.487,
+                "y" : 0.113,
+                "zoom" : 3.6
+              },
+              "id" : "Codex",
+              "name" : "Codex",
+              "offsetX" : 0,
+              "offsetY" : 0,
+              "scale" : 1
+            },
+            "name" : "Codex"
+          }
+        ],
+        "review" : null,
+        "room" : {
+          "branch" : "command-room/tidy-old-pages",
+          "commander" : "Claude Code",
+          "goal" : "把官網裡沒人用的舊頁面清掉，菜單改成資料檔，最後交回一個分支。",
+          "hasEnded" : false,
+          "id" : "00000000-0000-4000-8000-000000000001",
+          "isUpgraded" : false,
+          "limit" : 30,
+          "status" : "running",
+          "title" : "整理舊頁面",
+          "used" : 9
+        }
+      },
+      "view" : "command-room"
+    }
+  ],
+  "route" : "command-rooms"
+}

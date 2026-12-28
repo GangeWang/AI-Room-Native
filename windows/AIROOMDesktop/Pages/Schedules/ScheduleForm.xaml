@@ -1,0 +1,54 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Schedules.ScheduleForm"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False">
+
+    <Border Style="{StaticResource StudioPanel}">
+        <StackPanel Spacing="14">
+            <TextBlock x:Name="TitleText" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+            <Grid ColumnSpacing="16" RowSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="NameLabel" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                <TextBox x:Name="NameBox" Grid.Column="1" TextChanged="OnTyped" />
+                <TextBlock x:Name="ActionLabel" Grid.Row="1" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                <controls:StudioSegments x:Name="ActionChoice" Grid.Row="1" Grid.Column="1" />
+                <TextBlock x:Name="TextLabel" Grid.Row="2" Style="{StaticResource StudioBody}" VerticalAlignment="Top" Margin="0,6,0,0" />
+                <!-- A text from another computer can have more than one line; without AcceptsReturn all but the first would be lost. -->
+                <TextBox x:Name="TextBox" Grid.Row="2" Grid.Column="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="150"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto" TextChanged="OnTyped" />
+                <TextBlock x:Name="KindLabel" Grid.Row="3" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                <controls:StudioSegments x:Name="KindChoice" Grid.Row="3" Grid.Column="1" />
+                <TextBlock x:Name="TimeLabel" Grid.Row="4" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Spacing="8" MinHeight="32">
+                    <CalendarDatePicker x:Name="DateBox" CornerRadius="{StaticResource StudioControlRadius}" />
+                    <TimePicker x:Name="TimeBox" CornerRadius="{StaticResource StudioControlRadius}" MinWidth="200" />
+                    <StackPanel x:Name="IntervalPart" Orientation="Horizontal" Spacing="8">
+                        <TextBlock x:Name="EveryText" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                        <NumberBox x:Name="IntervalBox" Width="132" SpinButtonPlacementMode="Inline" SmallChange="5" LargeChange="60" CornerRadius="{StaticResource StudioControlRadius}" />
+                        <TextBlock x:Name="MinutesText" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock x:Name="TargetLabel" Grid.Row="5" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                <ComboBox x:Name="TargetBox" Grid.Row="5" Grid.Column="1" Width="200" />
+            </Grid>
+            <TextBlock x:Name="NoteText" Style="{StaticResource StudioCaption}" />
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button x:Name="CancelButton" Style="{StaticResource StudioButton}" Click="OnCancel" />
+                <Button x:Name="SaveButton" Style="{StaticResource StudioPrimaryButton}" Click="OnSave" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

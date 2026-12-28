@@ -18,9 +18,14 @@ extension ProjectFlowRecords {
     }
 
     func updateTask(_ id: UUID, _ taskID: UUID, _ change: (inout FlowTask) -> Void) {
-        guard let index = flowIndex(id), let task = archive.projectFlows[index].plan?.tasks.firstIndex(where: { $0.id == taskID }) else { return }
+        if editTask(id, taskID, change) { persist() }
+    }
+
+    /// An owner's decision saves its task and meeting record together.
+    func editTask(_ id: UUID, _ taskID: UUID, _ change: (inout FlowTask) -> Void) -> Bool {
+        guard let index = flowIndex(id), let task = archive.projectFlows[index].plan?.tasks.firstIndex(where: { $0.id == taskID }) else { return false }
         change(&archive.projectFlows[index].plan!.tasks[task])
-        persist()
+        return true
     }
 
     /// A line in the project's meeting room: the plan, the owner's decisions and the round

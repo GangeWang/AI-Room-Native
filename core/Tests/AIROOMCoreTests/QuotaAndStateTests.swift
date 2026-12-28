@@ -175,8 +175,8 @@ final class QuotaAndStateTests: XCTestCase {
     func testAProjectWaitHoldsTheSharedAccountUntilItsResetPasses() async throws {
         var saved = SavedState()
         let first = saved.members[0].agent
-        let executor = saved.members[0].executor ?? first.builtInExecutor ?? .claude
-        let sharing = saved.members.filter { ($0.executor ?? $0.agent.builtInExecutor) == executor }.map(\.agent)
+        let executor = saved.members[0].executor
+        let sharing = saved.members.filter { $0.executor == executor }.map(\.agent)
         let flow = ProjectFlow(title: "Fixture", folder: root.path, members: saved.members.map(\.agent), reviewLevel: .standard)
         saved.projectFlows = [flow]
         let state = try SealedState(saved, root: root)
@@ -214,7 +214,7 @@ final class QuotaAndStateTests: XCTestCase {
     func testACommandRoomWaitIsClearedOnlyOnceItHasRecovered() throws {
         let saved = SavedState()
         let member = saved.members[0].agent
-        let executor = saved.members[0].executor ?? member.builtInExecutor ?? .claude
+        let executor = saved.members[0].executor
         let state = try SealedState(saved, root: root)
         var notices: [CommandNotice] = []
         let waits = CommandQuotaWaits(state: state, quotas: AccountQuotas(state: state, reader: CountingQuotaReader()),

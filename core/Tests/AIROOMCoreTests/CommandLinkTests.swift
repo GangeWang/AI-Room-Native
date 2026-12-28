@@ -228,7 +228,7 @@ final class AgentSessionReplyTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let script = folder.appendingPathComponent("claude")
+        var script = folder.appendingPathComponent("claude")
         try """
         #!/bin/sh
         n=0
@@ -242,7 +242,7 @@ final class AgentSessionReplyTests: XCTestCase {
           fi
         done
         """.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .claude, binary: script, cwd: folder,
                                        plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
@@ -263,7 +263,7 @@ final class AgentSessionReplyTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         try #"""
         #!/bin/sh
         if [ "$1" != app-server ]; then printf '[]\n'; exit 0; fi
@@ -282,7 +282,7 @@ final class AgentSessionReplyTests: XCTestCase {
           esac
         done
         """#.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .codex, binary: script, cwd: folder,
                                    plan: LiveAgentPlan.session(body: launch, model: "", effort: ""))
@@ -300,7 +300,7 @@ final class AgentSessionReplyTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-turn-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let script = folder.appendingPathComponent("claude")
+        var script = folder.appendingPathComponent("claude")
         try #"""
         #!/bin/sh
         while IFS= read -r line; do
@@ -312,7 +312,7 @@ final class AgentSessionReplyTests: XCTestCase {
           printf '{"type":"result","subtype":"success","result":"Turn finished"}\n'
         done
         """#.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .claude, binary: script, cwd: folder,
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
@@ -338,13 +338,13 @@ final class AgentSessionReplyTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         try """
         #!/bin/sh
         if [ "$1" != app-server ]; then exec 1>&-; exec sleep 30; fi
         exit 0
         """.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .codex, binary: script, cwd: folder,
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""),
@@ -365,7 +365,7 @@ final class AgentSessionReplyTests: XCTestCase {
         let folder = files.temporaryDirectory.appendingPathComponent("airoom-inventory-stop-\(UUID())")
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         try """
         #!/bin/sh
         if [ "$1" = app-server ]; then
@@ -375,7 +375,7 @@ final class AgentSessionReplyTests: XCTestCase {
         touch inventory-started
         exec sleep 30
         """.write(to: script, atomically: true, encoding: .utf8)
-        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .codex, binary: script, cwd: folder,
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""),
@@ -412,14 +412,14 @@ final class AgentSessionReplyTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-inventory-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         for (inventory, expected) in [
             ("printf '[]'; exit 1", AgentSessionError.serverListFailed),
             ("printf 'invalid'; exit 0", AgentSessionError.serverListInvalid),
         ] {
             try "#!/bin/sh\n\(inventory)\n".write(to: script, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+            script = try TestProgram.startable(script)
             let session = AgentSession(kind: .codex, binary: script, cwd: folder,
                                        plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
             defer { session.stop() }
@@ -437,7 +437,7 @@ final class AgentSessionReplyTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         try Data("local fixture only".utf8).write(to: folder.appendingPathComponent("goal.txt"))
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         try #"""
         #!/bin/sh
         if [ "$1" != app-server ]; then printf '[]\n'; exit 0; fi
@@ -461,7 +461,7 @@ final class AgentSessionReplyTests: XCTestCase {
           esac
         done
         """#.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .codex, binary: script, cwd: folder,
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
@@ -478,7 +478,7 @@ final class AgentSessionReplyTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         try #"""
         #!/bin/sh
         if [ "$1" != app-server ]; then printf '[]\n'; exit 0; fi
@@ -500,7 +500,7 @@ final class AgentSessionReplyTests: XCTestCase {
           esac
         done
         """#.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .codex, binary: script, cwd: folder,
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
@@ -525,7 +525,7 @@ final class AgentSessionReplyTests: XCTestCase {
     /// A fake Codex whose sub-agent starts a turn on every turn/start; how it
     /// answers AI Room's interrupt is `onInterrupt` (shell lines, `$id` set).
     private func subAgentCodex(in folder: URL, onInterrupt: String) throws -> URL {
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         try """
         #!/bin/sh
         if [ "$1" != app-server ]; then printf '[]\\n'; exit 0; fi
@@ -542,7 +542,7 @@ final class AgentSessionReplyTests: XCTestCase {
           esac
         done
         """.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         return script
     }
 
@@ -595,7 +595,7 @@ final class AgentSessionReplyTests: XCTestCase {
         let folder = files.temporaryDirectory.appendingPathComponent("airoom-input-delay-\(UUID())")
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         let resume = folder.appendingPathComponent("resume-reading")
         try Data(String(repeating: "\\", count: 65_500).utf8).write(to: folder.appendingPathComponent("large.txt"))
         try #"""
@@ -628,7 +628,7 @@ final class AgentSessionReplyTests: XCTestCase {
                 emit({"method": "turn/completed", "params": {
                     "threadId": "main", "turn": {"id": "parent", "status": "completed"}}})
         """#.write(to: script, atomically: true, encoding: .utf8)
-        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .codex, binary: script, cwd: folder,
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""),
@@ -660,7 +660,7 @@ final class AgentSessionReplyTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         try #"""
         #!/usr/bin/python3 -I
         import json, sys, time
@@ -691,7 +691,7 @@ final class AgentSessionReplyTests: XCTestCase {
             elif method == "turn/interrupt":
                 emit({"id": msg["id"], "result": {}})
         """#.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .codex, binary: script, cwd: folder,
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
@@ -706,14 +706,14 @@ final class AgentSessionReplyTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: bad.path),
                        "Codex got a broken line: \((try? String(contentsOf: bad, encoding: .utf8)) ?? "")")
         let turns = (try? String(contentsOf: folder.appendingPathComponent("turns.log"), encoding: .utf8)) ?? ""
-        XCTAssertEqual(turns.split(separator: "\n").count, 12, "Every turn reached Codex.")
+        XCTAssertEqual(turns.split(whereSeparator: \.isNewline).count, 12, "Every turn reached Codex.")
     }
 
     func testCodexDropsTextFromAnInterruptedTurn() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         try #"""
         #!/bin/sh
         if [ "$1" != app-server ]; then printf '[]\n'; exit 0; fi
@@ -730,7 +730,7 @@ final class AgentSessionReplyTests: XCTestCase {
           esac
         done
         """#.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .codex, binary: script, cwd: folder,
                                    plan: LiveAgentPlan.session(body: launch, model: "", effort: ""))

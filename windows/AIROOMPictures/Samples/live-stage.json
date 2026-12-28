@@ -1,0 +1,252 @@
+{
+  "attachments" : {
+
+  },
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "entries" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "avatar" : true,
+              "busy" : false,
+              "connection" : "connected",
+              "detail" : "sample-model",
+              "enabled" : true,
+              "hasToken" : true,
+              "hotkeys" : [
+                {
+                  "id" : "key-happy",
+                  "name" : "Happy"
+                },
+                {
+                  "id" : "key-shy",
+                  "name" : "Shy"
+                }
+              ],
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "mapping" : {
+                "happy" : "key-happy",
+                "shy" : "key-shy"
+              },
+              "model" : "sample-model",
+              "modelName" : "sample-model",
+              "models" : [
+                {
+                  "id" : "sample-model",
+                  "name" : "sample-model"
+                }
+              ],
+              "mouth" : "MouthOpen",
+              "participating" : true,
+              "pitch" : 1,
+              "port" : 8002,
+              "rate" : 0.5,
+              "rig" : false,
+              "voice" : ""
+            },
+            "Codex" : {
+              "avatar" : true,
+              "busy" : false,
+              "connection" : "off",
+              "enabled" : true,
+              "hasToken" : false,
+              "hotkeys" : [
+
+              ],
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "mapping" : {
+
+              },
+              "model" : "",
+              "modelName" : "",
+              "models" : [
+
+              ],
+              "mouth" : "MouthOpen",
+              "participating" : true,
+              "pitch" : 1,
+              "port" : 8001,
+              "rate" : 0.5,
+              "rig" : false,
+              "voice" : ""
+            }
+          }
+        },
+        "voices" : {
+          "order" : [
+            "fixture"
+          ],
+          "put" : {
+            "fixture" : {
+              "id" : "fixture",
+              "language" : "zh-TW",
+              "name" : "測試聲音"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "obs" : {
+          "canConfirm" : false,
+          "canRetry" : false,
+          "connection" : "connected",
+          "detail" : "31.0",
+          "enabled" : true,
+          "hasPassword" : true,
+          "notes" : true,
+          "output" : "record",
+          "pending" : false,
+          "port" : 4455,
+          "scene" : "場景「AI Room 直播」已就緒。"
+        },
+        "show" : {
+          "active" : false,
+          "canEdit" : true,
+          "canSave" : true,
+          "canStart" : true,
+          "completed" : 0,
+          "delay" : 3,
+          "duplicatePort" : false,
+          "hosts" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "minutes" : 120,
+          "roomBusy" : false,
+          "run" : "B18ADBB7-7764-4C80-9035-279B8382AF2B",
+          "subtitle" : "",
+          "summary" : "",
+          "topic" : "今天聊聊深夜茶館的菜單",
+          "turns" : 80
+        },
+        "stage" : {
+          "bodies" : true,
+          "busy" : false,
+          "hasBody" : true,
+          "rehearsing" : false,
+          "speech" : true,
+          "subtitle" : "",
+          "vts" : true
+        }
+      },
+      "view" : "live"
+    }
+  ],
+  "route" : "live"
+}

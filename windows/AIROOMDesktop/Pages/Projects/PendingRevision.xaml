@@ -1,0 +1,23 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Projects.PendingRevision"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False" Visibility="Collapsed">
+    <Border Style="{StaticResource StudioWell}">
+        <StackPanel Spacing="8">
+            <TextBlock x:Name="Heading" Style="{StaticResource StudioBodyStrong}" TextWrapping="Wrap"
+                       Foreground="{ThemeResource StudioWarningTextBrush}" AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.HeadingLevel="Level3" />
+            <ScrollViewer MaxHeight="84" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="Original" Style="{StaticResource StudioCaption}" TextWrapping="Wrap"
+                           IsTextSelectionEnabled="True" />
+            </ScrollViewer>
+            <controls:StudioWrapPanel>
+                <Button x:Name="Retry" Click="OnRetry" Style="{StaticResource StudioButton}" />
+                <Button x:Name="Restore" Click="OnRestore" Style="{StaticResource StudioButton}" />
+            </controls:StudioWrapPanel>
+            <TextBlock x:Name="Occupied" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" Visibility="Collapsed" />
+        </StackPanel>
+    </Border>
+</UserControl>

@@ -25,7 +25,7 @@ final class CLIRunCancellation: @unchecked Sendable {
     func cancel() {
         lock.withLock {
             cancelled = true
-            if let process, process.isRunning { process.terminate() }
+            process?.terminate()
         }
     }
 }

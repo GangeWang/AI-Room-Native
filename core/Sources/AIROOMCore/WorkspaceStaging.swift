@@ -155,8 +155,10 @@ public final class WorkspaceStaging {
             for file in items {
                 try checkCancellation()
                 let path = file.standardizedFileURL.path
-                guard path.hasPrefix(root.path + "/") else { throw WorkspaceError.unsafeFile(path) }
-                let relative = String(path.dropFirst(root.path.count + 1))
+                let relative: String
+                if PathRules.current == .windows, let below = PathRules.windows.relative(path, to: root.path) { relative = below }
+                else if path.hasPrefix(root.path + "/") { relative = String(path.dropFirst(root.path.count + 1)) }
+                else { throw WorkspaceError.unsafeFile(path) }
                 // Build output and Finder litter: never copied, compared or written back
                 // (checked before the link check: build folders often hold links).
                 if generated(file.lastPathComponent) { continue }
@@ -187,6 +189,14 @@ public final class WorkspaceStaging {
                     throw PrivacyError.blockedPath(relative)
                 }
                 total += Int64(size)
+                // Swift takes two names that differ only in how an accent is composed
+                // for one key. NTFS and ext4 keep both files, so the owner would be
+                // shown one and write back the other.
+                guard files[relative] == nil else {
+                    guard ignoreSensitive else { throw WorkspaceError.unsafeFile(relative) }
+                    withheld.append(WithheldFile(path: relative, reason: .sensitivePath, isDirectory: false))
+                    continue
+                }
                 files[relative] = file
                 if files.count > maximumFiles || total > maximumBytes { throw WorkspaceError.exceedsLimit(relative) }
             }
@@ -238,8 +248,23 @@ public final class WorkspaceStaging {
         }
     }
 
+    #if os(Windows)
+    // NTFS can distinguish two spellings that Swift treats as one key, even
+    // when each snapshot contains just one of them. Check before merging.
+    private static func requireMatchingSpellings(_ before: [String: URL], _ after: [String: URL]) throws {
+        for path in after.keys {
+            if let i = before.index(forKey: path), !before[i].key.utf8.elementsEqual(path.utf8) {
+                throw WorkspaceError.unsafeFile(path)
+            }
+        }
+    }
+    #endif
+
     static func compare(_ before: [String: URL], _ after: [String: URL], checkPermissions: Bool = false) throws -> [FileChange] {
-        try Set(before.keys).union(after.keys).sorted().compactMap { path in
+        #if os(Windows)
+        try requireMatchingSpellings(before, after)
+        #endif
+        return try Set(before.keys).union(after.keys).sorted().compactMap { path in
             guard let old = before[path] else { return FileChange(path: path, kind: .added) }
             guard let new = after[path] else { return FileChange(path: path, kind: .deleted) }
             return try WorkspaceDirectory.equal(old, new, checkPermissions: checkPermissions) ? nil : FileChange(path: path, kind: .modified)
@@ -475,9 +500,12 @@ public final class WorkspaceStaging {
 
     private func comparison(_ id: UUID, with original: URL) throws -> Comparison {
         try requireFinished(id)
-        return Comparison(target: try WorkspaceDirectory(validatedWriteFolder(original), copies: copies),
-                          before: try inventory(baselineDirectory(id)), after: try inventory(workingDirectory(id)),
-                          written: Set(try written(id).keys))
+        let target = try WorkspaceDirectory(validatedWriteFolder(original), copies: copies)
+        let before = try inventory(baselineDirectory(id)), after = try inventory(workingDirectory(id))
+        #if os(Windows)
+        try Self.requireMatchingSpellings(before, after)
+        #endif
+        return Comparison(target: target, before: before, after: after, written: Set(try written(id).keys))
     }
 
     /// Remembers the copy's changes as found in `original`, for a round written by a version that did not note it.

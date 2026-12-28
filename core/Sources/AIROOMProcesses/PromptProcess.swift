@@ -55,12 +55,12 @@ package struct PromptProcess {
         writer.start()
         var readError: Error?
         do {
-            while let chunk = try stdout.read(upToCount: 8_192), !chunk.isEmpty {
+            while let chunk = try ChildProcess.readChunk(stdout, limit: 8_192), !chunk.isEmpty {
                 try receive(chunk)
             }
             try receive(Data()) // EOF, before waiting for the child to exit.
         } catch {
-            if process.isRunning { process.terminate() }
+            process.terminate()
             readError = error
         }
         process.waitUntilExit()

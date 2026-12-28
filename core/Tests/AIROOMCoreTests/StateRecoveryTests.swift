@@ -25,6 +25,33 @@ final class StateRecoveryTests: XCTestCase {
         XCTAssertTrue(state.projects[0].report.hasPrefix("Interrupted by app restart"))
     }
 
+    #if os(Windows)
+    func testWindowsRestoreInterruptsOnlyUnfinishedAssistantRepliesIncludingArchivedTopics() {
+        let messages: [ChatMessage] = [
+            ChatMessage(role: .user, body: "保留", delivery: .inProgress),
+            ChatMessage(role: .assistant, body: "舊回覆"),
+            ChatMessage(role: .assistant, body: "一", delivery: .inProgress),
+            ChatMessage(role: .assistant, body: "二", delivery: .interrupted),
+            ChatMessage(role: .assistant, body: "三", delivery: .failed),
+            ChatMessage(role: .assistant, body: "四", delivery: .completed),
+            ChatMessage(role: .assistant, body: "五", delivery: .inProgress)
+        ]
+        var history = Conversation(agent: .codex, messages: messages, archived: true)
+        history.sessionID = "prior"
+        history.sessionThrough = messages[5].id
+        history.sessionNotes = ["不要覆寫"]
+        let empty = Conversation(agent: .claude, draft: "尚未送出")
+        var state = SavedState(conversations: [empty, history])
+        var expected = history
+        expected.messages[2].delivery = .interrupted
+        expected.messages[6].delivery = .interrupted
+        for _ in 0..<2 {
+            _ = StateRecovery.prepareRestored(&state)
+            XCTAssertEqual(state.conversations, [empty, expected])
+        }
+    }
+    #endif
+
     func testARestoredStatePausesEverythingThatWouldStartOnItsOwn() {
         var state = stateWithWorkInFlight()
         state.autoChat.enabled = true

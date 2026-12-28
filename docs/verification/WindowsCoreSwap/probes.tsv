@@ -1,0 +1,184 @@
+suite	case	Debug	Release
+boundary_probe	concurrent lock through direct	PASS	PASS
+boundary_probe	concurrent lock through junction	PASS	PASS
+boundary_probe	concurrent lock through upper	PASS	PASS
+boundary_probe	linked root either rejected or recorded attachment	PASS	PASS
+boundary_probe	linked root either rejected or recorded flow	PASS	PASS
+boundary_probe	linked root either rejected or recorded member	PASS	PASS
+boundary_probe	long path byte equality	PASS	PASS
+boundary_probe	long path migration	PASS	PASS
+boundary_probe	no change to old folder oldApp.abandon	PASS	PASS
+boundary_probe	no change to old folder start	PASS	PASS
+boundary_probe	no key created .MATERIAL-x	PASS	PASS
+boundary_probe	no key created .PENDING-PROJECT-1	PASS	PASS
+boundary_probe	no key created ATTACHMENTS	PASS	PASS
+boundary_probe	no key created BACKUPS	PASS	PASS
+boundary_probe	no lock or new data left in old folders desk	PASS	PASS
+boundary_probe	no lock or new data left in old folders inside-data	PASS	PASS
+boundary_probe	no lock or new data left in old folders inside-desk	PASS	PASS
+boundary_probe	no lock or new data left in old folders junction	PASS	PASS
+boundary_probe	no lock or new data left in old folders same	PASS	PASS
+boundary_probe	no move into occupied .material-x/item	PASS	PASS
+boundary_probe	no move into occupied .pending-project-x/metadata	PASS	PASS
+boundary_probe	no move into occupied backups/AIROOM-backup-1.airoombackup	PASS	PASS
+boundary_probe	no move into occupied state.json	PASS	PASS
+boundary_probe	occupied marker intact .material-x/item	PASS	PASS
+boundary_probe	occupied marker intact .pending-project-x/metadata	PASS	PASS
+boundary_probe	occupied marker intact backups/AIROOM-backup-1.airoombackup	PASS	PASS
+boundary_probe	occupied marker intact folders-unrelated/notes.txt	PASS	PASS
+boundary_probe	occupied marker intact state.json	PASS	PASS
+boundary_probe	outside data not imported attachment	PASS	PASS
+boundary_probe	outside data not imported copies	PASS	PASS
+boundary_probe	outside data not imported flow	PASS	PASS
+boundary_probe	outside data not imported home	PASS	PASS
+boundary_probe	outside data not imported inner	PASS	PASS
+boundary_probe	outside data not imported member	PASS	PASS
+boundary_probe	outside data not imported members	PASS	PASS
+boundary_probe	outside data not imported project-tasks	PASS	PASS
+boundary_probe	outside data not imported rounds	PASS	PASS
+boundary_probe	plain source state content kept desk	PASS	PASS
+boundary_probe	plain source state content kept inside-data	PASS	PASS
+boundary_probe	plain source state content kept inside-desk	PASS	PASS
+boundary_probe	plain source state content kept junction	PASS	PASS
+boundary_probe	plain source state content kept parent-of-data	PASS	PASS
+boundary_probe	plain source state content kept same	PASS	PASS
+boundary_probe	read Windows attachment lower	PASS	PASS
+boundary_probe	read Windows attachment mixed	PASS	PASS
+boundary_probe	read Windows attachment upper	PASS	PASS
+boundary_probe	reject overlapping destination desk	PASS	PASS
+boundary_probe	reject overlapping destination inside-data	PASS	PASS
+boundary_probe	reject overlapping destination inside-desk	PASS	PASS
+boundary_probe	reject overlapping destination junction	PASS	PASS
+boundary_probe	reject overlapping destination parent-of-data	PASS	PASS
+boundary_probe	reject overlapping destination same	PASS	PASS
+boundary_probe	source attachment unchanged lower	PASS	PASS
+boundary_probe	source attachment unchanged mixed	PASS	PASS
+boundary_probe	source attachment unchanged upper	PASS	PASS
+boundary_probe	start owner for path variants	PASS	PASS
+boundary_probe	unrelated tree left intact attachment	PASS	PASS
+boundary_probe	unrelated tree left intact copies	PASS	PASS
+boundary_probe	unrelated tree left intact flow	PASS	PASS
+boundary_probe	unrelated tree left intact home	PASS	PASS
+boundary_probe	unrelated tree left intact inner	PASS	PASS
+boundary_probe	unrelated tree left intact member	PASS	PASS
+boundary_probe	unrelated tree left intact members	PASS	PASS
+boundary_probe	unrelated tree left intact project-tasks	PASS	PASS
+boundary_probe	unrelated tree left intact rounds	PASS	PASS
+migration_interleavings	another legacy save change happened	PASS	PASS
+migration_interleavings	another legacy save leave no new keys	PASS	PASS
+migration_interleavings	another legacy save preserve other writer	PASS	PASS
+migration_interleavings	another legacy save stop the move	PASS	PASS
+migration_interleavings	another saved state change happened	PASS	PASS
+migration_interleavings	another saved state leave no new keys	PASS	PASS
+migration_interleavings	another saved state preserve other writer	PASS	PASS
+migration_interleavings	another saved state stop the move	PASS	PASS
+migration_interleavings	old app changed formats change happened	PASS	PASS
+migration_interleavings	old app changed formats leave no new keys	PASS	PASS
+migration_interleavings	old app changed formats preserve other writer	PASS	PASS
+migration_interleavings	old app changed formats stop the move	PASS	PASS
+storage_probe	both files retained device-key.dpapi	PASS	PASS
+storage_probe	both files retained device-key.spare.dpapi	PASS	PASS
+storage_probe	create A	PASS	PASS
+storage_probe	failed preparatory bring A	PASS	PASS
+storage_probe	healthy primary recovered from spare	PASS	PASS
+storage_probe	malformed scheduleRuns rejected	PASS	PASS
+storage_probe	move cannot supersede existing legacy state	PASS	PASS
+storage_probe	no new keys when upper-case state exists	PASS	PASS
+storage_probe	nonstandard case when both keys missing	PASS	PASS
+storage_probe	normal second start B	PASS	PASS
+storage_probe	normal start B	PASS	PASS
+storage_probe	ordinary move	PASS	PASS
+storage_probe	plain member note retained	PASS	PASS
+storage_probe	protected state intact device-key.dpapi	PASS	PASS
+storage_probe	protected state intact device-key.spare.dpapi	PASS	PASS
+storage_probe	protected state not placed over active legacy state	PASS	PASS
+storage_probe	recover single broken key	PASS	PASS
+storage_probe	reopen B after close	PASS	PASS
+storage_probe	second start B after A	PASS	PASS
+storage_probe	source legacy file unchanged	PASS	PASS
+storage_probe	source workspace unchanged	PASS	PASS
+storage_probe	start same folder after move	PASS	PASS
+storage_probe	unopenable device-key.dpapi and unrelated other should not report saved	PASS	PASS
+storage_probe	unopenable device-key.spare.dpapi and unrelated other should not report saved	PASS	PASS
+storage_probe	valid legacy state in destination not offered a move	PASS	PASS
+transaction_cases	added file	PASS	PASS
+transaction_cases	candidate-junction application refused	PASS	PASS
+transaction_cases	candidate-junction does not show outside data	PASS	PASS
+transaction_cases	candidate-junction no write back to owner	PASS	PASS
+transaction_cases	candidate-junction outside unchanged	PASS	PASS
+transaction_cases	candidate-root-junction application refused	PASS	PASS
+transaction_cases	candidate-root-junction does not show outside data	PASS	PASS
+transaction_cases	candidate-root-junction no write back to owner	PASS	PASS
+transaction_cases	candidate-root-junction outside unchanged	PASS	PASS
+transaction_cases	copy-parent-junction application refused	PASS	PASS
+transaction_cases	copy-parent-junction does not show outside data	PASS	PASS
+transaction_cases	copy-parent-junction no write back to owner	PASS	PASS
+transaction_cases	copy-parent-junction outside unchanged	PASS	PASS
+transaction_cases	creation time preserved	PASS	PASS
+transaction_cases	deleted file	PASS	PASS
+transaction_cases	duplicate-accent application refused	PASS	PASS
+transaction_cases	duplicate-accent no write back to owner	PASS	PASS
+transaction_cases	duplicate-accent outside unchanged	PASS	PASS
+transaction_cases	long-name correct write	PASS	PASS
+transaction_cases	normal hidden edit allowed or explicitly refused	PASS	PASS
+transaction_cases	normal hidden edit keeps hidden attribute	PASS	PASS
+transaction_cases	normal hidden edit keeps second stream	PASS	PASS
+transaction_cases	ordinary apply	PASS	PASS
+transaction_cases	ordinary preview	PASS	PASS
+transaction_cases	original-parent-junction application refused	PASS	PASS
+transaction_cases	original-parent-junction no write back to owner	PASS	PASS
+transaction_cases	original-parent-junction outside unchanged	PASS	PASS
+transaction_cases	original-top-junction application refused	PASS	PASS
+transaction_cases	original-top-junction no write back to owner	PASS	PASS
+transaction_cases	original-top-junction outside unchanged	PASS	PASS
+transaction_cases	partial apply delete creation time retained	PASS	PASS
+transaction_cases	partial apply delete fails visibly	PASS	PASS
+transaction_cases	partial apply delete first unnamed data restored	PASS	PASS
+transaction_cases	partial apply delete hidden attribute retained	PASS	PASS
+transaction_cases	partial apply delete no leaked temp files	PASS	PASS
+transaction_cases	partial apply delete second stream retained	PASS	PASS
+transaction_cases	partial apply delete second unchanged	PASS	PASS
+transaction_cases	partial apply edit creation time retained	PASS	PASS
+transaction_cases	partial apply edit fails visibly	PASS	PASS
+transaction_cases	partial apply edit first unnamed data restored	PASS	PASS
+transaction_cases	partial apply edit hidden attribute retained	PASS	PASS
+transaction_cases	partial apply edit no leaked temp files	PASS	PASS
+transaction_cases	partial apply edit second stream retained	PASS	PASS
+transaction_cases	partial apply edit second unchanged	PASS	PASS
+transaction_cases	replaced file bytes	PASS	PASS
+transaction_cases	reserved-git-short application refused	PASS	PASS
+transaction_cases	reserved-git-short no write back to owner	PASS	PASS
+transaction_cases	reserved-git-short outside unchanged	PASS	PASS
+transaction_cases	sensitive-git application refused	PASS	PASS
+transaction_cases	sensitive-git no write back to owner	PASS	PASS
+transaction_cases	sensitive-git outside unchanged	PASS	PASS
+transaction_cases	temporary files cleaned	PASS	PASS
+verify_all	badZero	PASS	PASS
+verify_all	changed-during-confirmation	PASS	PASS
+verify_all	changed-preview	PASS	PASS
+verify_all	codex-lateError	PASS	PASS
+verify_all	codex-normal	PASS	PASS
+verify_all	codex-notFound	PASS	PASS
+verify_all	codex-overload	PASS	PASS
+verify_all	codex-rejectSandbox	PASS	PASS
+verify_all	crash	PASS	PASS
+verify_all	crashRestartNoResend	PASS	PASS
+verify_all	crashRestartNoStaleResponse	PASS	PASS
+verify_all	failed-save-safety-copy	PASS	PASS
+verify_all	failed-save-unreadable	PASS	PASS
+verify_all	large	PASS	PASS
+verify_all	memory-only	PASS	PASS
+verify_all	normal	PASS	PASS
+verify_all	normal-stop	PASS	PASS
+verify_all	orphan	PASS	PASS
+verify_all	oversize-draft	PASS	PASS
+verify_all	protocol-closed	PASS	PASS
+verify_all	repeated-id	PASS	PASS
+verify_all	restore-frozen	PASS	PASS
+verify_all	restore-frozen-lounge-export	PASS	PASS
+verify_all	resumeError	PASS	PASS
+verify_all	room-eof	PASS	PASS
+verify_all	room-quit	PASS	PASS
+verify_all	room-wait	PASS	PASS
+verify_all	save-on-eof	PASS	PASS
+verify_all	stale-target	PASS	PASS

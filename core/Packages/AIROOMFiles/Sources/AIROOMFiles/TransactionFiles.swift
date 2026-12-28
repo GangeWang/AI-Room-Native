@@ -54,13 +54,21 @@ public struct TransactionFiles {
     }
 
     public func children(of directory: URL) throws -> [URL] {
+        #if os(Windows)
+        return try WindowsTree.children(of: directory)
+        #else
         _ = try filePath(directory)
         return try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        #endif
     }
 
     public func removeDirectory(_ directory: URL) throws {
         _ = try filePath(directory)
+        #if os(Windows)
+        try WindowsTree.remove(directory)
+        #else
         try manager.removeItem(at: directory)
+        #endif
     }
 
     public func read(_ file: URL) throws -> Data {
@@ -74,7 +82,12 @@ public struct TransactionFiles {
     }
 
     #if os(Windows)
-    private func failure(_ code: DWORD) -> NSError { NSError(domain: "Win32", code: Int(code)) }
+    private func failure(_ code: DWORD) -> NSError { WindowsFileCalls.failure(code) }
+
+    private func native(_ url: URL) throws -> String {
+        guard let native = try WindowsLandingPath.extended(url) else { throw CocoaError(.fileWriteInvalidFileName) }
+        return native
+    }
 
     private func info(_ handle: HANDLE) throws -> BY_HANDLE_FILE_INFORMATION {
         var value = BY_HANDLE_FILE_INFORMATION()
@@ -84,8 +97,7 @@ public struct TransactionFiles {
 
     /// Inspect the final component itself, never its reparse target.
     public func entry(at url: URL) throws -> Entry? {
-        let path = try filePath(url)
-        return try path.withCString(encodedAs: UTF16.self) { name in
+        return try native(url).withCString(encodedAs: UTF16.self) { name in
             let flags = DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
             let share = DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
             let handle = CreateFileW(name, DWORD(FILE_READ_ATTRIBUTES), share, nil, DWORD(OPEN_EXISTING), flags, nil)
@@ -98,7 +110,7 @@ public struct TransactionFiles {
             let value = try info(handle)
             let attributes = value.dwFileAttributes
             let kind: Entry.Kind
-            if attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE) != 0 { kind = .other }
+            if try attributes & DWORD(FILE_ATTRIBUTE_DEVICE) != 0 || WindowsFileCalls.isLink(handle, attributes: attributes) { kind = .other }
             else if attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 { kind = .directory }
             else { kind = .regular }
             let identity = try WindowsFileID(handle: handle)
@@ -109,7 +121,7 @@ public struct TransactionFiles {
     }
 
     public func linkExclusive(from source: URL, to target: URL) throws {
-        let from = try filePath(source), to = try filePath(target)
+        let from = try native(source), to = try native(target)
         try from.withCString(encodedAs: UTF16.self) { old in
             try to.withCString(encodedAs: UTF16.self) { new in
                 guard CreateHardLinkW(new, old, nil) else { throw failure(GetLastError()) }
@@ -118,7 +130,7 @@ public struct TransactionFiles {
     }
 
     public func unlinkIfPresent(_ url: URL) throws {
-        try filePath(url).withCString(encodedAs: UTF16.self) { name in
+        try native(url).withCString(encodedAs: UTF16.self) { name in
             if !DeleteFileW(name) {
                 let code = GetLastError()
                 if code != ERROR_FILE_NOT_FOUND && code != ERROR_PATH_NOT_FOUND { throw failure(code) }
@@ -131,7 +143,7 @@ public struct TransactionFiles {
     public func withExclusiveAccess<T>(to root: URL, _ body: () throws -> T) throws -> T {
         _ = try filePath(root)
         let path = root.appendingPathComponent(".airoom-material.lock")
-        let handle = try filePath(path).withCString(encodedAs: UTF16.self) { name -> HANDLE in
+        let handle = try native(path).withCString(encodedAs: UTF16.self) { name -> HANDLE in
             let access = DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE)
             let share = DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE)
             let result = CreateFileW(name, access, share, nil, DWORD(OPEN_ALWAYS),

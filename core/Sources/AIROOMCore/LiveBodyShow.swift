@@ -27,6 +27,10 @@ final class LiveBodyShow: SavedStateBacked {
 
     /// Each member's show-long agent session and the hub that tells their bodies who holds the floor.
     private var sessions: [MemberID: any LiveAgentSession] = [:]
+    // A confirmed show owns its callbacks and can interrupt a session even
+    // before start() has returned and added it to the broadcast recipients.
+    private var showID: UUID?
+    private var openingSession: (any LiveAgentSession)?
     /// The program each session was made with. It stays the same for the show, whatever the member page says later.
     private var programs: [MemberID: Executor] = [:]
     /// What a host has not heard yet because its account was used up: every message is a request to its agent.
@@ -45,25 +49,35 @@ final class LiveBodyShow: SavedStateBacked {
     private var stage: any LiveStagePerforming { services.stage() }
 
     /// Runs the show until it is stopped or a turn fails. The caller closes the show afterwards.
-    func run(roomID: UUID, started: Date, config: LiveShowSettings, body: URL) async {
+    func run(roomID: UUID, started: Date, config: LiveShowSettings, body: URL,
+             confirmedHosts: Set<MemberID>? = nil, requiresSavedOutput: Bool = false) async {
         let settings = archive.settings
         let english = settings.language == .english
         guard let firstIndex = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
         var members: [MemberID] = []
         for agent in archive.rooms[firstIndex].participants
-            where archive.members.contains(where: { $0.agent == agent && $0.enabled }) && !members.contains(agent) {
+            where confirmedHosts?.contains(agent) != false &&
+                archive.members.contains(where: { $0.agent == agent && $0.enabled }) && !members.contains(agent) {
             members.append(agent)
         }
         var configs: [MemberID: LiveBodyConfig] = [:]
         for agent in members {
             let character = archive.liveStage.character(agent)
             let avatar = archive.liveStage.vtsEnabled && character.drivesAvatar
+            #if os(Windows)
+            let token = avatar ? character.vtsToken : ""
+            #else
+            let token = character.vtsToken
+            #endif
             configs[agent] = LiveBodyConfig(
                 member: agent.rawValue, displayName: memberName(agent), port: avatar ? character.vtsPort : 0,
-                token: character.vtsToken, plugin: VTSProtocol.pluginName(for: agent),
+                token: token, plugin: VTSProtocol.pluginName(for: agent),
                 mouthParameter: character.mouthParameter, voiceIdentifier: character.voiceIdentifier,
                 speechRate: character.speechRate, pitch: character.pitch, english: english,
                 arms: LivePoseAnimator.ArmInputs(member: agent).all)
+            #if os(Windows)
+            configs[agent]?.speechEnabled = archive.liveStage.speechEnabled
+            #endif
         }
         let cwd = services.temporaryFolder.appendingPathComponent("airoom-live-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: cwd) }
@@ -75,15 +89,51 @@ final class LiveBodyShow: SavedStateBacked {
             services.report(.bodyUnavailable(error))
             return
         }
+        let showID = confirmedHosts.map { _ in UUID() }
+        self.showID = showID
         self.hub = hub
         notes = [:]
         silence = LiveSilence()
-        hub.onSpeech = { [weak self] member, text, done in self?.spoke(roomID: roomID, member: member, text: text, done: done) }
+        hub.onSpeech = { [weak self] member, text, done in
+            guard let self, self.showID == showID else { return }
+            self.spoke(roomID: roomID, member: member, text: text, done: done)
+        }
+        #if os(Windows)
+        let allowed: (MemberID, LiveBodyConfig) -> Bool = { [weak self, weak hub] member, config in
+            guard let self, let hub, self.hub === hub, !self.cues.stopped(), self.state.storageAvailable,
+                  config.port > 0, self.archive.liveStage.vtsEnabled,
+                  self.archive.members.contains(where: { $0.agent == member && $0.enabled }) else { return false }
+            let character = self.archive.liveStage.character(member)
+            return character.drivesAvatar && character.vtsPort == config.port && character.vtsToken == config.token
+        }
+        (hub as? any LiveAvatarChecking)?.allowsAvatar = allowed
+        hub.onToken = { [weak self] member, token in
+            guard let self, !token.isEmpty, token.count <= 512,
+                  let config = configs[member], allowed(member, config) else { return }
+            if requiresSavedOutput {
+                let previous = archive.liveStage.characters
+                archive.liveStage.updateCharacter(member) { $0.vtsToken = token }
+                // A failed renewal must not be included in a later, unrelated save.
+                guard state.persistConfirmed() else {
+                    archive.liveStage.characters = previous
+                    return
+                }
+            } else {
+                saveToken(member, token)
+            }
+            configs[member]?.token = token
+        }
+        #else
         hub.onToken = { [weak self] member, token in self?.saveToken(member, token) }
-        hub.onStatus = { [weak self] member, text in self?.notes[member] = .received(text) }
+        #endif
+        hub.onStatus = { [weak self] member, text in
+            guard let self, self.showID == showID else { return }
+            self.notes[member] = .received(text)
+        }
         for agent in members { stage.handOver(agent) }
         var lineup: [(agent: MemberID, session: any LiveAgentSession)] = []
         defer {
+            self.showID = nil
             hub.stop()
             for host in lineup { host.session.stop() }
             sessions = [:]
@@ -107,14 +157,20 @@ final class LiveBodyShow: SavedStateBacked {
             do {
                 let name = memberName(agent)
                 session.onExit = { [weak self] reason in
-                    Task { @MainActor in self?.notes[agent] = .agentExited(name: name, reason: reason) }
+                    Task { @MainActor in
+                        guard let self, self.showID == showID else { return }
+                        self.notes[agent] = .agentExited(name: name, reason: reason)
+                    }
                 }
                 session.onNote = { [weak self] text in
                     Task { @MainActor in
-                        self?.silence.noted(text, by: agent)
-                        self?.notes[agent] = .received(text)
+                        guard let self, self.showID == showID else { return }
+                        self.silence.noted(text, by: agent)
+                        self.notes[agent] = .received(text)
                     }
                 }
+                if showID != nil { openingSession = session }
+                defer { openingSession = nil }
                 try await session.start()
                 guard !cues.stopped(), !Task.isCancelled else { return }
                 sessions[agent] = session
@@ -205,8 +261,15 @@ final class LiveBodyShow: SavedStateBacked {
 
     /// Stops the hub and every agent session; `run` cleans up when its turn returns.
     func stop() {
+        let confirmed = showID != nil
+        showID = nil
         hub?.stop()
+        openingSession?.stop()
         for session in sessions.values { session.stop() }
+        if confirmed {
+            sessions.removeAll()
+            unheard.removeAll()
+        }
     }
 
     /// Tells every agent in the show what just happened in the room.

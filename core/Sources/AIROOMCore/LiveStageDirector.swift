@@ -37,6 +37,7 @@ public final class LiveStageDirector: LiveStagePerforming {
     /// What a member's link was opened with, kept so a dropped link can be
     /// reopened. Removed when the user disconnects.
     private struct Link {
+        let id = UUID()
         var port: Int
         var token: String
         var modelID: String
@@ -53,6 +54,7 @@ public final class LiveStageDirector: LiveStagePerforming {
     /// Expression hotkey currently switched on per model (VTS expressions toggle).
     private var activeExpression: [MemberID: String] = [:]
     private var stopped = false
+    private var rehearsalID: UUID?
     /// Agents whose rig the stage drives: keyframes from their lines plus idle
     /// motion, sent as VTS tracking inputs at 30 Hz while connected.
     private var animators: [MemberID: LivePoseAnimator] = [:]
@@ -80,10 +82,33 @@ public final class LiveStageDirector: LiveStagePerforming {
         if case .connected = connection(agent) { return true } else { return false }
     }
     public func isBusy(_ agent: MemberID) -> Bool {
+        if changingModel[agent] != nil { return true }
         switch connection(agent) {
         case .connecting, .reconnecting: return true
         default: return false
         }
+    }
+
+    package var tracksSetup = false
+    private var changingModel: [MemberID: UUID] = [:] { didSet { onChange?() } }
+    package private(set) var isRehearsing = false { didSet { onChange?() } }
+
+    /// A host that replaces its archive must not reuse connections, models
+    /// or actions that belonged to the previous set of members.
+    package func leaveStudio() {
+        stop()
+        for id in Array(links.keys) { disconnect(id) }
+        clients.removeAll()
+        connections.removeAll()
+        hotkeys.removeAll()
+        models.removeAll()
+        rigStatus.removeAll()
+        rigTrace.removeAll()
+        animators.removeAll()
+        lastEmotion.removeAll()
+        activeExpression.removeAll()
+        lastWarning = nil
+        subtitle = ""
     }
 
     // MARK: VTube Studio
@@ -93,10 +118,12 @@ public final class LiveStageDirector: LiveStagePerforming {
         retries.removeValue(forKey: agent)?.cancel()
         links[agent] = Link(port: port, token: token, modelID: modelID, aiRig: aiRig,
                             mouthParameter: mouthParameter, onNewToken: onNewToken)
+        let attempt = links[agent]?.id
         connections[agent] = .connecting
         Task {
+            guard links[agent]?.id == attempt else { return }
             do { try await open(agent, mayAsk: true) }
-            catch { if links[agent] != nil { connections[agent] = .failed(LiveStageIssue(error)) } }
+            catch { if links[agent]?.id == attempt { connections[agent] = .failed(LiveStageIssue(error)) } }
         }
     }
 
@@ -107,7 +134,12 @@ public final class LiveStageDirector: LiveStagePerforming {
         activeExpression[agent] = nil
         hotkeys[agent] = nil
         connections[agent] = .off
-        if let client = clients[agent] { Task { await client.disconnect() } }
+        if tracksSetup {
+            changingModel[agent] = nil
+            models[agent] = nil
+            rigStatus[agent] = nil
+            if let client = clients.removeValue(forKey: agent) { Task { await client.disconnect() } }
+        } else if let client = clients[agent] { Task { await client.disconnect() } }
     }
 
     /// Switches the member's VTS to `modelID` now (when connected) and keeps
@@ -115,11 +147,15 @@ public final class LiveStageDirector: LiveStagePerforming {
     public func useModel(_ agent: MemberID, modelID: String) {
         links[agent]?.modelID = modelID
         guard !modelID.isEmpty, isConnected(agent), let client = clients[agent] else { return }
+        let change = UUID()
+        if tracksSetup { changingModel[agent] = change }
         Task {
+            defer { if changingModel[agent] == change { changingModel[agent] = nil } }
             do {
                 try await loadIfNeeded(agent, modelID: modelID, client: client, current: nil)
+                guard clients[agent] === client else { return }
                 await refreshHotkeys(agent)
-            } catch { lastWarning = LiveStageIssue(error) }
+            } catch { if clients[agent] === client { lastWarning = LiveStageIssue(error) } }
         }
     }
 
@@ -175,22 +211,29 @@ public final class LiveStageDirector: LiveStagePerforming {
 
     public func refreshHotkeys(_ agent: MemberID) async {
         guard let client = clients[agent] else { return }
-        do { hotkeys[agent] = try await client.hotkeys() }
-        catch { lastWarning = LiveStageIssue(error) }
+        do {
+            let found = try await client.hotkeys()
+            if clients[agent] === client { hotkeys[agent] = found }
+        } catch { if clients[agent] === client { lastWarning = LiveStageIssue(error) } }
     }
 
     public func refreshModels(_ agent: MemberID) async {
         guard let client = clients[agent] else { return }
-        do { models[agent] = try await client.availableModels() }
-        catch { lastWarning = LiveStageIssue(error) }
+        do {
+            let found = try await client.availableModels()
+            if clients[agent] === client { models[agent] = found }
+        } catch { if clients[agent] === client { lastWarning = LiveStageIssue(error) } }
     }
 
     private func client(for agent: MemberID) async -> VTubeStudioClient {
         if let existing = clients[agent] { return existing }
         let client = makeClient()
         clients[agent] = client
-        await client.setOnConnectionLost { [weak self] in
-            Task { @MainActor in self?.connectionLost(agent) }
+        await client.setOnConnectionLost { [weak self, weak client] in
+            Task { @MainActor in
+                guard let client, self?.clients[agent] === client else { return }
+                self?.connectionLost(agent)
+            }
         }
         return client
     }
@@ -199,20 +242,28 @@ public final class LiveStageDirector: LiveStagePerforming {
     private func open(_ agent: MemberID, mayAsk: Bool) async throws {
         guard let link = links[agent] else { return }
         let client = await client(for: agent)
+        guard !tracksSetup || (links[agent]?.id == link.id && clients[agent] === client) else { return }
         activeExpression[agent] = nil
         let result = try await client.connect(port: link.port, token: link.token,
                                               plugin: VTSProtocol.pluginName(for: agent), mayAsk: mayAsk)
-        guard links[agent] != nil else { await client.disconnect(); return }
+        guard links[agent]?.id == link.id, clients[agent] === client else {
+            if clients[agent] !== client || links[agent] == nil { await client.disconnect() }
+            return
+        }
         if result.token != link.token {
             links[agent]?.token = result.token
             link.onNewToken(result.token)
         }
+        guard links[agent]?.id == link.id else { return }
         await refreshModels(agent)
+        guard links[agent]?.id == link.id else { return }
         let wanted = links[agent]?.modelID ?? ""
         try await loadIfNeeded(agent, modelID: wanted, client: client, current: result.model)
+        guard links[agent]?.id == link.id else { return }
         await refreshHotkeys(agent)
-        if links[agent]?.aiRig == true {
+        if links[agent]?.id == link.id, links[agent]?.aiRig == true {
             await createArmInputs(agent, on: client)
+            guard links[agent]?.id == link.id, links[agent]?.aiRig == true else { return }
             startRig(agent)
         }
     }
@@ -261,26 +312,34 @@ public final class LiveStageDirector: LiveStagePerforming {
         }
         // CurrentModelRequest can report a model's original name after it was
         // renamed in VTS; the model list carries the current one.
+        guard clients[agent] === client else { return }
         let listed = models(agent).first(where: { $0.id == model.id })?.name
         connections[agent] = .connected(model: model.loaded ? (listed ?? model.name) : "")
     }
 
+    private func ownsRetry(_ agent: MemberID, _ attempt: UUID) -> Bool {
+        guard let link = links[agent] else { return false }
+        return !tracksSetup || (!Task.isCancelled && link.id == attempt)
+    }
+
     private func connectionLost(_ agent: MemberID) {
-        guard links[agent] != nil, retries[agent] == nil else { return }
+        guard let attempt = links[agent]?.id, retries[agent] == nil else { return }
         stopRig(agent)
         activeExpression[agent] = nil
         hotkeys[agent] = nil
         retries[agent] = Task { [weak self] in
             for (index, delay) in Self.reconnectDelays.enumerated() {
-                guard let self, self.links[agent] != nil else { return }
+                guard let self, self.ownsRetry(agent, attempt) else { return }
                 self.connections[agent] = .reconnecting(attempt: index + 1)
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                guard !Task.isCancelled, self.links[agent] != nil else { return }
+                guard !Task.isCancelled, self.ownsRetry(agent, attempt) else { return }
                 do {
                     try await self.open(agent, mayAsk: false)
+                    guard !self.tracksSetup || self.ownsRetry(agent, attempt) else { return }
                     self.retries[agent] = nil
                     return
                 } catch VTSError.needsApproval {
+                    guard !self.tracksSetup || self.ownsRetry(agent, attempt) else { return }
                     self.connections[agent] = .failed(.client(.needsApproval))
                     self.retries[agent] = nil
                     return
@@ -288,7 +347,7 @@ public final class LiveStageDirector: LiveStagePerforming {
                     continue
                 }
             }
-            guard let self, self.links[agent] != nil else { return }
+            guard let self, self.ownsRetry(agent, attempt) else { return }
             self.connections[agent] = .failed(.reconnectTimedOut)
             self.retries[agent] = nil
         }
@@ -321,6 +380,7 @@ public final class LiveStageDirector: LiveStagePerforming {
 
     public func stop() {
         stopped = true
+        rehearsalID = nil
         speech.stop()
     }
 
@@ -333,6 +393,7 @@ public final class LiveStageDirector: LiveStagePerforming {
             let client = stage.vtsEnabled && character.drivesAvatar && isConnected(event.speaker)
                 ? clients[event.speaker] : nil
             if let client { await show(event.emotion, for: character, on: client) }
+            if tracksSetup && (stopped || Task.isCancelled) { break }
             let rig = client != nil && drivesRig(event.speaker)
             if rig, event.pose != nil || event.emotion != lastEmotion[event.speaker] {
                 let pose = event.pose ?? LivePose.preset(for: event.emotion)
@@ -380,7 +441,17 @@ public final class LiveStageDirector: LiveStagePerforming {
         let line = !custom.isEmpty ? custom : language == .english
             ? "[happy] Hi everyone, I'm \(name)! [thinking] [pose head=-14,6,10 gaze=up arms=0.8,0 elbows=0.8,0 in=0.7] This is a voice and expression test. [pose head=16,-2,-6 gaze=left smile=0.6 arms=0,0.8 elbows=0,-0.8 in=0.5] Over here, [surprised] can you see my mouth move? [shy] [pose head=8,-8,-10 gaze=down smile=0.8 arms=-0.6,-0.6 elbows=1,1 in=0.8] Thanks for watching."
             : "[happy] 大家好，我是\(name)！[thinking] [pose head=-14,6,10 gaze=up arms=0.8,0 elbows=0.8,0 in=0.7] 這是聲音和表情的測試。[pose head=16,-2,-6 gaze=left smile=0.6 arms=0,0.8 elbows=0,-0.8 in=0.5] 往這邊看，[surprised] 有看到我的嘴巴在動嗎？[shy] [pose head=8,-8,-10 gaze=down smile=0.8 arms=-0.6,-0.6 elbows=1,1 in=0.8] 謝謝收看。"
+        let id = UUID()
+        if tracksSetup {
+            guard !isRehearsing else { return }
+            rehearsalID = id
+            isRehearsing = true
+        }
         Task {
+            defer {
+                if isRehearsing { rehearsalID = nil; isRehearsing = false }
+            }
+            guard !tracksSetup || rehearsalID == id else { return }
             await perform(LiveCueParser.events(from: LiveCueParser.parse(line), speaker: agent),
                           stage: stage, language: language)
             await resetAvatars()

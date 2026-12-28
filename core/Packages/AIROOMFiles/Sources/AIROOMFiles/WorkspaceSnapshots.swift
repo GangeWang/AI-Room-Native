@@ -30,6 +30,32 @@ public struct WorkspaceSnapshots {
 
     /// Undo manages regular files only. A link or special file at a target
     /// is refused by WorkspaceRoot when the edit is checked.
+    #if os(Windows)
+    public func files(in folder: URL) throws -> [String: URL] {
+        // Foundation's enumerator walks into a junction, and round one that leads back.
+        let entries = TransactionFiles(manager: manager)
+        var files: [String: URL] = [:]
+        func add(_ directory: URL, _ prefix: String) throws {
+            for name in try manager.contentsOfDirectory(atPath: directory.path) {
+                let url = directory.appendingPathComponent(name)
+                switch try entries.entry(at: url)?.kind {
+                case .regular:
+                    // NTFS can store distinct spellings that Swift treats as
+                    // one key. An incomplete undo could discard both originals.
+                    guard files.updateValue(url, forKey: prefix + name) == nil else {
+                        throw WorkspaceFileError.unsafeFile(url.path)
+                    }
+                case .directory: try add(url, prefix + name + "/")
+                case .other: break
+                case nil: throw WorkspaceFileError.missing(url.path)
+                }
+            }
+        }
+        guard try isPlainDirectory(folder) else { throw WorkspaceFileError.missing(folder.path) }
+        try add(folder, "")
+        return files
+    }
+    #else
     public func files(in folder: URL) throws -> [String: URL] {
         let directory = folder.resolvingSymlinksInPath()
         var failure: Error?
@@ -51,6 +77,7 @@ public struct WorkspaceSnapshots {
         if let failure { throw failure }
         return files
     }
+    #endif
 
     public enum Item {
         case regular(permissions: Int?)

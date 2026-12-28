@@ -242,7 +242,7 @@ public enum MemberLife {
 
     /// Asks a member which facts from a desk topic are worth keeping.
     public static func proposalPrompt(member: MemberCard, topic: Conversation, ownerName: String) -> String {
-        let transcript = topic.messages.suffix(30).filter { !$0.body.isEmpty }.map { message in
+        let transcript = topic.messages.suffix(30).filter(\.belongsInHistory).map { message in
             "\(message.role == .user ? ownerName : member.name)：\(String(message.body.prefix(1_500)))"
         }.joined(separator: "\n\n")
         let existing = member.memories.filter { !$0.off }.map { "- \($0.text)" }.joined(separator: "\n")

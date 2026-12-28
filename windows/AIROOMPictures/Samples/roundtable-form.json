@@ -1,0 +1,196 @@
+{
+  "key" : "new",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "new",
+      "lists" : {
+        "entries" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "legacy" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "art" : "claudia.webp",
+              "color" : "#d9692f",
+              "executor" : "Claude Code",
+              "face" : {
+                "x" : 0.5,
+                "y" : 0.123,
+                "zoom" : 3.6
+              },
+              "id" : "Claude Code",
+              "name" : "Claude Code",
+              "offsetX" : 0,
+              "offsetY" : 0,
+              "scale" : 1
+            },
+            "Codex" : {
+              "art" : "gptia.webp",
+              "color" : "#7b6fd6",
+              "executor" : "Codex",
+              "face" : {
+                "x" : 0.487,
+                "y" : 0.113,
+                "zoom" : 3.6
+              },
+              "id" : "Codex",
+              "name" : "Codex",
+              "offsetX" : 0,
+              "offsetY" : 0,
+              "scale" : 1
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "reviews" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "topics" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "versions" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "form" : {
+          "canOpen" : true,
+          "kinds" : [
+            {
+              "detail" : "大家各自檢查同一份材料，挑出問題",
+              "id" : "review",
+              "title" : "評審"
+            },
+            {
+              "detail" : "每人獨立寫一版同樣的東西",
+              "id" : "candidates",
+              "title" : "比稿"
+            },
+            {
+              "detail" : "每人提出一個方案",
+              "id" : "proposals",
+              "title" : "方案比較"
+            }
+          ],
+          "maxFiles" : 8
+        },
+        "isRunning" : false,
+        "topic" : null
+      },
+      "view" : "roundtable"
+    }
+  ],
+  "route" : "roundtable"
+}

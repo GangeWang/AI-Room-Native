@@ -1,5 +1,8 @@
 import XCTest
 @testable import AIROOMCore
+#if os(Windows)
+import WinSDK
+#endif
 
 final class SessionTests: XCTestCase {
     private final class Recorder: @unchecked Sendable {
@@ -12,7 +15,7 @@ final class SessionTests: XCTestCase {
     private func fakeClaude() throws -> (URL, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-session-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let script = folder.appendingPathComponent("claude")
+        var script = folder.appendingPathComponent("claude")
         try Data("""
         #!/bin/sh
         cat > "\(folder.path)/last-input.txt"
@@ -25,7 +28,7 @@ final class SessionTests: XCTestCase {
         echo "{\\"type\\":\\"system\\",\\"subtype\\":\\"init\\",\\"model\\":\\"m\\",\\"session_id\\":\\"$SID\\"}"
         echo "{\\"type\\":\\"result\\",\\"is_error\\":false,\\"result\\":\\"ok\\",\\"session_id\\":\\"$SID\\"}"
         """.utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         return (folder, script)
     }
 
@@ -36,6 +39,28 @@ final class SessionTests: XCTestCase {
             settings: NativeSettings(claudePath: script.path, workspacePath: folder.path), fallbackWorkspace: folder,
             options: CLIRunOptions(session: SessionPlan(resumeID: resume, fallbackPrompt: "FULL HISTORY")), onUpdate: { _ in })
     }
+
+    #if os(Windows)
+    func testCancelAfterTheLauncherExitedAlsoStopsItsJob() throws {
+        let system = ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:/Windows"
+        let exe = URL(fileURLWithPath: system).appendingPathComponent("System32/WindowsPowerShell/v1.0/powershell.exe")
+        let script = "$p = Start-Process -PassThru -WindowStyle Hidden ping -ArgumentList '-n 30 127.0.0.1'; [Console]::Out.Write($p.Id)"
+        let child = ChildProcess(executable: exe, arguments: ["-NoProfile", "-NonInteractive", "-Command", script])
+        let output = child.output()
+        let run = CLIRunCancellation()
+        try run.launch(child)
+        defer { child.endJob(); run.detach() }
+        var bytes = [UInt8](repeating: 0, count: 64)
+        let count = ChildProcess.readAvailable(output, into: &bytes)
+        let pid = try XCTUnwrap(DWORD(String(decoding: bytes.prefix(max(0, count)), as: UTF8.self)))
+        child.waitUntilExit()
+        let descendant = try XCTUnwrap(OpenProcess(DWORD(SYNCHRONIZE), false, pid))
+        defer { CloseHandle(descendant) }
+        XCTAssertEqual(WaitForSingleObject(descendant, 0), DWORD(WAIT_TIMEOUT))
+        run.cancel()
+        XCTAssertEqual(WaitForSingleObject(descendant, 2_000), WAIT_OBJECT_0)
+    }
+    #endif
 
     func testMissingSessionFallsBackToFullPromptOnce() async throws {
         let (folder, script) = try fakeClaude()

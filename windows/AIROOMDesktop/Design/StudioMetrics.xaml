@@ -1,0 +1,26 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Spacing and corner radii. Space inside a group is always smaller than
+         the space between groups. ControlCornerRadius stays at Fluent's 4: the
+         check box is 20 px square, and 10 would turn it into a radio button. -->
+    <Thickness x:Key="StudioPagePadding">28</Thickness>
+    <Thickness x:Key="StudioCardPadding">18</Thickness>
+    <x:Double x:Key="StudioGapIcon">6</x:Double>
+    <x:Double x:Key="StudioGapItem">10</x:Double>
+    <x:Double x:Key="StudioGapCard">16</x:Double>
+    <!-- Conversations read best at 860; other pages may use 900. -->
+    <x:Double x:Key="StudioReadingWidth">860</x:Double>
+    <x:Double x:Key="StudioContentWidth">900</x:Double>
+    <x:Double x:Key="StudioBodyFontSize">14</x:Double>
+
+    <CornerRadius x:Key="StudioSmallControlRadius">7</CornerRadius>
+    <CornerRadius x:Key="StudioControlRadius">9</CornerRadius>
+    <CornerRadius x:Key="StudioNoticeRadius">10</CornerRadius>
+    <CornerRadius x:Key="StudioBubbleRadius">12</CornerRadius>
+    <CornerRadius x:Key="StudioCardRadius">16</CornerRadius>
+
+    <!-- Sidebar rows a little closer than WinUI's 36, so members and projects fit without scrolling. -->
+    <x:Double x:Key="NavigationViewItemOnLeftMinHeight">32</x:Double>
+</ResourceDictionary>

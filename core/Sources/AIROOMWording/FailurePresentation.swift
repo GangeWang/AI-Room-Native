@@ -65,6 +65,9 @@ private struct FailurePresentation: BilingualPresentation {
         case .invalidPrompt: "Enter a message (up to 30,000 characters)."
         case .unreadableReply: "\(d[0]) returned no readable reply. The request was not sent again."
         case .conversationLost: "The earlier CLI conversation can't be continued."
+        #if os(Windows)
+        case .antigravityUnconfirmed: Antigravity.unconfirmedReply(in: .english)
+        #endif
         case .lineTooLong: "The CLI sent a line that was too long, so the run was stopped."
         case .programExited: "\(d[0]) failed (exit \(d[1])): \(text(d[2]))"
         case .programFailedBecause: "\(d[0]) failed: \(text(d[1]))"

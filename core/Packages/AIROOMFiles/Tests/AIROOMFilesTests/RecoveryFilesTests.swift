@@ -73,7 +73,8 @@ final class RecoveryFilesTests: XCTestCase {
     func testNativeTrashFailureNeverDeletesAnItem() throws {
         let file = root.appendingPathComponent("original")
         try Data([42]).write(to: file)
-        #if os(macOS)
+        #if os(macOS) || os(Windows)
+        // Both have a trash. RecycleBinTests covers a Windows drive without one.
         let invalid = try XCTUnwrap(URL(string: "https://example.invalid/file"))
         XCTAssertThrowsError(try SystemTrash().move(invalid)) {
             XCTAssertEqual(($0 as? CocoaError)?.code, .fileWriteUnsupportedScheme)

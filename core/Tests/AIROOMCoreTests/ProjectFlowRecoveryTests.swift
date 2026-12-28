@@ -93,7 +93,24 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
         for removalFails in [false, true] {
             files.copiesLeft = 1
             files.removalFails = removalFails
+            #if os(Windows)
+            // The native Windows copier does not use FileManager.copyItem. Take the second source
+            // away after the first one arrived. Also exercise a failed cleanup after the rename.
+            let second = source.appendingPathComponent("sample.txt")
+            XCTAssertThrowsError(try staging.prepare(id: id, source: source) {
+                if self.exists(staging.workingDirectory(id).appendingPathComponent("kept/keep.txt")) {
+                    try self.fm.removeItem(at: second)
+                }
+            })
+            XCTAssertFalse(exists(second))
+            files.release?()
+            files.release = nil
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: staging.storage.appendingPathComponent("discarded").path).count,
+                           removalFails ? 1 : 0)
+            try write("Original fixture", to: second)
+            #else
             XCTAssertThrowsError(try staging.prepare(id: id, source: source))
+            #endif
             XCTAssertFalse(exists(staging.stageDirectory(id)))
         }
         files.copiesLeft = .max
@@ -429,7 +446,23 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
         try fm.removeItem(at: work.appendingPathComponent("Docs/Readme.md"))
         try write("Notes", to: work.appendingPathComponent("Docs/README.md"))
         do { try staging.writeBack(id: id, original: source) }
-        catch WorkspaceError.conflict { throw XCTSkip("This volume ignores case.") }
+        catch WorkspaceError.conflict {
+            #if os(Windows)
+            // On a case-insensitive volume both spellings reach one entry. A repeated refusal
+            // must leave the original spelling, content and the proposed change intact.
+            let original = source.appendingPathComponent("Docs")
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: original.path), ["Readme.md"])
+            XCTAssertTrue(exists(original.appendingPathComponent("README.md")))
+            XCTAssertThrowsError(try staging.writeBack(id: id, original: source)) {
+                guard case WorkspaceError.conflict = $0 else { return XCTFail("Unexpected error: \($0)") }
+            }
+            XCTAssertEqual(read(original.appendingPathComponent("Readme.md")), "Notes")
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: work.appendingPathComponent("Docs").path), ["README.md"])
+            return
+            #else
+            throw XCTSkip("This volume ignores case.")
+            #endif
+        }
 
         // Whether that was noted or not, as in a merge the app stopped in, there is nothing left to write.
         for remembers in [false, true, false] {
@@ -1096,6 +1129,16 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
 
 /// Lets some copies through and fails after that; a removal can fail as well.
 private final class CopyFailure: FileManager, @unchecked Sendable {
+    #if os(Windows)
+    var release: (() -> Void)?
+    override func moveItem(at source: URL, to destination: URL) throws {
+        try super.moveItem(at: source, to: destination)
+        if removalFails && destination.deletingLastPathComponent().lastPathComponent == "discarded" {
+            release = try WindowsFileFixture.denyDeletion(of: destination.appendingPathComponent("work/kept/keep.txt"))
+        }
+    }
+    deinit { release?() }
+    #endif
     var copiesLeft = Int.max
     var removalFails = false
     override func copyItem(at source: URL, to destination: URL) throws {

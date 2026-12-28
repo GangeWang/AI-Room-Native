@@ -1,0 +1,9 @@
+suite	case	0ea5102	R3	輸入	預期與實測	另連續通過輪數
+Swift/main	AIROOMHostTests.DeskRunnerCancellationTests.testAStopDuringPreparationIsObservedBeforeWaitingForAReply	new	passed	在編輯閉包內取消同一請求	收到 cancelled，沒有待回覆的呼叫，5 秒內結束。	10
+Swift/main	AIROOMHostTests.DeskRunnerCancellationTests.testStoppingAReservationDoesNotStartItsEdits	new	passed	登記後立即取消，再觸發一個執行即報錯的編輯閉包	收到 cancelled，未進入編輯，也未產生呼叫。	10
+Swift/main	AIROOMHostTests.DeskRunnerCancellationTests.testStoppingOneRequestLeavesTheEarlierReplyForItsOwner	new	passed	登記兩筆請求，只取消後一筆，再回答第一筆	第一筆得到 first，第二筆收到取消。兩筆在 5 秒內結束，重複取消無效。	10
+Swift/main	AIROOMHostTests.ProjectTaskHandoffTests.testAnUnchangedButtonUsesTheLastRenderedProjectAfterAnotherWaitClears	new	passed	第三人解除等待，仍因額度受限而沒列出。重畫保留原票，之後額度恢復	以最後一次重畫的專案比對，Codex 仍能接手。	10
+Swift/main	AIROOMHostTests.ProjectTaskHandoffTests.testAnUnrelatedResetCannotAuthorizeADifferentTask	new	passed	第三人重置的同時替換任務 ID，有票與無票各試一次	均回 handoffChanged，流程不變，零派工。	10
+Swift/main	AIROOMHostTests.ProjectTaskHandoffTests.testAnotherMembersExpiredSampleDoesNotInvalidateAnOfferedReplacement	new	passed	第三人的 100% 額度樣本在 16 分鐘前查得	不查新額度，原本可用的 Codex 接手。	10
+Swift/main	AIROOMHostTests.ProjectTaskHandoffTests.testAnotherMembersResetDoesNotInvalidateAnOfferedReplacement	new	passed	顯示時第三人滿額，按下時已重置。指定第三人、指定 Codex、再送一次同一票	拒絕原卡沒列出的成員。原 Codex 成功，用過的票再次送出遭拒。	10
+Swift/main	AIROOMHostTests.ProjectTaskHandoffTests.testUnticketedCallerCanStillChooseTheOriginallyOfferedMemberAfterAReset	new	passed	舊用戶端不送票號，原卡與任務有效，第三人剛重置	舊用戶端仍能交給 Codex。	10

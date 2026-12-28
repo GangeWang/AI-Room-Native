@@ -71,6 +71,13 @@ public final class OBSShowDirector: LiveBroadcasting {
     private var showSettings: OBSSettings?
     private var starting: Task<Void, Never>?
     private var stopping: Task<Void, Never>?
+    #if os(Windows)
+    private var pendingStops: Set<Output> = []
+    private var stopInProgress: Bool { stopping != nil || !pendingStops.isEmpty }
+    package var hasPendingStart: Bool { outputs.hasPendingStart }
+    #else
+    private var stopInProgress: Bool { stopping != nil }
+    #endif
     private var stopRequested = false
     /// The first line stopped waiting before the opening was done.
     private var openingOverran = false
@@ -96,13 +103,13 @@ public final class OBSShowDirector: LiveBroadcasting {
     }
 
     package init(client: any OBSControlClient, applicationAudioID: String?, openingLimit: Duration = .seconds(10),
-                 stopLimit: Duration = .seconds(3),
+                 stopLimit: Duration = .seconds(3), sceneInputs: OBSSceneInputs = .standard,
                  writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
         self.openingLimit = openingLimit
         stopWait = OBSStopWait(limit: stopLimit)
         self.client = client
         panels = OBSTextPanels()
-        scene = OBSSceneBuilder(client: client, panels: panels, writeBackground: writeBackground)
+        scene = OBSSceneBuilder(client: client, panels: panels, writeBackground: writeBackground, inputs: sceneInputs)
         audio = OBSApplicationAudio(client: client, applicationID: applicationAudioID)
         program = OBSProgramScene(client: client)
     }
@@ -117,6 +124,9 @@ public final class OBSShowDirector: LiveBroadcasting {
     private func connect(_ settings: OBSSettings, id: UUID) async {
         guard connection != .connecting else { return }
         if connectionID != nil { invalidateConnection() }
+        #if os(Windows)
+        if sceneStatus == .notConnected { sceneStatus = nil }
+        #endif
         self.settings = settings
         connection = .connecting
         lastWarning = nil
@@ -155,8 +165,23 @@ public final class OBSShowDirector: LiveBroadcasting {
         connection = .off
     }
 
+    /// Called only after this show has finished. A restored archive gets no
+    /// connection, saved credential or scene result from the previous one.
+    package func leaveStudio() async {
+        guard !showInProgress else { return }
+        await disconnect()
+        settings = OBSSettings()
+        panels.clearChat()
+        sceneStatus = nil
+        outputStatus = nil
+        lastWarning = nil
+    }
+
     private func invalidateConnection() {
         connectionID = nil
+        #if os(Windows)
+        sceneStatus = nil
+        #endif
         eventReader?.cancel()
         eventReader = nil
         eventWriter?.finish()
@@ -169,11 +194,22 @@ public final class OBSShowDirector: LiveBroadcasting {
     /// Existing items are moved back into place; nothing else in OBS is changed.
     public func buildScene(hosts: [(name: String, vtsPort: Int?)], topic: String) async {
         guard isConnected else { sceneStatus = .notConnected; return }
+        #if os(Windows)
+        guard let id = connectionID, sceneStatus != .building else { return }
+        var scene = self.scene
+        scene.current = { [weak self] in self?.connectionID == id && self?.isConnected == true }
+        #endif
         sceneStatus = .building
         do {
             let missing = try await scene.build(hosts: hosts, topic: topic)
+            #if os(Windows)
+            guard scene.current() else { return }
+            #endif
             sceneStatus = missing.isEmpty ? .ready(scene: OBSProtocol.sceneName) : .missingSources(missing)
         } catch {
+            #if os(Windows)
+            guard scene.current() else { return }
+            #endif
             sceneStatus = .failed(OBSFailure(error))
         }
     }
@@ -387,6 +423,29 @@ public final class OBSShowDirector: LiveBroadcasting {
     }
 
     private func stopOutputs(retry: Bool = false) {
+        #if os(Windows)
+        guard showSettings != nil else { return }
+        // The host may have only its EOF grace period left. An outstanding Start,
+        // status query or Stop for one output must not hold up the other output.
+        if let opening = starting, stopping == nil {
+            stopping = Task { [weak self] in
+                await opening.value
+                guard let self else { return }
+                self.starting = nil
+                self.stopping = nil
+                self.updateOutputStatus()
+            }
+        }
+        for output in Output.allCases where outputs.canStop(output, retrying: retry) {
+            guard pendingStops.insert(output).inserted else { continue }
+            Task { [weak self] in
+                guard let self else { return }
+                if self.outputs.canStop(output, retrying: retry) { await self.stopOutput(output) }
+                self.pendingStops.remove(output)
+                self.updateOutputStatus()
+            }
+        }
+        #else
         guard stopping == nil, showSettings != nil else { return }
         let inFlight = starting
         stopping = Task { [weak self] in
@@ -401,6 +460,7 @@ public final class OBSShowDirector: LiveBroadcasting {
             if !self.outputs.active.isEmpty { self.stopOutputs() }
             self.updateOutputStatus()
         }
+        #endif
         updateOutputStatus()
     }
 
@@ -427,7 +487,7 @@ public final class OBSShowDirector: LiveBroadcasting {
     private func updateOutputStatus() {
         guard showSettings != nil else { return }
         if stopRequested {
-            if stopping != nil {
+            if stopInProgress {
                 stopActions = nil
                 outputStatus = .stopping
             } else if isConnected, outputs.onlyAwaitsStopped, !stopWait.isOver {
@@ -457,6 +517,10 @@ public final class OBSShowDirector: LiveBroadcasting {
     }
 
     private func finishShow() {
+        #if os(Windows)
+        // Rebuilding off air must not send a previous show's comments.
+        panels.clearChat()
+        #endif
         stopWait.reset()
         showSettings = nil
         stopActions = nil
@@ -466,11 +530,34 @@ public final class OBSShowDirector: LiveBroadcasting {
     private func setText(_ input: String, _ text: String) async {
         guard let id = connectionID, canOpen(on: id) else { return }
         let sendingFor = showID
+        #if os(Windows)
+        let current: @MainActor () -> Bool = { [self] in
+            !Task.isCancelled && sendingFor == showID && canOpen(on: id)
+                && lastWarning != .missingScene(OBSProtocol.sceneName)
+                && (input != OBSProtocol.chatInput || text == panels.chatText)
+        }
+        #endif
         do {
-            try await client.request("SetInputSettings", ["inputName": .string(input),
-                                                          "inputSettings": .object(["text": .string(text)])])
+            var reference = ["inputName": JSONValue.string(input)]
+            #if os(Windows)
+            if scene.inputs.checkOwnership {
+                let inspection = OBSSceneOwnership(connection: .init(client: client, current: current))
+                reference = try await inspection.panel(input, kind: scene.inputs.textKind)
+                guard current() else { return }
+            }
+            #endif
+            reference["inputSettings"] = .object(["text": .string(text)])
+            try await client.request("SetInputSettings", reference)
+            #if os(Windows)
+            if scene.inputs.checkOwnership, current(), case .inputUpdateFailed(let name, _) = lastWarning, name == input {
+                lastWarning = nil
+            }
+            #endif
         } catch {
             guard sendingFor == showID, canOpen(on: id) else { return }
+            #if os(Windows)
+            if scene.inputs.checkOwnership && !current() { return }
+            #endif
             lastWarning = .inputUpdateFailed(name: input, cause: OBSFailure(error))
         }
     }

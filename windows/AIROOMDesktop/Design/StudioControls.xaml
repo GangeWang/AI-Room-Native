@@ -1,0 +1,216 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Standard WinUI controls on warm paper. Their brushes are in StudioLight and StudioDark. -->
+
+    <!-- WinUI derives every accent brush from these: links, AccentButtonStyle, selection
+         marks. The light theme fills with Dark1 and writes with Dark2; the dark theme
+         fills with Light2 and writes with Light3. -->
+    <Color x:Key="SystemAccentColor">#E06E30</Color>
+    <Color x:Key="SystemAccentColorDark1">#C4551F</Color>
+    <Color x:Key="SystemAccentColorDark2">#944216</Color>
+    <Color x:Key="SystemAccentColorDark3">#7A3611</Color>
+    <Color x:Key="SystemAccentColorLight1">#E27F48</Color>
+    <Color x:Key="SystemAccentColorLight2">#C4551F</Color>
+    <Color x:Key="SystemAccentColorLight3">#EFA47E</Color>
+
+    <!-- No style here is BasedOn a WinUI style, for two reasons. A control always keeps its
+         built-in style underneath, so only the differences are needed. And two WinUI names
+         are redefined below: a style based on such a name ends up based on itself, and the
+         app closes as soon as the first button appears.
+
+         The resting brushes are named although the built-in styles have them too. Those look
+         them up in WinUI's own dictionaries, so the first style a process loads would keep
+         the system colors at rest and change only on hover. -->
+    <Style x:Key="StudioButton" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource ButtonBackground}" />
+        <Setter Property="Foreground" Value="{ThemeResource ButtonForeground}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource ButtonBorderBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioControlRadius}" />
+        <Setter Property="Padding" Value="12,5,12,6" />
+    </Style>
+    <Style x:Key="StudioSmallButton" TargetType="Button" BasedOn="{StaticResource StudioButton}">
+        <Setter Property="CornerRadius" Value="{StaticResource StudioSmallControlRadius}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="9,2,9,3" />
+        <Setter Property="MinHeight" Value="24" />
+    </Style>
+
+    <!-- The one filled action of a screen. -->
+    <Style x:Key="StudioPrimaryButton" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource AccentButtonBackground}" />
+        <Setter Property="Foreground" Value="{ThemeResource AccentButtonForeground}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource AccentButtonBorderBrush}" />
+        <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioControlRadius}" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioStrongFont}" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Padding" Value="13,5,13,7" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter x:Name="Face" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Background="{TemplateBinding Background}" BackgroundSizing="{TemplateBinding BackgroundSizing}"
+                                      BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                      CornerRadius="{TemplateBinding CornerRadius}" Foreground="{TemplateBinding Foreground}"
+                                      Padding="{TemplateBinding Padding}" AutomationProperties.AccessibilityView="Raw"
+                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Face.Background" Value="{ThemeResource AccentButtonBackgroundPointerOver}" />
+                                        <Setter Target="Face.Foreground" Value="{ThemeResource AccentButtonForegroundPointerOver}" />
+                                        <Setter Target="Face.BorderBrush" Value="{ThemeResource AccentButtonBorderBrushPointerOver}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Face.Background" Value="{ThemeResource AccentButtonBackgroundPressed}" />
+                                        <Setter Target="Face.Foreground" Value="{ThemeResource AccentButtonForegroundPressed}" />
+                                        <Setter Target="Face.BorderBrush" Value="{ThemeResource AccentButtonBorderBrushPressed}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Face.Background" Value="{ThemeResource AccentButtonBackgroundDisabled}" />
+                                        <Setter Target="Face.Foreground" Value="{ThemeResource AccentButtonForegroundDisabled}" />
+                                        <Setter Target="Face.BorderBrush" Value="{ThemeResource AccentButtonBorderBrushDisabled}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                    </ContentPresenter>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="StudioSmallPrimaryButton" TargetType="Button" BasedOn="{StaticResource StudioPrimaryButton}">
+        <Setter Property="CornerRadius" Value="{StaticResource StudioSmallControlRadius}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="9,2,9,3" />
+        <Setter Property="MinHeight" Value="24" />
+    </Style>
+
+    <!-- Destructive: the secondary button with red words in every state. -->
+    <Style x:Key="StudioDangerButton" TargetType="Button" BasedOn="{StaticResource StudioButton}">
+        <Setter Property="Foreground" Value="{ThemeResource StudioDangerTextBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter x:Name="Face" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Background="{TemplateBinding Background}" BackgroundSizing="{TemplateBinding BackgroundSizing}"
+                                      BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                      CornerRadius="{TemplateBinding CornerRadius}" Foreground="{TemplateBinding Foreground}"
+                                      Padding="{TemplateBinding Padding}" AutomationProperties.AccessibilityView="Raw"
+                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Face.Background" Value="{ThemeResource StudioElevatedHoverBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Face.Background" Value="{ThemeResource StudioElevatedPressedBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Face.BorderBrush" Value="{ThemeResource ButtonBorderBrushDisabled}" />
+                                        <Setter Target="Face.Foreground" Value="{ThemeResource ButtonForegroundDisabled}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                    </ContentPresenter>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- For the action beside the one that matters: words only until the pointer is on it. -->
+    <Style x:Key="StudioQuietButton" TargetType="Button" BasedOn="{StaticResource StudioButton}">
+        <Setter Property="Background" Value="{ThemeResource StudioClearBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource StudioClearBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource StudioMutedBrush}" />
+    </Style>
+    <!-- A quiet square button for one icon. Give it an AutomationProperties.Name. -->
+    <Style x:Key="StudioIconButton" TargetType="Button" BasedOn="{StaticResource StudioButton}">
+        <Setter Property="Background" Value="{ThemeResource StudioClearBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource StudioClearBrush}" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style x:Key="StudioCountBadge" TargetType="InfoBadge">
+        <Setter Property="Background" Value="{ThemeResource StudioAccentFillBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource StudioOnAccentBrush}" />
+    </Style>
+
+    <!-- Pages that ask for the WinUI names, and buttons without a style, get the same ones. -->
+    <Style x:Key="AccentButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioPrimaryButton}" />
+    <Style x:Key="DefaultButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioButton}" />
+    <Style TargetType="Button" BasedOn="{StaticResource StudioButton}" />
+
+    <!-- Sidebar group titles. WinUI's are 14 SemiBold in a 40 px row: smeared in Chinese, and
+         as loud as the rows below them. The part names are the ones the control looks for. -->
+    <Style TargetType="NavigationViewItemHeader">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="NavigationViewItemHeader">
+                    <Grid x:Name="NavigationViewItemHeaderRootGrid">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="PaneStates">
+                                <VisualState x:Name="HeaderTextVisible" />
+                                <VisualState x:Name="HeaderTextCollapsed">
+                                    <VisualState.Setters>
+                                        <Setter Target="HeaderText.Visibility" Value="Collapsed" />
+                                        <Setter Target="InnerHeaderGrid.Height" Value="14" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Grid x:Name="InnerHeaderGrid" Height="34" Margin="16,0">
+                            <TextBlock x:Name="HeaderText" VerticalAlignment="Bottom" Margin="0,0,0,5" TextWrapping="NoWrap"
+                                       Style="{StaticResource StudioCaption}" Text="{TemplateBinding Content}" />
+                        </Grid>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- PlaceholderForeground is set although it repeats the default: the templates read
+         the default through a binding fallback, which keeps the old color when the
+         theme changes while the page is open. -->
+    <Style TargetType="TextBox">
+        <Setter Property="Background" Value="{ThemeResource TextControlBackground}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextControlForeground}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource TextControlBorderBrush}" />
+        <Setter Property="PlaceholderForeground" Value="{ThemeResource StudioMutedBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioControlRadius}" />
+    </Style>
+    <Style TargetType="PasswordBox">
+        <Setter Property="Background" Value="{ThemeResource TextControlBackground}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextControlForeground}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource TextControlBorderBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioControlRadius}" />
+    </Style>
+    <Style TargetType="Expander">
+        <Setter Property="CornerRadius" Value="{StaticResource StudioControlRadius}" />
+    </Style>
+    <Style TargetType="ComboBox">
+        <Setter Property="Background" Value="{ThemeResource ComboBoxBackground}" />
+        <Setter Property="Foreground" Value="{ThemeResource ComboBoxForeground}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource ComboBoxBorderBrush}" />
+        <Setter Property="PlaceholderForeground" Value="{ThemeResource StudioMutedBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioControlRadius}" />
+    </Style>
+</ResourceDictionary>

@@ -45,10 +45,16 @@ final class WorkstationTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let executable = URL(fileURLWithPath: "/opt/claude")
         #if os(Windows)
-        XCTAssertThrowsError(try LoginScript.write(agent: .claude, executable: executable, in: folder)) {
-            XCTAssertEqual($0 as? CLIPlatformError, .unsupportedLogin("Windows", .claude))
-        }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        // Windows must not depend on the parent TEMP permissions or replace an earlier request.
+        let script = try LoginScript.write(agent: .claude, executable: executable, in: folder)
+        XCTAssertEqual(script.lastPathComponent, "claude-login.cmd")
+        XCTAssertEqual(try String(contentsOf: script, encoding: .utf8), try LoginScript.contents(agent: .claude, executable: executable))
+        let original = try Data(contentsOf: script)
+        let next = try LoginScript.write(agent: .claude, executable: executable, in: folder)
+        XCTAssertNotEqual(next.deletingLastPathComponent(), script.deletingLastPathComponent())
+        XCTAssertEqual(next.lastPathComponent, script.lastPathComponent)
+        XCTAssertEqual(try Data(contentsOf: script), original)
+        XCTAssertEqual(try Data(contentsOf: next), original)
         #else
         let script = try LoginScript.write(agent: .claude, executable: executable, in: folder)
         XCTAssertEqual(script.deletingLastPathComponent().standardizedFileURL, folder.standardizedFileURL)
@@ -109,9 +115,9 @@ final class CallEventTests: XCTestCase {
     private func fakeClaude(_ body: String) throws -> (URL, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let script = folder.appendingPathComponent("claude")
+        var script = folder.appendingPathComponent("claude")
         try Data("#!/bin/sh\ncat >/dev/null\n\(body)\n".utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         return (folder, script)
     }
 

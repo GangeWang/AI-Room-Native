@@ -1,0 +1,25 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Members.AddMemberForm"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <StackPanel Spacing="14" Width="580">
+        <TextBlock x:Name="IntroText" Style="{StaticResource StudioSubtitle}" />
+        <controls:StudioTileGrid x:Name="Looks" MinTileWidth="100" MaxTileWidth="140" Spacing="10" />
+        <Grid ColumnSpacing="14">
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <StackPanel Spacing="6">
+                <TextBlock x:Name="NameLabel" Style="{StaticResource StudioBodyStrong}" />
+                <TextBox x:Name="NameBox" AutomationProperties.LabeledBy="{x:Bind NameLabel}" TextChanged="OnNameChanged" />
+            </StackPanel>
+            <!-- A list, not a row of choices: five names do not fit beside the name field. -->
+            <StackPanel Grid.Column="1" Spacing="6">
+                <TextBlock x:Name="ProgramLabel" Style="{StaticResource StudioBodyStrong}" />
+                <ComboBox x:Name="ProgramBox" HorizontalAlignment="Stretch" AutomationProperties.LabeledBy="{x:Bind ProgramLabel}" SelectionChanged="OnProgramChanged" />
+            </StackPanel>
+        </Grid>
+        <controls:StudioNotice x:Name="NoticeBox" />
+        <TextBlock x:Name="ProblemText" Style="{StaticResource StudioBody}" Foreground="{ThemeResource StudioDangerTextBrush}" Visibility="Collapsed" />
+    </StackPanel>
+</UserControl>

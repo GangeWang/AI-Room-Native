@@ -1,0 +1,23 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Projects.QuotaWaitCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <Border Background="{ThemeResource StudioNoticeFillBrush}" BorderBrush="{ThemeResource StudioNoticeBorderBrush}" BorderThickness="1" CornerRadius="{StaticResource StudioNoticeRadius}" Padding="14,12">
+        <StackPanel Spacing="6">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <FontIcon x:Name="Icon" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource StudioInkBrush}" AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock x:Name="TitleText" Grid.Column="1" Style="{StaticResource StudioBodyStrong}" AutomationProperties.HeadingLevel="Level3" />
+            </Grid>
+            <TextBlock x:Name="StageText" Style="{StaticResource StudioBody}" />
+            <TextBlock x:Name="MessageText" Style="{StaticResource StudioCaption}" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="PromiseText" Style="{StaticResource StudioCaption}" />
+            <controls:StudioWrapPanel x:Name="Actions" Margin="0,4,0,0" />
+        </StackPanel>
+    </Border>
+</UserControl>

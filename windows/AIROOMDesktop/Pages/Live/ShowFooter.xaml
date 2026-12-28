@@ -1,0 +1,47 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Live.ShowFooter"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False">
+    <StackPanel Spacing="7">
+        <TextBlock x:Name="OffAir" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
+        <StackPanel x:Name="OnAir" Spacing="7" Visibility="Collapsed">
+            <Border x:Name="SubtitlePanel" CornerRadius="{StaticResource StudioControlRadius}" Padding="10,7" Background="{ThemeResource StudioWellBrush}">
+                <TextBlock x:Name="Subtitles" Style="{StaticResource StudioBodyStrong}" MaxLines="2"
+                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True" />
+            </Border>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="Interjection" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="84" MinWidth="72" />
+                <Button x:Name="CutIn" Grid.Column="1" Click="OnCutIn" Style="{StaticResource StudioPrimaryButton}" VerticalAlignment="Bottom">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE789;" FontSize="{StaticResource StudioBodyFontSize}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="CutInLabel" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1*" MaxWidth="154" MinWidth="72" />
+                    <ColumnDefinition Width="4*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="ViewerName" MinWidth="64" />
+                <TextBox x:Name="Comment" Grid.Column="1" MinWidth="72" />
+                <Button x:Name="Add" Grid.Column="2" Click="OnAdd" Style="{StaticResource StudioButton}" />
+            </Grid>
+        </StackPanel>
+        <StackPanel x:Name="SummaryGroup" Spacing="5" Visibility="Collapsed">
+            <controls:StudioDisclosure x:Name="SummaryHeader" />
+            <ScrollViewer x:Name="SummaryBody" MaxHeight="120" Visibility="Collapsed"
+                          HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
+                <TextBlock x:Name="Summary" Style="{StaticResource StudioBody}" TextWrapping="Wrap"
+                           IsTextSelectionEnabled="True" Margin="16,0,12,2" />
+            </ScrollViewer>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

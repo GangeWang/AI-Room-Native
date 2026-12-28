@@ -1,0 +1,15 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- The whole design system behind one entry. The app and the AIROOMSpecimen
+         tool both merge this file after XamlControlsResources, so the pictures
+         show exactly what ships. Order matters: later files read earlier ones. -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="ms-appx:///Design/StudioTheme.xaml" />
+        <ResourceDictionary Source="ms-appx:///Design/StudioMetrics.xaml" />
+        <ResourceDictionary Source="ms-appx:///Design/StudioType.xaml" />
+        <ResourceDictionary Source="ms-appx:///Design/StudioControls.xaml" />
+        <ResourceDictionary Source="ms-appx:///Design/StudioComponents.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+</ResourceDictionary>
