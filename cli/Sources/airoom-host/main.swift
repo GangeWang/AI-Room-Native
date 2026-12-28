@@ -10,7 +10,7 @@ import WinSDK
 
 // Stopping a CLI attaches to that program's console, which needs this one gone.
 FreeConsole()
-WindowsTimeZone.adopt()
+let clock = WindowsTimeZone.adopt()
 
 let standardOutput = FileHandle.standardOutput
 // Not `write(_:)`: that one ends the program when the client is gone, and the last save with it.
@@ -52,5 +52,6 @@ reader.start()
 var asked = false
 for await line in lines where !session.receive(line) { asked = true; break }
 if !asked { await session.finishAfterEOF() }
+clock.cancel()
 output.close()
 exit(0)
