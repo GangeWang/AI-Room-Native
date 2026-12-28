@@ -186,12 +186,27 @@ public final class WorkspaceRoot {
     /// not remove the owner's hidden, pinned or indexing attributes.
     public static func inspectUndoDetails(_ url: URL, receive: (Data) -> Void) throws
         -> (marked: Bool, hasAttributes: Bool) {
+        let result = try readUndoMetadata(url, receive: receive)
+        return (result.marked, result.attributes != .none)
+    }
+
+    /// A new download can inherit Hidden, but never pinning or indexing flags.
+    public enum UndoAttributes { case none, hiddenOnly, ownerManaged }
+
+    public static func readUndoMetadata(_ url: URL, receive: (Data) -> Void) throws
+        -> (marked: Bool, attributes: UndoAttributes) {
         let file = try required(url)
         let flags = try WindowsRemoval.Revision(file.value).attributes & WindowsUndoMetadata.preserved
         let download = try WindowsDownload.read(url, file: file.value)
         receive(Data("\(flags):\(download != nil):".utf8))
         try download?.consume(receive)
-        return (download != nil, flags != 0)
+        let attributes: UndoAttributes
+        switch flags {
+        case 0: attributes = .none
+        case DWORD(FILE_ATTRIBUTE_HIDDEN): attributes = .hiddenOnly
+        default: attributes = .ownerManaged
+        }
+        return (download != nil, attributes)
     }
 
     public static func readRegularFile(_ url: URL) throws -> (data: Data, identity: WorkspaceIdentity) {

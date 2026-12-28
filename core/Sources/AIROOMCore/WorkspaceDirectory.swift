@@ -27,7 +27,7 @@ final class WorkspaceDirectory {
         var checkPermissions = false
         #if os(Windows)
         var previouslyAdded = false
-        var addedDownload: Data?
+        var addedDownload: RecoveryIntegrity.AddedDownload?
         var previouslyDeleted: URL?
         #endif
     }
@@ -207,7 +207,7 @@ final class WorkspaceDirectory {
                     let capture = (preserveUnchangedPermissions && !edit.previouslyAdded) || edit.addedDownload != nil
                     try root.saveOriginal(edit.path, expected: expected, to: saved, checkPermissions: edit.checkPermissions,
                                           removing: edit.after == nil, forward: capture)
-                    if let receipt = edit.addedDownload, try !RecoveryIntegrity.matchesAddition(saved, receipt: receipt) {
+                    if let download = edit.addedDownload, try !download.matches(saved) {
                         throw WorkspaceError.conflict([edit.path])
                     }
                     #else
