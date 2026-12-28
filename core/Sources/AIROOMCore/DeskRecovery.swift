@@ -10,6 +10,20 @@ final class DeskRecovery {
         let path: String
         let before: Bool
         let after: Bool
+        #if os(Windows)
+        var undoDetails: Data? = nil
+        #endif
+
+        static func freezing(_ edit: WorkspaceDirectory.Edit) throws -> Self {
+            var saved = Self(path: edit.path, before: edit.before != nil, after: edit.after != nil)
+            #if os(Windows)
+            // Only a deletion or its inverse installs a previously missing original.
+            if saved.before != saved.after, let file = edit.before ?? edit.after {
+                saved.undoDetails = try RecoveryIntegrity.undoDetails(file)
+            }
+            #endif
+            return saved
+        }
     }
 
     struct Snapshot: Codable {
@@ -72,9 +86,9 @@ final class DeskRecovery {
                 try copies.copy(source, to: snapshotURL(target, before: false, transaction))
                 return Snapshot(target: target, before: existing)
             }
-            var record = Record(id: id, destination: folder.standardizedFileURL.path, edits: files.map {
-                FileEdit(path: $0.path, before: $0.before != nil, after: $0.after != nil)
-            }, snapshots: changes, project: project)
+            let saved = try files.map(FileEdit.freezing)
+            var record = Record(id: id, destination: folder.standardizedFileURL.path, edits: saved,
+                                snapshots: changes, project: project)
             record.digests = try integrity.capture(frozenItems(record, transaction))
             try WorkspaceDirectory.writeJournal(JSONEncoder().encode(record), to: journal)
             return record
@@ -99,6 +113,15 @@ final class DeskRecovery {
                 }
                 for snapshot in record.snapshots {
                     try replaceSnapshot(snapshot.target, with: snapshotURL(snapshot.target, before: false, transaction), in: transaction)
+                    #if os(Windows)
+                    if snapshot.target == .written, record.project == nil {
+                        let written = try targetURL(.written)
+                        let originals = written.appendingPathComponent("originals")
+                        if try copies.snapshots.isPlainDirectory(originals) {
+                            try RecoveryIntegrity.checkUndoVersions(written, files: copies.snapshots.files(in: originals))
+                        }
+                    }
+                    #endif
                 }
                 try commit()
             } catch {
@@ -317,6 +340,15 @@ final class DeskRecovery {
         if let digests = record.digests {
             try integrity.verify(frozenItems(record, directory), against: digests)
         }
+        #if os(Windows)
+        for (edit, saved) in zip(fileEdits(record, directory), record.edits) {
+            if let expected = saved.undoDetails {
+                guard let file = edit.before ?? edit.after, try RecoveryIntegrity.undoDetails(file) == expected else {
+                    throw WorkspaceError.unsafeFile(edit.path)
+                }
+            }
+        }
+        #endif
     }
 
     private func fileEdits(_ record: Record, _ transaction: URL) -> [WorkspaceDirectory.Edit] {

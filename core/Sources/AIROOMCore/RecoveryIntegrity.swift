@@ -6,6 +6,46 @@ import Foundation
 struct RecoveryIntegrity {
     let snapshots: WorkspaceSnapshots
 
+    #if os(Windows)
+    /// Use a separate commitment for data added to deletion backups. Existing
+    /// content digests also identify receipts and older, byte-only journals.
+    static func undoDetails(_ file: URL) throws -> Data {
+        try details(file).digest
+    }
+
+    /// A mark installed with an addition belongs to the application only
+    /// while it exactly matches the original receipt, including empty marks.
+    static func addedDownload(_ file: URL) throws -> Data? {
+        let value = try details(file)
+        return value.marked ? value.digest : nil
+    }
+
+    /// Only for removing an addition with a recorded download mark. The owner
+    /// can unblock it, but may not lose a replacement stream or new attributes.
+    /// The integrity checks on originals and recovery journals stay exact.
+    static func matchesAddition(_ file: URL, receipt: Data) throws -> Bool {
+        let value = try details(file)
+        return value.marked ? value.digest == receipt : !value.hasAttributes
+    }
+
+    private static func details(_ file: URL) throws -> (digest: Data, marked: Bool, hasAttributes: Bool) {
+        let stream = ContentHash.sha256Stream()
+        let metadata = try workspaceIO { try WorkspaceRoot.inspectUndoDetails(file, receive: stream.update) }
+        return (stream.finalize(), metadata.marked, metadata.hasAttributes)
+    }
+
+    static func checkUndoVersions(_ folder: URL, files: [String: URL]) throws {
+        let manifest = folder.appendingPathComponent("undo-details.json")
+        guard try TransactionFiles().entry(at: manifest) != nil else { return } // pre-download undo versions
+        let data = try WorkspaceDirectory.readRegularFile(manifest).data
+        let details = try JSONDecoder().decode([String: Data].self, from: data)
+        guard Set(files.keys) == Set(details.keys) else { throw WorkspaceError.unsafeFile(folder.path) }
+        for (path, file) in files where try undoDetails(file) != details[path] {
+            throw WorkspaceError.unsafeFile(file.path)
+        }
+    }
+    #endif
+
     func capture(_ items: [URL]) throws -> [String: Data] {
         var result = [String: Data]()
         for url in items { result[url.lastPathComponent] = try digest(url) }

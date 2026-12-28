@@ -557,6 +557,10 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// Step 5: 通過 writes the round into the project folder (conflict-checked).
     public func acceptRound(_ id: UUID) {
+        acceptRound(id, review: nil)
+    }
+
+    package func acceptRound(_ id: UUID, review: DeletionReview?) {
         guard state.storageAvailable, canChangeRound(id), !running, let index = flowIndex(id), let round = archive.projectFlows[index].activeRound,
               round.status == .awaitingAcceptance, let workspace = flowWorkspace(id) else { return }
         guard archive.projectFlows[index].plan?.isFinished(round) == true else {
@@ -564,14 +568,17 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             return finishOpenTasks(id, revertingTo: archive)
         }
         do {
-            try workspace.acceptRound(round.id, original: archive.projectFlows[index].folder, reported: round.changes)
+            try workspace.acceptRound(round.id, original: archive.projectFlows[index].folder, reported: round.changes, review: review)
+        } catch is DeletionReview.NeedsDecision {
+            return
         } catch {
             services.report(.applyFailed(error)); return
         }
         let r = archive.projectFlows[index].currentRound
-        archive.projectFlows[index].plan?.rounds[r].status = .accepted
+        let accepted = round.accepting(review, language: archive.settings.language)
+        archive.projectFlows[index].plan?.rounds[r] = accepted
         archive.projectFlows[index].paused = false // A pause asked for during the report ended with it.
-        addRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(round, accepted: true))
+        addRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(accepted, accepted: true))
         let rounds = archive.projectFlows[index].plan?.rounds.count ?? 0
         let isLast = r + 1 >= rounds
         if !isLast {

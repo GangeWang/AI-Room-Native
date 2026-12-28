@@ -64,6 +64,30 @@ final class WindowsDeskSaveTests: XCTestCase {
         try fm.moveItem(at: held, to: file)
     }
 
+    func testRefusedSubmissionDoesNotSpendAnUndoNoticeBeforeTheRetry() async throws {
+        var sample = SampleTestCase.empty()
+        let reply = ChatMessage(role: .assistant, body: "Done", delivery: .completed)
+        var topic = Conversation(id: SampleTestCase.id(1), agent: .claude, messages: [reply])
+        topic.sessionID = "session"
+        topic.sessionThrough = reply.id
+        let undo = "使用者已撤銷選取檔案的變更，請先核對工作資料夾。"
+        topic.sessionNotes = [undo]
+        sample.conversations = [topic]
+        let b = try await DeskBench(sample)
+        defer { b.close() }
+        try await draft(b)
+        try await rejectWhileBlocked(b)
+        XCTAssertEqual(try HostBench.store(b.data).load().conversations[0].sessionNotes, [undo])
+        try await b.desk("submit")
+        try await b.wait("first real request") { b.runner.calls.count == 1 }
+        let call = b.runner.calls[0]
+        b.runner.answer(.success(CLIRunResult(text: "完成")))
+        try await b.wait("finished") { !b.host.isBusy(.claude) }
+        XCTAssertTrue(call.prompt.contains(undo))
+        XCTAssertFalse(try XCTUnwrap(call.options.session?.fallbackPrompt).contains(undo))
+        XCTAssertTrue(try HostBench.store(b.data).load().conversations[0].sessionNotes.isEmpty)
+    }
+
     func testRefusedDeskSubmitKeepsDraftAndAttachmentsUntilOneExplicitRetry() async throws {
         let b = try await open()
         defer { b.close() }

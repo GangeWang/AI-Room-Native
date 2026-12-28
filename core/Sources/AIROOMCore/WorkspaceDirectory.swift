@@ -25,6 +25,11 @@ final class WorkspaceDirectory {
         var before: URL?
         var after: URL?
         var checkPermissions = false
+        #if os(Windows)
+        var previouslyAdded = false
+        var addedDownload: Data?
+        var previouslyDeleted: URL?
+        #endif
     }
 
     private let root: WorkspaceRoot
@@ -110,6 +115,27 @@ final class WorkspaceDirectory {
             throw WorkspaceError.recoveryRequired(journal.path)
         }
         try preflight(edits)
+        #if os(Windows)
+        // An in-process task merge normally writes straight from the task.
+        // A new download needs a fixed source for both installation and
+        // rollback. Never authorize removing a stream from a mutable copy.
+        var frozen: URL?
+        defer {
+            if let frozen, !copies.exists(journal) { try? copies.remove(frozen) }
+        }
+        let edits = try edits.enumerated().map { index, edit -> Edit in
+            guard edit.before == nil, let file = edit.after,
+                  try RecoveryIntegrity.addedDownload(file) != nil else { return edit }
+            let directory = frozen ?? journal.deletingLastPathComponent().appendingPathComponent("downloads-\(UUID())")
+            if frozen == nil {
+                try workspaceIO { try copies.snapshots.createPrivateTransaction(directory) }
+                frozen = directory
+            }
+            let saved = directory.appendingPathComponent("after-\(index)")
+            try workspaceIO { try root.saveReplacement(file, to: saved, expected: nil, before: nil) }
+            return Edit(path: edit.path, before: nil, after: saved, checkPermissions: true)
+        }
+        #endif
         let entries = edits.map {
             ["path": $0.path, "before": $0.before?.path ?? "", "after": $0.after?.path ?? ""]
         }
@@ -178,8 +204,12 @@ final class WorkspaceDirectory {
                 let saved = folder.appendingPathComponent("before-\(index)")
                 try workspaceIO {
                     #if os(Windows)
+                    let capture = (preserveUnchangedPermissions && !edit.previouslyAdded) || edit.addedDownload != nil
                     try root.saveOriginal(edit.path, expected: expected, to: saved, checkPermissions: edit.checkPermissions,
-                                          removing: edit.after == nil)
+                                          removing: edit.after == nil, forward: capture)
+                    if let receipt = edit.addedDownload, try !RecoveryIntegrity.matchesAddition(saved, receipt: receipt) {
+                        throw WorkspaceError.conflict([edit.path])
+                    }
                     #else
                     try root.saveOriginal(edit.path, expected: expected, to: saved, checkPermissions: edit.checkPermissions)
                     #endif
@@ -190,8 +220,14 @@ final class WorkspaceDirectory {
             if let replacement = edit.after {
                 let saved = folder.appendingPathComponent("after-\(index)")
                 try workspaceIO {
+                    #if os(Windows)
+                    let restore = !preserveUnchangedPermissions && edit.before == nil ? replacement : edit.previouslyDeleted
+                    try root.saveReplacement(replacement, to: saved, expected: preserveUnchangedPermissions ? edit.before : nil,
+                                             before: before, restoringFrom: restore)
+                    #else
                     try root.saveReplacement(replacement, to: saved,
                                              expected: preserveUnchangedPermissions ? edit.before : nil, before: before)
+                    #endif
                 }
                 after = saved
             }
@@ -207,7 +243,7 @@ final class WorkspaceDirectory {
             if try matches(edit.path, edit.after, checkPermissions: edit.checkPermissions) {
                 #if os(Windows)
                 if edit.before == nil, edit.after != nil {
-                    try workspaceIO { try root.checkRecoveryRemoval(edit.path) }
+                    try workspaceIO { try root.checkRecoveryRemoval(edit.path, frozen: edit.checkPermissions ? edit.after : nil) }
                 }
                 #endif
                 needed.append(Edit(path: edit.path, before: edit.after, after: edit.before, checkPermissions: edit.checkPermissions))

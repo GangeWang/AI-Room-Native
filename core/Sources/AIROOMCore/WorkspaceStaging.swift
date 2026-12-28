@@ -523,7 +523,8 @@ public final class WorkspaceStaging {
     /// changed is a conflict, unless the copy has nothing newer for it than what was written before that edit.
     /// With `remembers`, what is written is noted as part of the same transaction: the saved state may never say so, and the
     /// copy goes on changing. The baseline stays, for the owner can take the files back.
-    func writeBack(id: UUID, original: URL, remembers: Bool = false, commit: () throws -> Void = {}) throws {
+    func writeBack(id: UUID, original: URL, remembers: Bool = false, review: DeletionReview? = nil,
+                   commit: () throws -> Void = {}) throws {
         try requireNoWriteBack(id)
         let journal = stageDirectory(id).appendingPathComponent("write-back.json")
         let compared = try comparison(id, with: original), known = try written(id)
@@ -545,6 +546,15 @@ public final class WorkspaceStaging {
             }
             edits.append(.init(path: path, before: old, after: new))
         }
+        #if os(Windows)
+        if remembers {
+            let plan = try DeletionPlan(edits, for: id, work: workingDirectory(id), destination: original.standardizedFileURL,
+                                        review: review, copies: copies)
+            edits = plan.writes
+            // A retained original must not become a receipt for a deletion.
+            delivered.subtract(plan.kept)
+        }
+        #endif
         guard remembers, !delivered.isEmpty else {
             // Task merges and legacy projects keep their own commit and resume protocols.
             if edits.isEmpty { try commit() } else { try compared.target.transact(edits, journal: journal, commit: commit) }

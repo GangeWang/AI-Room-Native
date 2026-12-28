@@ -147,6 +147,9 @@ public struct FlowRound: Identifiable, Codable, Equatable, Sendable {
     public var status: FlowRoundStatus
     /// The round report (what was done, deliverables, validation, remaining issues).
     public var report: String
+    /// The owner's decision can supersede the report written before acceptance.
+    /// Older projects and rounds with no exceptions have no such note.
+    var retainedFilesNote: String?
     /// Note the user gave when starting this round ("附言").
     public var startNote: String
     /// Why the user returned this round, if they did.
@@ -156,6 +159,28 @@ public struct FlowRound: Identifiable, Codable, Equatable, Sendable {
     public init(id: UUID = UUID(), key: String, title: String, goal: String) {
         self.id = id; self.key = key; self.title = String(title.prefix(120)); self.goal = String(goal.prefix(4_000))
         status = .pending; report = ""; startNote = ""; userOpinion = ""; changes = []
+    }
+
+    func accepting(_ review: DeletionReview?, language: InterfaceLanguage) -> Self {
+        var result = self
+        result.status = .accepted
+        if let review, !review.kept.isEmpty {
+            result.changes.removeAll { review.kept.contains($0.path) }
+            result.retainedFilesNote = review.note(english: language == .english)
+        }
+        return result
+    }
+
+    /// Keep the actual decision within the existing per-round prompt limit,
+    /// even when the report alone would consume the entire allowance.
+    var summaryContext: String {
+        let decision = retainedFilesNote.map { "\n" + DeletionReview.excerpt($0) } ?? ""
+        return String(report.prefix(3_000 - decision.count)) + decision
+    }
+
+    package var acceptanceReport: String {
+        guard status == .accepted, let retainedFilesNote else { return report }
+        return retainedFilesNote + "\n\n" + report
     }
 }
 
@@ -497,7 +522,7 @@ public enum ProjectFlowEngine {
 
     public static func completionPrompt(_ flow: ProjectFlow, names: [MemberID: String], writer: MemberID? = nil,
                                         persona: String = "") -> String {
-        let rounds = (flow.plan?.rounds ?? []).map { "【\($0.title)】\n\(String($0.report.prefix(3_000)))" }.joined(separator: "\n\n")
+        let rounds = (flow.plan?.rounds ?? []).map { "【\($0.title)】\n\($0.summaryContext)" }.joined(separator: "\n\n")
         let role = writer == flow.lead || flow.lead == nil ? "這個專案的負責人。" : "受託代寫這一次的總結，專案負責人不變。"
         return """
         \(writer.map { "你是 \(names[$0] ?? $0.rawValue)，\(role)" } ?? "")\(persona.isEmpty ? "" : "\n\(persona)\n")AIROOM 專案「\(flow.title)」這一段工作已全部驗收。請寫整段工作總結：目標、各輪成果、修正過什麼（含被退回的地方）、還留下哪些問題或建議。不要使用工具或修改檔案。直接輸出總結正文。
@@ -662,6 +687,10 @@ public final class ProjectWorkspace {
     /// the app stopped before it could save that the round was accepted, are no conflict. The owner accepts what was
     /// `reported`, so nothing else is written. The copy stays until `dropRound`.
     public func acceptRound(_ round: UUID, original: String, reported: [FileChange]? = nil) throws {
+        try acceptRound(round, original: original, reported: reported, review: nil)
+    }
+
+    func acceptRound(_ round: UUID, original: String, reported: [FileChange]?, review: DeletionReview?) throws {
         try rounds.requireNoWriteBack(round)
         let folder = URL(fileURLWithPath: original)
         if let reported {
@@ -669,7 +698,7 @@ public final class ProjectWorkspace {
             guard others.isEmpty else { throw WorkspaceError.unreported(others) }
         }
         // Should saving the acceptance fail, the round is written all the same, whatever the owner does to the files next.
-        try rounds.writeBack(id: round, original: folder, remembers: true)
+        try rounds.writeBack(id: round, original: folder, remembers: true, review: review)
     }
 
     /// Clears the copy of a round that was written and saved as accepted. What cannot be removed goes with the project.

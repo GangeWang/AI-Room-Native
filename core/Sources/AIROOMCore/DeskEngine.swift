@@ -218,7 +218,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             .filter { !$0.isEmpty }.joined(separator: "\n\n")
         let persona = archive.members.first(where: { $0.agent == agent })?.persona ?? ""
         let profile = MemberPersona.profile(for: agent, in: archive)
-        let fullPrompt = PromptBuilder.build(history: history, newQuestion: question,
+        let fullQuestion = (topic.notesForNewSession + [question]).joined(separator: "\n\n")
+        let fullPrompt = PromptBuilder.build(history: history, newQuestion: fullQuestion,
                                              language: archive.settings.language, canWrite: true,
                                              userName: archive.settings.userName,
                                              persona: persona, profile: profile)
@@ -243,6 +244,10 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         }
         let replyID = UUID()
         func recordSubmission() {
+            // The immutable topic above still supplies the delta. Expire its
+            // one-shot notices in the same save as the in-flight submission,
+            // before any edits, including when the process is interrupted.
+            archive.conversations[index].consumeContinuationNotes()
             if topic.messages.isEmpty && !topic.titleLocked {
                 archive.conversations[index].title = prompt.isEmpty
                     ? (attachments.first?.fileName.prefix(20).description ?? TopicNaming.defaultTitle)
@@ -329,7 +334,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 updateReply(agent: agent, topicID: topicID, replyID: replyID,
                             text: "\(archiveText(.deskFailed)): \(error.localizedDescription)", delivery: .failed)
                 // An unconfirmed exchange may or may not be in the CLI conversation: start fresh next time.
-                updateTopicSession(topicID, sessionID: nil, through: nil)
+                updateTopicSession(topicID, sessionID: nil, through: nil, keepingFileDecisions: true)
                 services.notify(.unfinished(member: archive.memberName(agent)))
             }
             do { try desk?.finishRound(topic: topicID, agent: agent, original: topic.workFolder) }
@@ -364,12 +369,14 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         archive.conversations[index].updatedAt = .now
     }
 
-    private func updateTopicSession(_ topicID: UUID, sessionID: String?, through: UUID?, profile: String? = nil) {
+    private func updateTopicSession(_ topicID: UUID, sessionID: String?, through: UUID?, profile: String? = nil,
+                                    keepingFileDecisions: Bool = false) {
         guard let index = archive.conversations.firstIndex(where: { $0.id == topicID }) else { return }
         archive.conversations[index].sessionID = sessionID
         archive.conversations[index].sessionThrough = sessionID == nil ? nil : through
         archive.conversations[index].sessionProfile = sessionID == nil ? nil : profile
-        archive.conversations[index].sessionNotes = []
+        if keepingFileDecisions { archive.conversations[index].consumeContinuationNotes() }
+        else { archive.conversations[index].sessionNotes = [] }
     }
 
     private func setReplyModel(agent: MemberID, topicID: UUID, replyID: UUID, model: String?) {
@@ -452,8 +459,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         guard idle(agent), let index = index(of: agent), let desk else { return }
         let topic = archive.conversations[index]
         let folder = url?.standardizedFileURL.path ?? ""
-        if desk.isCurrentFolder(folder, workFolder: topic.workFolder, agent: agent),
-           topic.workFolder.isEmpty || desk.canUndo(topic: topic.id) { return }
+        let sameFolder = desk.isCurrentFolder(folder, workFolder: topic.workFolder, agent: agent)
+        if sameFolder && (topic.workFolder.isEmpty || desk.canUndo(topic: topic.id)) { return }
         do {
             if !folder.isEmpty { try desk.checkOriginal(folder) }
             let listed = !(changes[topic.id] ?? []).isEmpty
@@ -475,16 +482,28 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             return
         }
         archive.conversations[index].workFolder = folder
-        archive.conversations[index].sessionID = nil // a different folder starts a new CLI conversation
+        updateTopicSession(topic.id, sessionID: nil, through: nil, keepingFileDecisions: sameFolder)
         refresh(topic.id)
         persist()
     }
 
     public func applyChanges(_ agent: MemberID) {
+        applyChanges(agent, review: nil)
+    }
+
+    package func applyChanges(_ agent: MemberID, review: DeletionReview?) {
         guard idle(agent), let topic = activeTopic(for: agent), !topic.workFolder.isEmpty, let desk else { return }
         do {
-            let applied = try desk.apply(topic: topic.id, original: topic.workFolder)
-            services.report(.applied(count: applied.count))
+            let applied = try desk.apply(topic: topic.id, original: topic.workFolder, review: review)
+            if let review, let note = review.note(english: language == .english),
+               let index = archive.conversations.firstIndex(where: { $0.id == topic.id }) {
+                archive.conversations[index].noteRetainedFiles(note)
+                persist()
+            }
+            let kept = review?.kept.count ?? 0
+            services.report(applied.isEmpty && kept > 0 ? .keptOriginals(count: kept) : .applied(count: applied.count))
+        } catch is DeletionReview.NeedsDecision {
+            return
         } catch { services.report(.applyFailed(error)) }
         refresh(topic.id)
     }
@@ -511,14 +530,14 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             if let reviewedPaths {
                 let note = pick("使用者已撤銷選取檔案的變更，請先核對工作資料夾。",
                                 "The user reverted selected file changes. Check the working folder before continuing.")
-                archive.conversations[index].sessionNotes.append(note)
+                archive.conversations[index].noteUndo(note)
                 services.report(.revertedSelection(count: reviewedPaths.count))
             } else {
                 if let last = archive.conversations[index].messages.lastIndex(where: { $0.role == .assistant }) {
                     archive.conversations[index].messages[last].body += "\n\n" + SystemNote.changesUndone.text()
                 }
                 // The CLI conversation still remembers those edits; tell it before the next message.
-                archive.conversations[index].sessionNotes.append("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）")
+                archive.conversations[index].noteUndo("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）")
                 services.report(.revertedRound)
             }
             persist()

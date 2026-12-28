@@ -11,6 +11,7 @@ package enum ProjectCard: String, NoteTemplate {
     case startNote = "\n附言：%@"
     case roundReport = "【%@ · 輪次匯報】\n\n%@"
     case accepted = "【驗收 · %@】通過，已寫回專案資料夾。"
+    case acceptedKeepingFiles = "【驗收 · %@】通過。\n%@"
     case rejected = "【驗收 · %@】駁回：%@"
 
     case ruling = "【裁定 · %@】%@"

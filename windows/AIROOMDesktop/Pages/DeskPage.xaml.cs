@@ -83,7 +83,7 @@ public sealed partial class DeskPage : HostPage
         Models.EffortChosen += effort => Choose("desk.setEffort", new { agent = Target.Key, effort });
         Models.ReloadRequested += () => _ = Station.Do("desk.reloadModels", Agent);
         Withheld.ReleaseChanged += (path, isReleased) => _ = Station.Do("desk.release", new { agent = Target.Key, path, isReleased });
-        Changes.ApplyRequested += () => _ = Tell("desk.apply");
+        Changes.ApplyRequested += Apply;
         Changes.UndoRequested += Undo;
         Changes.DiscardRequested += Discard;
         Changes.FileOpened += ShowSides;
@@ -301,7 +301,7 @@ public sealed partial class DeskPage : HostPage
         var files = View.Value<ChangeState>("changes") ?? new([], 0, false);
         var set = new ChangeSet(files.Files, files.Count, topic is { WorkFolder.Length: > 0 }, files.CanUndo);
         Changes.Visibility = When(recovery is null && problem is null && !set.IsEmpty);
-        Changes.IsEnabled = canSave && !isBusy;
+        Changes.IsEnabled = canSave && !isBusy && !applying;
         Changes.Show(set, Accent, isMainAction: !CanSend);
     }
 
@@ -454,6 +454,24 @@ public sealed partial class DeskPage : HostPage
                 T.Of("丟棄這份工作副本的所有改動？原資料夾不受影響。", "Discard every change in this task copy? The original folder is untouched."), T.Of("丟棄工作副本", "Discard task copy"))
             && StillShown(shown.Id, issue))
             await Tell("desk.discard", new { agent = Target.Key, topic = shown.Id, comparison = issue?.Number });
+    }
+
+    bool applying;
+    async void Apply()
+    {
+        if (applying || topic is not { } shown) return;
+        var agent = Target.Key;
+        bool Current() => Target.Key == agent && StillShown(shown.Id, null) && recovery is null;
+        applying = true;
+        Changes.IsEnabled = false;
+        try
+        {
+            var answer = await WriteSelection.Run(Current,
+                confirmation => Station.Ask<WriteSelection.Reply>("desk.applyReviewed", new { agent, topic = shown.Id, confirmation }),
+                question => ChangeDialogs.KeepOriginals(XamlRoot, question));
+            if (answer?.Notice is { Length: > 0 } words) Station.Tell(words);
+        }
+        finally { applying = false; Changes.IsEnabled = canSave && !isBusy; }
     }
 
     async void Undo()

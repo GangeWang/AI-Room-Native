@@ -73,8 +73,34 @@ public struct Conversation: Identifiable, Codable, Equatable, Sendable {
     /// The CLI conversation this topic continues, and the last reply it already contains.
     public var sessionID: String?
     public var sessionThrough: UUID?
-    /// Things the CLI conversation must be told before the next message (e.g. an undone round).
-    public var sessionNotes: [String]
+    /// Only a live CLI session remembers an undone edit. In contrast, an
+    /// owner's keep decision must also reach a fresh session until it answers.
+    private var continuationNotes: [String]
+    private var retainedFileNotes: [String]?
+    var notesForNewSession: [String] { retainedFileNotes ?? [] }
+    public var sessionNotes: [String] {
+        get { notesForNewSession + continuationNotes }
+        set {
+            // Existing clients may still append an untyped continuation note.
+            // Do not turn the decisions they left in place into one-shot notes.
+            let kept = notesForNewSession
+            if newValue.starts(with: kept) {
+                continuationNotes = Array(newValue.dropFirst(kept.count))
+            } else {
+                continuationNotes = newValue
+                retainedFileNotes = nil
+            }
+        }
+    }
+
+    mutating func noteRetainedFiles(_ note: String) {
+        retainedFileNotes = notesForNewSession + [DeletionReview.excerpt(note)]
+    }
+
+    mutating func noteUndo(_ note: String) { continuationNotes.append(note) }
+
+    mutating func consumeContinuationNotes() { continuationNotes.removeAll() }
+
     /// Fingerprint of the persona and memory that conversation was last given.
     public var sessionProfile: String?
 
@@ -96,13 +122,13 @@ public struct Conversation: Identifiable, Codable, Equatable, Sendable {
         self.workFolder = workFolder
         self.sessionID = nil
         self.sessionThrough = nil
-        self.sessionNotes = []
+        self.continuationNotes = []
         self.sessionProfile = nil
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, agent, title, messages, updatedAt, archived, titleLocked, model, effort, draft, draftAttachments, workFolder,
-             sessionID, sessionThrough, sessionNotes, sessionProfile
+             sessionID, sessionThrough, continuationNotes = "sessionNotes", retainedFileNotes, sessionProfile
     }
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -120,8 +146,22 @@ public struct Conversation: Identifiable, Codable, Equatable, Sendable {
         workFolder = try box.decodeIfPresent(String.self, forKey: .workFolder) ?? ""
         sessionID = try box.decodeIfPresent(String.self, forKey: .sessionID)
         sessionThrough = try box.decodeIfPresent(UUID.self, forKey: .sessionThrough)
-        sessionNotes = try box.decodeIfPresent([String].self, forKey: .sessionNotes) ?? []
+        continuationNotes = try box.decodeIfPresent([String].self, forKey: .continuationNotes) ?? []
+        retainedFileNotes = try box.decodeIfPresent([String].self, forKey: .retainedFileNotes)
+        // Early #469 builds mixed both kinds in sessionNotes. Recognize only
+        // their two saved keep headers during migration, never UI text at send time.
+        if retainedFileNotes == nil {
+            let kept = continuationNotes.filter(Self.legacyKeepNote)
+            if !kept.isEmpty {
+                retainedFileNotes = kept
+                continuationNotes.removeAll(where: Self.legacyKeepNote)
+            }
+        }
         sessionProfile = try box.decodeIfPresent(String.self, forKey: .sessionProfile)
+    }
+
+    private static func legacyKeepNote(_ text: String) -> Bool {
+        text.hasPrefix("實際結果以此為準。已保留 ") || text.hasPrefix("Actual result overrides earlier reports. Kept ")
     }
 
     /// Continue the CLI conversation only when nothing happened since its last reply.

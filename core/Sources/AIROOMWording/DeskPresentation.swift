@@ -63,6 +63,9 @@ package struct DeskPresentation: BilingualPresentation {
         case .applied(let count):
             return pick("已應用到原資料夾: \(count) 個檔案",
                         count == 1 ? "Applied 1 file to the original folder." : "Applied \(count) files to the original folder.")
+        case .keptOriginals(let count):
+            return pick("已保留 \(count) 個檔案，沒有其他變更。",
+                        count == 1 ? "Kept 1 file. No other changes." : "Kept \(count) files. No other changes.")
         case .applyFailed(let error):
             let reason = LocalizedUI.text("拒絕寫入，請檢查差異及衝突", language: language)
             return "\(reason): \(failure(error))"

@@ -13,6 +13,77 @@ final class ProjectFlowTests: XCTestCase {
     ```
     """#
 
+    private func revisingAfterKeepingFiles(_ note: String) throws -> ProjectPlanPrompt {
+        var flow = ProjectFlow(title: "網站", folder: "/tmp", members: both)
+        flow.lead = .claude
+        var current = try ProjectFlowEngine.parsePlan(plan, members: both)
+        current.rounds[0].status = .accepted
+        current.rounds[0].report = "已刪除 old.css" + String(repeating: "文", count: 4_000)
+        current.rounds[0].retainedFilesNote = note
+        current.rounds[1].status = .accepted
+        current.rounds[1].report = "頁面完成"
+        flow.plan = current
+        flow.planRequests = ["加 footer"]
+        return ProjectPlanPrompt(flow, discussion: "", names: [:], ownerName: "小明")
+    }
+
+    func testPlanRevisionUsesActualRetentionInsteadOfClaimedDeletion() throws {
+        let note = "實際結果以此為準。已保留 1 個檔案，未刪除。\n- \"old.css\" (硬連結)"
+        let prompt = try revisingAfterKeepingFiles(note).request(limit: 20_000)
+        XCTAssertTrue(prompt.contains(note))
+        XCTAssertFalse(prompt.contains("已刪除 old.css"))
+        XCTAssertFalse(prompt.contains("已寫進專案"))
+        XCTAssertTrue(prompt.contains("潤飾：頁面完成"))
+        XCTAssertTrue(prompt.contains("加 footer"))
+    }
+
+    func testLongRetentionListInPlanRevisionKeepsWholeRowsAndSignalsOmissions() throws {
+        let rows = (1...400).map { "- \"🎨/long file \($0).css\" (hard links)" }
+        let note = (["Kept 400 files."] + rows).joined(separator: "\n")
+        let request = try revisingAfterKeepingFiles(note)
+        let text = try request.request(limit: 20_000)
+        let start = try XCTUnwrap(text.range(of: "Kept 400 files.")?.lowerBound)
+        let end = try XCTUnwrap(text.range(of: "\n- 潤飾：")?.lowerBound)
+        let excerpt = String(text[start..<end])
+        XCTAssertLessThanOrEqual(excerpt.count, 600)
+        let lines = excerpt.components(separatedBy: "\n")
+        XCTAssertEqual(lines.last, "…")
+        XCTAssertTrue(lines.contains(rows[0]))
+        XCTAssertEqual(Array(lines.dropFirst().dropLast()), Array(rows.prefix(max(0, lines.count - 2))))
+        let minimum = try request.preview(limit: 0)
+        XCTAssertTrue(minimum.contains("草稿") && minimum.contains("保留"))
+        XCTAssertTrue(minimum.contains("加 footer"))
+        XCTAssertThrowsError(try request.request(limit: minimum.count - 1))
+        let tight = try request.request(limit: minimum.count + 59)
+        XCTAssertLessThanOrEqual(tight.count, minimum.count + 59)
+        XCTAssertTrue(tight.contains("Kept 400 files."))
+        XCTAssertFalse(tight.contains("已刪除 old.css"))
+        let excerptStart = try XCTUnwrap(tight.range(of: "Kept 400 files.")?.lowerBound)
+        let excerptEnd = try XCTUnwrap(tight.range(of: "\n- 潤飾：")?.lowerBound)
+        let limited = tight[excerptStart..<excerptEnd].components(separatedBy: "\n")
+        XCTAssertEqual(limited.last, "…")
+        XCTAssertEqual(Array(limited.dropFirst().dropLast()), Array(rows.prefix(max(0, limited.count - 2))))
+    }
+
+    func testAcceptedFilesStayInTheCardAndWithinTheSummaryBudget() throws {
+        var round = FlowRound(key: "r", title: "Review", goal: "g")
+        round.report = String(repeating: "🧋", count: 4_000)
+        let legacy = try JSONEncoder().encode(round)
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("retainedFilesNote"))
+        XCTAssertEqual(try JSONDecoder().decode(FlowRound.self, from: legacy).summaryContext, String(round.report.prefix(3_000)))
+        let rows = (1...400).map { "- \"folder/\($0).txt\" (hard links)" }
+        round.retainedFilesNote = (["Kept 400 files."] + rows).joined(separator: "\n")
+        let saved = try JSONDecoder().decode(FlowRound.self, from: JSONEncoder().encode(round))
+        let card = ProjectFlowEngine.acceptanceCard(saved, accepted: true)
+        XCTAssertTrue(card.contains(rows[399]))
+        XCTAssertEqual(saved.summaryContext.count, 3_000)
+        XCTAssertTrue(saved.summaryContext.contains("Kept 400 files."))
+        XCTAssertTrue(saved.summaryContext.contains(rows[0]))
+        XCTAssertTrue(saved.summaryContext.hasSuffix("\n…"))
+        let last = saved.summaryContext.split(separator: "\n").dropLast().last
+        XCTAssertTrue(rows.contains(String(try XCTUnwrap(last))))
+    }
+
     func testParsesPlanAndDropsEmptyRoundsAndUnknownDependencies() throws {
         let parsed = try ProjectFlowEngine.parsePlan(plan, members: both)
         XCTAssertEqual(parsed.rounds.map(\.key), ["r1", "r2"])
@@ -179,7 +250,7 @@ final class PlanRevisionTests: XCTestCase {
         flow.plan = plan
         flow.planRequests = ["加 footer"]
         let prompt = ProjectFlowEngine.planPrompt(flow, discussion: "", names: [:], ownerName: "小明")
-        XCTAssertTrue(prompt.contains("已完成並通過驗收的輪次"))
+        XCTAssertTrue(prompt.contains("已完成並通過驗收的輪次（已寫進專案，不要再規劃、不要重複列出）"))
         XCTAssertTrue(prompt.contains("建立頁面：page.html 已完成"))
         XCTAssertFalse(prompt.contains("\"寫頁面\""), "the accepted round's tasks are not offered for re-planning")
         XCTAssertTrue(prompt.contains("寫CSS"))
