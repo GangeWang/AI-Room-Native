@@ -39,6 +39,8 @@ $cases = @(
     @($repo, '<p>E:\work\repo</p>', $true),
     @($repo, '(E:\work\repo)', $true),
     @($repo, 'E:\work\repo,other', $true),
+    @($repo, '<E:\work\repo>', $true),
+    @($repo, 'E:\work\repo|next', $true),
 
     # A space may belong to a sibling name. Plain prose is ambiguous too.
     @($repo, 'E:\work\repo-old\a', $false),

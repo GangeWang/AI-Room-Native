@@ -46,10 +46,12 @@ function Assert-DesktopBuildPathsAbsent {
                 $at = $text.IndexOf($prefix, $comparison)
                 while ($at -ge 0) {
                     $end = $at + $prefix.Length
-                    # Read the whole code point, including letters encoded as a surrogate pair.
+                    # Passing the whole file through PowerShell is costly on every match.
+                    # Two UTF-16 code units cover even a surrogate pair.
                     if ($end -eq $text.Length -or
                         ($text[$end] -notin $nameExtras -and
-                         [char]::GetUnicodeCategory($text, $end) -notmatch '(Letter|Number|Mark)$')) {
+                         [char]::GetUnicodeCategory(
+                             $text.Substring($end, [Math]::Min(2, $text.Length - $end)), 0) -notmatch '(Letter|Number|Mark)$')) {
                         throw "Build path embedded in $([IO.Path]::GetFileName($Path)). Check the Release build flags."
                     }
                     # A sibling such as src-backup must not hide a later match.
