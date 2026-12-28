@@ -321,6 +321,74 @@ final class DeskPageTests: XCTestCase {
     }
 
     #if os(Windows)
+    func testOnlyASecondCurrentConfirmationCanDiscardAfterARealRecycleRefusal() async throws {
+        var state = Self.state(Self.exchange)
+        state.settings.language = .english
+        bench = try await DeskBench(state)
+        let source = try original()
+        try await round(in: source)
+        let topic = try XCTUnwrap(bench.object("topic")["id"] as? String)
+        let copy = bench.data.appendingPathComponent("desk/copies/\(SampleTestCase.id(1))", isDirectory: true)
+        let work = copy.appendingPathComponent("work", isDirectory: true)
+        let note = work.appendingPathComponent("index.html")
+        let before = try Data(contentsOf: note)
+        let remove = try WindowsRecyclePageTests.addOversizedOutput(in: work)
+        defer { remove() }
+        func ask() async throws -> String {
+            let response = try await bench.desk("discardReviewed", ["topic": topic])
+            XCTAssertEqual(response["discarded"] as? Bool, false)
+            let question = try XCTUnwrap(response["question"] as? [String: Any])
+            let message = try XCTUnwrap(question["message"] as? String)
+            XCTAssertTrue(message.contains(copy.path.replacingOccurrences(of: "/", with: "\\")), message)
+            XCTAssertTrue(message.contains("too long"), message)
+            return try XCTUnwrap(question["number"] as? String)
+        }
+        try await bench.refused("discard", ["topic": topic], code: "failed")
+        try await bench.refused("discardReviewed", ["topic": topic, "erase": true], code: "comparisonChanged")
+        let first = try await ask()
+        let cancelled = try await bench.desk("discardReviewed", ["topic": topic, "confirmation": first, "erase": false])
+        XCTAssertEqual(cancelled["discarded"] as? Bool, false)
+        try await bench.refused("discardReviewed", ["topic": topic, "confirmation": first, "erase": true], code: "comparisonChanged")
+        XCTAssertEqual(try Data(contentsOf: note), before)
+        XCTAssertEqual(bench.object("changes")["canUndo"] as? Bool, true)
+        let during = try await ask()
+        do {
+            let close = try WindowsRecyclePageTests.watch(work)
+            defer { close() }
+            do {
+                _ = try await bench.desk("discardReviewed", ["topic": topic, "confirmation": during, "erase": true])
+                XCTFail("The copy became busy while deciding")
+            } catch let error as HostError {
+                XCTAssertTrue(error.message.contains("in use") && error.message.contains("Close"), error.message)
+                XCTAssertTrue(error.message.contains(copy.path.replacingOccurrences(of: "/", with: "\\")), error.message)
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf: note), before)
+        let second = try await ask()
+        XCTAssertNotEqual(second, first)
+        try await bench.refused("discardReviewed", ["topic": UUID().uuidString, "confirmation": second, "erase": true],
+                                code: "comparisonChanged")
+        let third = try await ask()
+        let newer = Data("Edited during the question".utf8)
+        try newer.write(to: note)
+        do {
+            _ = try await bench.desk("discardReviewed", ["topic": topic, "confirmation": third, "erase": true])
+            XCTFail("A changed task copy needs a new decision")
+        } catch let error as HostError {
+            XCTAssertEqual(error.code, "failed")
+            XCTAssertTrue(error.message.contains("Compare it again"), error.message)
+        }
+        try await bench.refused("discardReviewed", ["topic": topic, "confirmation": third, "erase": true], code: "comparisonChanged")
+        XCTAssertEqual(try Data(contentsOf: note), newer)
+        XCTAssertEqual(bench.object("changes")["canUndo"] as? Bool, true)
+        let approved = try await ask()
+        let confirmed = try await bench.desk("discardReviewed", ["topic": topic, "confirmation": approved, "erase": true])
+        XCTAssertEqual(confirmed["discarded"] as? Bool, true)
+        XCTAssertNil(confirmed["question"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("index.html")), Data("<h1>茶</h1>\n".utf8))
+    }
+
     func testRecycleRefusalKeepsTheReviewedDeskCopyAndTheDiscardAction() async throws {
         var state = Self.state(Self.exchange)
         state.settings.language = .english
@@ -333,6 +401,8 @@ final class DeskPageTests: XCTestCase {
         let before = try Data(contentsOf: note)
         let close = try WindowsRecyclePageTests.hold(note)
         defer { close() }
+        let topic = try XCTUnwrap(bench.object("topic")["id"] as? String)
+        try await bench.refused("discardReviewed", ["topic": topic], code: "failed")
         for _ in 0..<2 {
             do {
                 _ = try await bench.desk("discard")

@@ -1,4 +1,7 @@
 import AIROOMCore
+#if os(Windows)
+import AIROOMFiles
+#endif
 @testable import AIROOMHostKit
 import AIROOMIdentity
 import Foundation
@@ -124,6 +127,10 @@ final class DeskBench {
 
     /// Nothing of the test reaches the computer's own Recycle Bin.
     private nonisolated func trash(_ item: URL) throws -> URL {
+        #if os(Windows)
+        // Use the real shell limits, but keep accepted moves in this test's bin.
+        try SystemTrash().checkForRecycle(item)
+        #endif
         // The round and the copy share a UUID. Like a real bin, keep both.
         let bin = root.appendingPathComponent("trash/\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)

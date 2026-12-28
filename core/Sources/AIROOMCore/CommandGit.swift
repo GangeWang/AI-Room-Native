@@ -28,8 +28,13 @@ struct CommandGit: Sendable {
     /// treating existing files as deleted. At 259 CreateProcess itself fails.
     /// A short checkout with long children does not have this limitation.
     static func directoryFailure(_ folder: URL) -> CommandWorktreeError? {
-        guard folder.path.utf16.count >= 257 else { return nil }
-        return .gitDirectoryTooLong(PathRules.windows.native(folder.path))
+        // Git changes to the resolved directory. A junction or an 8.3 name
+        // can be short even when the checkout it reaches is too long.
+        let supplied = folder.path
+        let resolved = WindowsLandingPath.of(supplied) ?? supplied
+        let longer = resolved.utf16.count > supplied.utf16.count ? resolved : supplied
+        guard longer.utf16.count >= 257 else { return nil }
+        return .gitDirectoryTooLong(PathRules.windows.native(longer))
     }
     #else
     static let noHooks = "/dev/null"

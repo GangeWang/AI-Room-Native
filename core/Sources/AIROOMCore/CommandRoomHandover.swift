@@ -101,7 +101,7 @@ final class CommandRoomHandover {
         do {
             let outcome = try await operation.value
             if approved.cleanupOnly {
-                engine.recycled(outcome)
+                engine.recycled(outcome, gitDataOnly: approved.gitDataOnly)
             } else {
                 engine.delivered(outcome)
                 notify(CommandNotice(kind: .handedBack(branch: outcome.branch, pullRequestURL: outcome.pullRequestURL),
@@ -119,12 +119,15 @@ final class CommandRoomHandover {
             do { return .previewChanged(try await delivery.plan(for: engine.room, workspace: workspace)) }
             catch { return .failed(records.fail(.operationFailed(detail: error.localizedDescription))) }
         } catch {
-            records.saveNow()
             #if os(Windows)
-            if let notices = retirementNotices(error, english: english) {
+            let notices = approved.cleanupOnly ? engine.recordRecycleFailure(error, in: workspace, english: english)
+                                               : retirementNotices(error, english: english)
+            if let notices {
+                records.saveNow()
                 return .failed(records.fail(.operationFailed(detail: notices.joined(separator: "\n"))))
             }
             #endif
+            records.saveNow()
             return .failed(records.fail(.operationFailed(detail: error.localizedDescription)))
         }
     }

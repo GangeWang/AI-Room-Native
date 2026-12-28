@@ -90,6 +90,132 @@ final class WindowsRecycleCheckTests: XCTestCase {
         XCTAssertNoThrow(try bin.checkForRecycle(folder))
     }
 
+    func testOnlyVerifiedSharingConflictExplainsAnOtherwiseGenericShellRefusal() throws {
+        let folder = root.appendingPathComponent("copy", isDirectory: true)
+        let child = folder.appendingPathComponent("work", isDirectory: true)
+        try fm.createDirectory(at: child, withIntermediateDirectories: true)
+        let check = try WindowsRecycleCheck(folder, files: files)
+        let other = try XCTUnwrap(files.entry(at: root))
+        let path = PathRules.windows.native(child.path)
+        do {
+            let handle = path.withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(FILE_LIST_DIRECTORY), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE),
+                            nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS), nil)
+            }
+            guard let handle, handle != INVALID_HANDLE_VALUE else { throw WindowsFileCalls.failure() }
+            defer { CloseHandle(handle) }
+            XCTAssertNoThrow(try SystemTrash().checkForRecycle(folder))
+            XCTAssertFalse(files.hasSharingConflict(at: folder, matching: other))
+            expect(.inUse, at: folder) { _ = try check.move { throw CocoaError(.featureUnsupported) } }
+            expect(.unconfirmed, at: folder) { _ = try check.move { folder } }
+        }
+        expect(.unavailable, at: folder) { _ = try check.move { throw CocoaError(.featureUnsupported) } }
+    }
+
+    func testRecycleUsesTheShellSpellingForExistingDeviceLikeNamesOnly() throws {
+        let bin = SystemTrash()
+        for component in ["aux.txt", "con.log", "nul", "trailing.", "trailing "] {
+            let parent = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try fm.createDirectory(at: parent, withIntermediateDirectories: false)
+            let native = PathRules.windows.native(parent.path) + "\\" + component
+            let path = "\\\\?\\" + native
+            let created = PathRules.windows.native(seed.path).withCString(encodedAs: UTF16.self) { source in
+                path.withCString(encodedAs: UTF16.self) { CopyFileW(source, $0, true) }
+            }
+            guard created else { throw WindowsFileCalls.failure() }
+            var ordinary = [WCHAR](repeating: 0, count: 512)
+            let count = native.withCString(encodedAs: UTF16.self) { GetFullPathNameW($0, 512, &ordinary, nil) }
+            XCTAssertTrue(count > 0 && count < 512)
+            let same = native.utf16.elementsEqual(ordinary.prefix(Int(count)))
+            if ["aux.txt", "con.log"].contains(component), same {
+                XCTAssertNoThrow(try bin.checkForRecycle(parent), component)
+            } else {
+                expect(.unsafeName, at: parent) { try bin.checkForRecycle(parent) }
+            }
+            XCTAssertFalse(PathRules.windows.isPlainName(component), "Write rules must remain strict")
+            XCTAssertTrue(path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) != INVALID_FILE_ATTRIBUTES })
+        }
+    }
+
+    func testConfirmedDiscardCanRemoveTheExactRawNulNameAfterShellRefusal() throws {
+        let copy = root.appendingPathComponent("task", isDirectory: true)
+        let aside = root.appendingPathComponent("discarded", isDirectory: true)
+        try fm.createDirectory(at: copy, withIntermediateDirectories: true)
+        let raw = try XCTUnwrap(WindowsLandingPath.extended(copy)) + "\\nul"
+        guard seed.path.withCString(encodedAs: UTF16.self, { source in
+            raw.withCString(encodedAs: UTF16.self) { CopyFileW(source, $0, true) }
+        }) else { throw WindowsFileCalls.failure() }
+        let refusal: WindowsRecycleFailure
+        do { try SystemTrash().checkForRecycle(copy); return XCTFail("NUL must not go to the shell") }
+        catch let issue as WindowsRecycleFailure { refusal = issue }
+        XCTAssertEqual(refusal.reason, .unsafeName)
+        let approved = try XCTUnwrap(WindowsDiscardReview(copy, after: refusal))
+        XCTAssertFalse(try approved.discard(root, settingAsideAt: aside))
+        XCTAssertTrue(raw.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) != INVALID_FILE_ATTRIBUTES })
+        XCTAssertTrue(try approved.discard(copy, settingAsideAt: aside))
+        XCTAssertFalse(fm.fileExists(atPath: copy.path))
+        XCTAssertFalse(fm.fileExists(atPath: aside.path))
+        XCTAssertEqual(try Data(contentsOf: seed), bytes)
+    }
+
+    func testDiscardRejectsBusyUnknownDeniedAndMismatchedItemsEvenWithAValidPath() throws {
+        let copy = root.appendingPathComponent("review", isDirectory: true)
+        try fm.createDirectory(at: copy, withIntermediateDirectories: true)
+        let path = PathRules.windows.native(copy.path)
+        for reason in [WindowsRecycleFailure.Reason.inUse, .unconfirmed, .accessDenied] {
+            XCTAssertNil(WindowsDiscardReview(copy, after: .init(reason: reason, path: path)))
+        }
+        XCTAssertNil(WindowsDiscardReview(copy, after: .init(reason: .unavailable, path: path + "2")))
+        let refusal = WindowsRecycleFailure(reason: .unavailable, path: path)
+        let note = copy.appendingPathComponent("shared")
+        try bytes.write(to: note)
+        let review = try XCTUnwrap(WindowsDiscardReview(copy, after: refusal))
+        let aside = root.appendingPathComponent("aside", isDirectory: true)
+        // Link the existing file to a sibling outside the reviewed tree.
+        // Its directory listing stays unchanged. Verify this is a real NTFS
+        // hard link and not a reparse point rejected by another safeguard.
+        let sibling = root.appendingPathComponent("outside")
+        let native = PathRules.windows.native(note.path)
+        let linked = PathRules.windows.native(sibling.path).withCString(encodedAs: UTF16.self) { name in
+            native.withCString(encodedAs: UTF16.self) { CreateHardLinkW(name, $0, nil) }
+        }
+        guard linked else { throw WindowsFileCalls.failure() }
+        do {
+            let handle = native.withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(FILE_READ_ATTRIBUTES), DWORD(FILE_SHARE_READ), nil, DWORD(OPEN_EXISTING),
+                            DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+            }
+            guard let handle, handle != INVALID_HANDLE_VALUE else { throw WindowsFileCalls.failure() }
+            defer { CloseHandle(handle) }
+            var info = BY_HANDLE_FILE_INFORMATION()
+            guard GetFileInformationByHandle(handle, &info) else { throw WindowsFileCalls.failure() }
+            XCTAssertEqual(info.nNumberOfLinks, 2)
+            XCTAssertEqual(info.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_READONLY), 0)
+        }
+        XCTAssertNil(WindowsDiscardReview(copy, after: refusal))
+        XCTAssertThrowsError(try review.discard(copy, settingAsideAt: aside))
+        XCTAssertEqual(try Data(contentsOf: sibling), bytes)
+        XCTAssertEqual(try Data(contentsOf: note), bytes)
+    }
+
+    func testReadOnlyFileInACopyIsNotMadeWritableForPermanentDiscard() throws {
+        let copy = root.appendingPathComponent("task", isDirectory: true)
+        try fm.createDirectory(at: copy, withIntermediateDirectories: true)
+        let item = copy.appendingPathComponent("readonly.txt")
+        try bytes.write(to: item)
+        let path = PathRules.windows.native(item.path)
+        let refusal = WindowsRecycleFailure(reason: .unavailable, path: PathRules.windows.native(copy.path))
+        let approved = try XCTUnwrap(WindowsDiscardReview(copy, after: refusal))
+        guard path.withCString(encodedAs: UTF16.self, { SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_READONLY)) }) else {
+            throw WindowsFileCalls.failure()
+        }
+        defer { _ = path.withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_NORMAL)) } }
+        XCTAssertNil(WindowsDiscardReview(copy, after: refusal))
+        XCTAssertThrowsError(try approved.discard(copy, settingAsideAt: root.appendingPathComponent("aside")))
+        XCTAssertNotEqual(path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } & DWORD(FILE_ATTRIBUTE_READONLY), 0)
+        XCTAssertEqual(try Data(contentsOf: item), bytes)
+    }
+
     func testRefusalAndUnverifiedMoveAreNotReportedAsSuccess() throws {
         let check = try WindowsRecycleCheck(seed, files: files)
         for (code, reason) in [(0x8007_0005, WindowsRecycleFailure.Reason.accessDenied),

@@ -442,7 +442,18 @@ public final class DeskWorkspace {
         let stage = staging.stageDirectory(topic)
         guard exists(stage) else { return .cleared(try discard(topic: topic)) }
         if hasCompleteCopy(topic: topic), let changes = try? changes(topic: topic) {
-            return changes.isEmpty ? .cleared(try discard(topic: topic)) : .unappliedChanges
+            guard changes.isEmpty else { return .unappliedChanges }
+            #if os(Windows)
+            // A verified clean stage may contain ignored build output with
+            // names the shell cannot restore. Use normal staging cleanup only
+            // in this branch. Unknown or unapplied changes never enter it.
+            let retained = try retainedSnapshots(topic)
+            try checkRecycling(topic, retained: retained, includeStage: false)
+            try removingCopy(topic) { try staging.discard(id: topic) }
+            return .cleared(try clearSnapshots(topic, retained: retained))
+            #else
+            return .cleared(try discard(topic: topic))
+            #endif
         }
         if changesListed { return .unappliedChanges }
         let retained = try retainedSnapshots(topic)
@@ -463,16 +474,15 @@ public final class DeskWorkspace {
         try checkJournal(topic)
         let retained = try retainedSnapshots(topic)
         #if os(Windows)
-        // A user discarding a copy is different from staging sweeping its own
-        // temporary files. Keep the copy until last so a refusal can be retried.
+        // A shell refusal can occur even after preflight. Keep undo intact
+        // until the copy has actually been moved.
         try checkRecycling(topic, retained: retained)
-        let result = try clearSnapshots(topic, retained: retained)
         let stage = staging.stageDirectory(topic)
-        if result.remainingSnapshots.isEmpty, try TransactionFiles().entry(at: stage) != nil {
+        if try TransactionFiles().entry(at: stage) != nil {
             try checkJournal(topic)
             _ = try trashSnapshot(stage)
         }
-        return result
+        return try clearSnapshots(topic, retained: retained)
         #else
         try staging.discard(id: topic)
         return try clearSnapshots(topic, retained: retained)
@@ -480,13 +490,39 @@ public final class DeskWorkspace {
     }
 
     #if os(Windows)
-    private func checkRecycling(_ topic: UUID, retained: [URL]) throws {
+    package struct BusyCopy: Error { package let path: String }
+
+    /// Clean staging and permanent discard do not use the shell. A refusal
+    /// while the same copy is open needs a retry, not another deletion choice.
+    private func removingCopy(_ topic: UUID, _ remove: () throws -> Void) throws {
+        let stage = staging.stageDirectory(topic)
+        let files = TransactionFiles()
+        let original = try files.entry(at: stage)
+        do { try remove() }
+        catch {
+            if let original, files.hasSharingConflict(at: stage, matching: original) {
+                throw BusyCopy(path: PathRules.windows.native(stage.path))
+            }
+            throw error
+        }
+    }
+
+    func confirmDiscard(topic: UUID, review: WindowsDiscardReview) throws -> DiscardResult {
+        try checkJournal(topic)
+        let retained = try retainedSnapshots(topic)
+        try checkRecycling(topic, retained: retained, includeStage: false)
+        try removingCopy(topic) { try staging.discardReviewed(id: topic, review: review) }
+        return try clearSnapshots(topic, retained: retained)
+    }
+
+    private func checkRecycling(_ topic: UUID, retained: [URL], includeStage: Bool = true) throws {
         try staging.requireNoWriteBack(topic)
         guard let checkTrash else { return }
-        for item in [staging.stageDirectory(topic), roundDirectory(topic)] where try TransactionFiles().entry(at: item) != nil {
-            try checkTrash(item)
-        }
+        let round = roundDirectory(topic)
+        if try TransactionFiles().entry(at: round) != nil { try checkTrash(round) }
         for snapshot in retained { try checkTrash(snapshot) }
+        let stage = staging.stageDirectory(topic)
+        if includeStage, try TransactionFiles().entry(at: stage) != nil { try checkTrash(stage) }
     }
     #endif
 

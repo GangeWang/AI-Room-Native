@@ -73,6 +73,9 @@ extension HostWords {
         } else if previous.canOpenPullRequest != current.canOpenPullRequest {
             lines.append(pick("開 PR 的可用狀態已變更。", "Pull request availability changed."))
         }
+        if previous.gitDataOnly != current.gitDataOnly {
+            lines.append(pick("工作樹的位置已變更，請重新確認回收範圍。", "The worktree location changed. Check what will be recycled."))
+        }
         if previous.uncommitted != current.uncommitted || previous.ignored != current.ignored {
             lines.append(pick("WIP 區的本機檔案狀態已變更。", "Local files in the worktree changed."))
         }

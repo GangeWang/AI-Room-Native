@@ -16,6 +16,12 @@ extension HostWords {
         case .copyMovedToTrash, .snapshots:
             return HostNotice(text: presentation.text(report, trashLabel: onWindows), isProblem: isProblem)
         #if os(Windows)
+        case .failure(let busy as DeskWorkspace.BusyCopy):
+            let message = pick("工作副本正被使用，已保留在「\(busy.path)」。請關閉占用程式後重試。",
+                               "The task copy is in use. It remains at “\(busy.path)”. Close the program using it and try again.")
+            return HostNotice(text: message, isProblem: isProblem)
+        case .failure(is WorkspaceStaging.StaleDiscard):
+            return HostNotice(text: deskRefusal(.comparisonChanged), isProblem: isProblem)
         case .failure(is RecycleFailure):
             return HostNotice(text: presentation.text(report), isProblem: isProblem)
         #endif

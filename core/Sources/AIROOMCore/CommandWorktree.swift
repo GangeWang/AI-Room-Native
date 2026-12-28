@@ -369,6 +369,34 @@ public actor CommandWorktree {
             throw issue
         }
     }
+
+    /// No .git pointer is available after the owner moved the worktree.
+    /// Require the recorded directory, both branch tips and a clean index.
+    /// All Git reads use the owner's existing folder as their working directory.
+    func checkRemainingGitData(_ workspace: RoomWorkspace, receipt: WorktreeMoveReceipt,
+                               owner: URL, branch: String, head: String) throws {
+        guard try receipt.isAbsent(workspace) else { throw CommandDeliveryError.planChanged }
+        let args = ["--git-dir=\(workspace.gitDirectory.path)", "--work-tree=\(owner.path)"]
+        let ref = "refs/heads/\(branch)"
+        func read(_ arguments: [String]) throws -> String {
+            try commands.check(arguments, in: owner).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard try read(["rev-parse", "--verify", ref]) == head,
+              try read(args + ["symbolic-ref", "HEAD"]) == ref,
+              try read(args + ["rev-parse", "--verify", "HEAD"]) == head,
+              try commands.run(args + ["diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", head, "--"],
+                               in: owner).succeeded else { throw CommandDeliveryError.planChanged }
+    }
+
+    func retireRemainingGitData(_ workspace: RoomWorkspace, receipt: WorktreeMoveReceipt,
+                                owner: URL, branch: String, head: String,
+                                moveAside: (@Sendable (URL) throws -> Void)?) throws {
+        try checkRemainingGitData(workspace, receipt: receipt, owner: owner, branch: branch, head: head)
+        try Task.checkCancellation()
+        guard try receipt.isAbsent(workspace) else { throw CommandDeliveryError.planChanged }
+        if let moveAside { try moveAside(workspace.gitDirectory) }
+        else { try SystemTrash(manager: files).move(workspace.gitDirectory) }
+    }
     #endif
 
     /// Moves the WIP folder and the room's git data to the Trash (or where

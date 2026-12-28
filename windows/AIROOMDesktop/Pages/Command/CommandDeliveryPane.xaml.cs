@@ -75,13 +75,18 @@ internal sealed partial class CommandDeliveryPane : UserControl
         ShowState();
     }
 
-    void ShowAction(bool cleanupOnly)
+    void ShowAction(bool cleanupOnly, bool gitDataOnly = false)
     {
-        Heading.Text = cleanupOnly ? T.Of("重試回收工作樹", "Retry Recycling the Worktree") : T.Of("交回分支", "Hand Back the Branch");
+        Heading.Text = gitDataOnly ? T.Of("只回收指揮室的 Git 資料", "Recycle Only the Room's Git Data") :
+            cleanupOnly ? T.Of("重試本機回收", "Retry Local Recycling") : T.Of("交回分支", "Hand Back the Branch");
         Push.Visibility = PullRequest.Visibility = NoHooks.Visibility = CommandLook.When(!cleanupOnly);
-        DeliverButton.Content = cleanupOnly ? T.Of("重試回收", "Retry Recycling") : T.Of("交回", "Hand Back");
-        AutomationProperties.SetName(Working, cleanupOnly ? T.Of("正在回收工作樹", "Recycling the worktree") : T.Of("正在交回", "Handing back"));
-        Promise.Text = cleanupOnly
+        DeliverButton.Content = gitDataOnly ? T.Of("只回收 Git 資料", "Recycle Git Data Only") :
+            cleanupOnly ? T.Of("重試回收", "Retry Recycling") : T.Of("交回", "Hand Back");
+        AutomationProperties.SetName(Working, cleanupOnly ? T.Of("正在回收本機資料", "Recycling local data") : T.Of("正在交回", "Handing back"));
+        Promise.Text = gitDataOnly
+            ? T.Of("在原位置找不到工作樹。請確認你已將整個工作樹移到別處。若不確定，請取消。",
+                   "The worktree is missing from its original location. Confirm that you moved the entire worktree. Cancel if unsure.")
+            : cleanupOnly
             ? T.Of("只會重新核對並回收本機工作樹和 Git 資料，不會再次推送或開 PR。",
                    "Only the local worktree and Git data will be checked and recycled. No push or pull request will be repeated.")
             : T.Of("按下「交回」才會停止工作，並核對最新的交回內容。", "Hand Back stops the room and verifies the latest delivery details.");
@@ -89,10 +94,10 @@ internal sealed partial class CommandDeliveryPane : UserControl
 
     void ShowPlan(ReviewPlan plan)
     {
-        ShowAction(plan.CleanupOnly);
+        ShowAction(plan.CleanupOnly, plan.GitDataOnly);
         Facts.Show([
             (T.Of("分支", "Branch"), plan.Branch),
-            (T.Of("遠端", "Remote"), plan.CleanupOnly ? T.Of("已推送", "Already pushed") :
+            (plan.CleanupOnly ? T.Of("交回", "Delivery") : T.Of("遠端", "Remote"), plan.CleanupOnly ? T.Of("本機分支已交回", "Branch handed back locally") :
                 plan.Destinations.Count == 0 ? T.Of("沒有 origin，只會交回本機 repo。", "No origin: the branch only goes to your local repository.") : string.Join("\n", plan.Destinations)),
             (T.Of("改動", "Changes"), T.Of($"{plan.Commits.Count} 個 commit，{plan.Files.Count} 個檔案", $"{plan.Commits.Count} commits, {plan.Files.Count} files")),
         ]);
@@ -112,7 +117,10 @@ internal sealed partial class CommandDeliveryPane : UserControl
         FilesPart.Visibility = CommandLook.When(plan.Files.Count > 0);
         Files.Text = string.Join("\n", plan.Files);
         NoPullRequest.Visibility = CommandLook.When(plan is { CanPush: true, CanOpenPullRequest: false });
-        Afterwards.Text = plan.CleanupOnly ? T.Of("若有未提交或 Git 忽略的檔案，會保留工作樹。", "Uncommitted or ignored files prevent recycling.") :
+        Afterwards.Text = plan.GitDataOnly
+            ? T.Of("只回收這間指揮室的 Git 資料。移走的檔案會保留，但將無法再使用原有的 Git 連結。不會推送或開 PR。",
+                   "Only this room's Git data will be recycled. The moved files will stay in place and their Git link will stop working. No push or pull request will run.")
+            : plan.CleanupOnly ? T.Of("若有未提交或 Git 忽略的檔案，會保留工作樹。", "Uncommitted or ignored files prevent recycling.") :
             plan.Uncommitted.Count == 0 && plan.IgnoredNotice is null
             ? T.Of("交回後，WIP 區和這間指揮室的 git 資料會移到資源回收筒。", "Afterwards the worktree and this room's git data go to the Recycle Bin.")
             : T.Of("交回後，WIP 區會留在目前的位置。", "Afterwards the worktree stays where it is.");
@@ -165,7 +173,8 @@ internal sealed partial class CommandDeliveryPane : UserControl
         // The room says what came of it; when the branch had moved on, the new state is shown here.
         await caller.Ask<Outcome>("deliver", new
         {
-            room, number = shown.Number, push = shown.Plan is { CanPush: true } && Push.IsChecked == true, openPullRequest = OpensPullRequest,
+            room, number = shown.Number, gitDataOnly = shown.Plan?.GitDataOnly == true,
+            push = shown.Plan is { CanPush: true } && Push.IsChecked == true, openPullRequest = OpensPullRequest,
             title = TitleBox.Text, body = BodyBox.Text.Replace("\r\n", "\n").Replace('\r', '\n'),
         });
         isAsking = false;

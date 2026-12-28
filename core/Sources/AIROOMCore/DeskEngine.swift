@@ -1,4 +1,7 @@
 import Foundation
+#if os(Windows)
+import AIROOMFiles
+#endif
 
 /// Everything a member desk uses from outside itself, passed in so tests can use stand-ins.
 public struct DeskServices {
@@ -550,6 +553,55 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         do { reportDiscard(try desk.discard(topic: topic.id)) } catch { services.report(.failure(error)) }
         refresh(topic.id)
     }
+
+    #if os(Windows)
+    package struct DiscardQuestion {
+        fileprivate let agent: MemberID, topic: UUID, folder: String
+        fileprivate let review: WindowsDiscardReview
+        package var refusal: RecycleFailure { review.refusal }
+    }
+
+    /// Only the explicit desk action asks this question. Navigating, project
+    /// deletion and command-room cleanup cannot approve a permanent removal.
+    package func discardReviewedCopy(_ agent: MemberID, topic id: UUID, answer: DiscardQuestion?) -> DiscardQuestion? {
+        guard idle(agent), let topic = activeTopic(for: agent), topic.id == id,
+              !topic.workFolder.isEmpty, let desk else {
+            services.report(.failure(WorkspaceError.invalidPhase))
+            return nil
+        }
+        defer { refresh(id) }
+        do {
+            if let answer {
+                guard answer.agent == agent, answer.topic == id, answer.folder == topic.workFolder else {
+                    throw WorkspaceStaging.StaleDiscard()
+                }
+                reportDiscard(try desk.confirmDiscard(topic: id, review: answer.review))
+            } else {
+                let stage = desk.staging.stageDirectory(id)
+                let files = TransactionFiles()
+                let original = try files.entry(at: stage)
+                do {
+                    reportDiscard(try desk.discard(topic: id))
+                } catch let refusal as RecycleFailure {
+                    guard let original, original.kind == .directory else { throw refusal }
+                    guard let review = WindowsDiscardReview(stage, after: refusal) else {
+                        // The shell may have noticed a long/unsafe name before
+                        // we found the active watcher. Do not offer deletion.
+                        if (refusal.reason == .pathTooLong || refusal.reason == .unsafeName),
+                           refusal.path.utf16.elementsEqual(PathRules.windows.native(stage.path).utf16),
+                           files.hasSharingConflict(at: stage, matching: original) {
+                            throw DeskWorkspace.BusyCopy(path: refusal.path)
+                        }
+                        throw refusal
+                    }
+                    guard try files.entry(at: stage) == original else { throw WorkspaceStaging.StaleDiscard() }
+                    return DiscardQuestion(agent: agent, topic: id, folder: topic.workFolder, review: review)
+                }
+            }
+        } catch { services.report(.failure(error)) }
+        return nil
+    }
+    #endif
 
     private func reportRecovery(_ outcome: DeskRecoveryResult.Outcome, result: DeskWorkspace.DiscardResult) {
         // An observer may change the language while receiving the first report.

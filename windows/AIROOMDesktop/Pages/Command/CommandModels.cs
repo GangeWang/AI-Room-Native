@@ -34,6 +34,7 @@ internal sealed record RoomDecision(string Id, string Title, string Decision, Da
 
 internal sealed record ReviewCommit(string Hash, string Subject, string Member);
 internal sealed record ReviewPlan(string Branch, IReadOnlyList<string> Destinations, IReadOnlyList<ReviewCommit> Commits, IReadOnlyList<string> Files, bool BranchExists,
-    IReadOnlyList<string> Uncommitted, string? IgnoredNotice, bool CanPush, bool CanOpenPullRequest, bool CleanupOnly = false);
+    IReadOnlyList<string> Uncommitted, string? IgnoredNotice, bool CanPush, bool CanOpenPullRequest, bool CleanupOnly = false,
+    bool GitDataOnly = false);
 /// <summary>What would be handed back. The number names this one; the host refuses an answer to an older one.</summary>
 internal sealed record RoomReview(int Number, ReviewPlan? Plan, string? Problem, string? Changes, bool AsksAboutPushAgain, string Title, string Body, bool IsLoading, bool IsDelivering);

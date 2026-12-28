@@ -11,7 +11,7 @@ package enum CommandLogText: CaseIterable, Sendable {
     case ownerContinued, stillOutOfBudget, budgetUsedUp, keepsBranch
 
     // Handing the branch back: one entry, one line for each step.
-    case delivered, pushed, pullRequest, compare, retired
+    case delivered, pushed, pullRequest, compare, retired, moveWorktree, recycledGitData
     case noOrigin, noGitHubTool, deliveryStopped, keptWithChanges, keptForRetry
     case upstreamFailed, pushFailed, pullRequestFailed, retireFailed, ignoredFiles
     // Saved Windows cleanup notices. A different host may reopen this log.
@@ -75,6 +75,11 @@ package enum CommandLogText: CaseIterable, Sendable {
         case .pullRequest: ("PR：%@", "Pull request: %@")
         case .compare: ("開 PR 的連結：%@", "Open a pull request: %@")
         case .retired: ("WIP 區和房間的 git 資料已移到垃圾桶。", "The worktree and the room's git data are in the Trash.")
+        case .moveWorktree:
+            ("分支已交回。工作樹內的路徑太長，無法安全回收。請將「%@」整個移到其他位置並確認內容完整，再重試。只會回收房間的 Git 資料。",
+             "Branch handed back. A path in the worktree is too long to recycle safely. Move the entire folder “%@” elsewhere, verify its contents and retry. Only the room’s Git data will be recycled.")
+        case .recycledGitData:
+            ("已回收房間的 Git 資料。自行移走的工作樹未變動。", "The room’s Git data was recycled. The moved worktree was left untouched.")
         case .noOrigin: ("這個 repo 沒有 origin，分支只留在本機。", "The repository has no origin; the branch stays local.")
         case .noGitHubTool: ("找不到 gh，請用比較連結自己開 PR。", "gh was not found; open the pull request from the compare link.")
         case .deliveryStopped: ("交回已中止，WIP 區保留在原處。", "Delivery was stopped. The worktree stays in place.")
@@ -126,7 +131,7 @@ package enum CommandLogText: CaseIterable, Sendable {
     package static func isRecycleNotice(_ text: String) -> Bool {
         guard let line = read(text)?.line else { return false }
         switch line {
-        case .recycleLongPath, .recycleBusy, .recycleDenied, .recycleName, .recycleUnavailable, .recycleUnconfirmed, .restoreWorktree: return true
+        case .recycleLongPath, .recycleBusy, .recycleDenied, .recycleName, .recycleUnavailable, .recycleUnconfirmed, .restoreWorktree, .moveWorktree: return true
         default: return false
         }
     }

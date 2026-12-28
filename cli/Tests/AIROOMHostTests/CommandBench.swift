@@ -1,5 +1,8 @@
 @testable import AIROOMCore
 import AIROOMCommandWire
+#if os(Windows)
+import AIROOMFiles
+#endif
 @testable import AIROOMHostKit
 import AIROOMGit
 import AIROOMIdentity
@@ -98,7 +101,12 @@ final class CommandBench {
             services.commandRooms.delivery = delivery ?? CommandRoomDelivery(pullRequests: NoPullRequests())
             // Nothing of the test reaches the computer's own Recycle Bin.
             if !useSystemTrash {
-                services.commandRooms.moveAside = { [root] in try FileManager.default.moveItem(at: $0, to: root.appendingPathComponent("aside-\(UUID())")) }
+                services.commandRooms.moveAside = { [root] item in
+                    #if os(Windows)
+                    try SystemTrash().checkForRecycle(item)
+                    #endif
+                    try FileManager.default.moveItem(at: item, to: root.appendingPathComponent("aside-\(UUID())"))
+                }
             }
             host = WorkstationHost(store: try HostBench.store(data), runner: runner, services: services, startsBackgroundWork: false, outlets: outlets)
             return host

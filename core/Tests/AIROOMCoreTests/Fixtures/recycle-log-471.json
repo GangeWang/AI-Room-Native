@@ -1,4 +1,8 @@
 {
+  "moveWorktree-en": "Branch handed back. A path in the worktree is too long to recycle safely. Move the entire folder “<0>” elsewhere, verify its contents and retry. Only the room’s Git data will be recycled.",
+  "moveWorktree-zh": "分支已交回。工作樹內的路徑太長，無法安全回收。請將「<0>」整個移到其他位置並確認內容完整，再重試。只會回收房間的 Git 資料。",
+  "recycledGitData-en": "The room’s Git data was recycled. The moved worktree was left untouched.",
+  "recycledGitData-zh": "已回收房間的 Git 資料。自行移走的工作樹未變動。",
   "recycleBusy-en": "A file is in use. The item remains at “<0>”. Close the program using the file and try again.",
   "recycleBusy-zh": "檔案正被使用，無法移到資源回收筒。已保留在「<0>」。請關閉占用檔案的程式後重試。",
   "recycleDenied-en": "Access was denied. The item remains at “<0>”. Check permissions and try again.",

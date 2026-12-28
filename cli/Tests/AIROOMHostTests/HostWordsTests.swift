@@ -117,6 +117,9 @@ final class HostWordsTests: SampleTestCase {
             #if os(Windows)
             XCTAssertTrue(partial.text.contains(failure.path))
             XCTAssertTrue(words.desk(.failure(failure)).text.contains(failure.path))
+            let project = try XCTUnwrap(words.notice(.project(.movingCopiesFailed(failure))))
+            XCTAssertTrue(project.isProblem)
+            XCTAssertTrue(project.text.contains(failure.path), project.text)
             #endif
             XCTAssertTrue(partial.text.components(separatedBy: "\n").contains(moved.path))
             for notice in [partial, words.desk(.snapshots(after: nil, result: result))] {

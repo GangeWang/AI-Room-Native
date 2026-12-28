@@ -38,6 +38,20 @@ final class WindowsRecycleTests: XCTestCase {
     override func setUpWithError() throws { try fm.createDirectory(at: root, withIntermediateDirectories: true) }
     override func tearDownWithError() throws { try WorkspaceCopies().remove(root) }
 
+    func testRecycleDoesNotCheckFilesBeyondAJunction() throws {
+        let stage = root.appendingPathComponent("stage", isDirectory: true)
+        let outside = root.appendingPathComponent("outside", isDirectory: true)
+        for folder in [stage, outside] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let held = outside.appendingPathComponent("busy.txt")
+        try WindowsRecycleFixture.payload.write(to: held)
+        let release = try WindowsFileFixture.denyDeletion(of: held)
+        defer { release() }
+        try WindowsFileFixture.junction(at: stage.appendingPathComponent("link"), to: outside)
+        XCTAssertThrowsError(try SystemTrash().checkForRecycle(outside))
+        XCTAssertNoThrow(try SystemTrash().checkForRecycle(stage))
+        XCTAssertEqual(try Data(contentsOf: held), WindowsRecycleFixture.payload)
+    }
+
     func testDiscardRefusesAnOversizedChildBeforeMovingAnySnapshotThenRetries() throws {
         let topic = UUID()
         let disk = root.appendingPathComponent("desk")
@@ -76,9 +90,37 @@ final class WindowsRecycleTests: XCTestCase {
             return destination
         }
         try retry.discard(topic: topic)
-        XCTAssertEqual(moved.map(\.path), [round, old, stage].map(\.path))
+        XCTAssertEqual(moved.map(\.path), [stage, round, old].map(\.path))
         XCTAssertFalse(retry.hasCopy(topic: topic))
         XCTAssertEqual(try Data(contentsOf: originalFile), Data("original".utf8))
+    }
+
+    func testRetainedSnapshotRecycleFailureReachesCallerAfterStageMovesAndCanRetry() throws {
+        let topic = UUID()
+        let old = root.appendingPathComponent("rounds/retained-\(topic)-\(UUID())", isDirectory: true)
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        let locked = old.appendingPathComponent("open")
+        try WindowsRecycleFixture.payload.write(to: locked)
+        var moves: [URL] = []
+        let desk = try DeskWorkspace(root: root) { item in
+            try SystemTrash().checkForRecycle(item)
+            let kept = self.root.appendingPathComponent(UUID().uuidString)
+            try self.fm.moveItem(at: item, to: kept)
+            moves.append(item)
+            return kept
+        }
+        let stage = desk.staging.stageDirectory(topic)
+        try fm.createDirectory(at: stage, withIntermediateDirectories: true)
+        let release = try WindowsFileFixture.denyDeletion(of: locked)
+        XCTAssertThrowsError(try desk.discard(topic: topic)) { error in
+            XCTAssertEqual((error as? RecycleFailure)?.reason, .inUse)
+            XCTAssertEqual((error as? RecycleFailure)?.path, WindowsRecycleFixture.path(old))
+        }
+        release()
+        XCTAssertEqual(moves.map(\.path), [stage.path])
+        XCTAssertEqual(try Data(contentsOf: locked), WindowsRecycleFixture.payload)
+        try desk.discard(topic: topic)
+        XCTAssertEqual(moves.map(\.path), [stage.path, old.path])
     }
 
     func testRefusedDeskMoveNeverFallsBackToInternalStagingRemoval() throws {

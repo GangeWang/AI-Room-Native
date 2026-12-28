@@ -7,6 +7,26 @@ import XCTest
 
 @MainActor
 final class WindowsRecyclePageTests: XCTestCase {
+    static func watch(_ folder: URL) throws -> () -> Void {
+        let handle = folder.path.replacingOccurrences(of: "/", with: "\\").withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(FILE_LIST_DIRECTORY), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE),
+                        nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
+        return { CloseHandle(handle) }
+    }
+
+    static func addOversizedOutput(in work: URL) throws -> () -> Void {
+        let build = work.appendingPathComponent(".build", isDirectory: true)
+        try FileManager.default.createDirectory(at: build, withIntermediateDirectories: true)
+        let name = build.path.replacingOccurrences(of: "/", with: "\\")
+        let child = "\\\\?\\" + name + "\\" + String(repeating: "x", count: max(1, 262 - name.utf16.count - 1))
+        guard child.withCString(encodedAs: UTF16.self, { CreateDirectoryW($0, nil) }) else {
+            throw NSError(domain: "Win32", code: Int(GetLastError()))
+        }
+        return { _ = child.withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) } }
+    }
+
     static func hold(_ file: URL) throws -> () -> Void {
         let name = file.path.replacingOccurrences(of: "/", with: "\\")
         let handle = name.withCString(encodedAs: UTF16.self) {

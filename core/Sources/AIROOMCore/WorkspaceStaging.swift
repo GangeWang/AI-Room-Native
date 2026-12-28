@@ -377,6 +377,35 @@ public final class WorkspaceStaging {
         for (_, backup) in marked { try? copies.remove(backup) }
     }
 
+    #if os(Windows)
+    /// A refusal for a previous copy cannot authorize its replacement.
+    package struct StaleDiscard: Error {}
+
+    /// Only an explicit second confirmation can use this path. Unfinished
+    /// removals must not join the automatic sweep of UUID-named staging copies.
+    func discardReviewed(id: UUID, review: WindowsDiscardReview) throws {
+        try requireNoWriteBack(id)
+        let directory = stageDirectory(id)
+        guard directory.deletingLastPathComponent().standardizedFileURL == storage else {
+            throw WorkspaceError.unsafeFile(directory.path)
+        }
+        try prepareDiscardFolder()
+        let aside = discardedDirectory.appendingPathComponent("reviewed-\(UUID())", isDirectory: true)
+        guard try workspaceIO({ try review.discard(directory, settingAsideAt: aside) }) else {
+            throw StaleDiscard()
+        }
+    }
+    #endif
+
+    private func prepareDiscardFolder() throws {
+        // An existing folder keeps its permissions. Setting them would reach
+        // through a link to a folder that is not ours.
+        if !copies.exists(discardedDirectory) {
+            try workspaceIO { try copies.snapshots.createPrivateTransaction(discardedDirectory) }
+        }
+        try requireDirectory(discardedDirectory)
+    }
+
     public func discard(id: UUID) throws {
         let directory = stageDirectory(id)
         try requireNoWriteBack(id)
@@ -384,11 +413,7 @@ public final class WorkspaceStaging {
         guard copies.exists(directory) else { return }
         // Renamed first: when a removal stops half-way, what is left must not pass for a copy in which
         // the missing files were deleted on purpose. Writing that back would delete the originals.
-        // One that is already there keeps its permissions: setting them would reach through a link to a folder that is not ours.
-        if !copies.exists(discardedDirectory) {
-            try workspaceIO { try copies.snapshots.createPrivateTransaction(discardedDirectory) }
-        }
-        try requireDirectory(discardedDirectory)
+        try prepareDiscardFolder()
         try copies.move(directory, to: discardedDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true))
         // Also what an earlier discard could not remove. Anything else in the storage is not this method's to delete.
         for copy in (try? copies.children(of: discardedDirectory)) ?? [] where UUID(uuidString: copy.lastPathComponent) != nil {

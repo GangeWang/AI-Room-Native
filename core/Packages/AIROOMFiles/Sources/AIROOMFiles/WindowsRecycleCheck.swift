@@ -28,8 +28,13 @@ struct WindowsRecycleCheck {
         }
         identity = entry
         do {
-            guard entry.kind != .other, let (_, names) = PathRules.windows.rooted(item.path),
-                  !names.isEmpty, names.allSatisfy(PathRules.windows.isPlainName) else { throw Reason.unsafeName }
+            guard entry.kind != .other, let (root, names) = PathRules.windows.rooted(item.path),
+                  !names.isEmpty else { throw Reason.unsafeName }
+            var path = root
+            for name in names {
+                path = PathRules.windows.join(path, name)
+                guard WindowsLandingPath.canRecycle(name, at: path) else { throw Reason.unsafeName }
+            }
             try WindowsTree.checkForRecycle(item)
         } catch { throw failure(error) }
     }
@@ -48,11 +53,13 @@ struct WindowsRecycleCheck {
     }
 
     private func failure(_ error: any Error) -> WindowsRecycleFailure {
+        var reason = Self.reason(error)
+        if reason == .unavailable, files.hasSharingConflict(at: item, matching: identity) { reason = .inUse }
         let same = (try? files.entry(at: item)) == identity
-        return WindowsRecycleFailure(reason: same ? Self.reason(error) : .unconfirmed, path: PathRules.windows.native(item.path))
+        return WindowsRecycleFailure(reason: same ? reason : .unconfirmed, path: PathRules.windows.native(item.path))
     }
 
-    private static func reason(_ error: any Error) -> Reason {
+    fileprivate static func reason(_ error: any Error) -> Reason {
         if let reason = error as? Reason { return reason }
         let error = error as NSError
         var code = DWORD(truncatingIfNeeded: error.code)
@@ -64,6 +71,19 @@ struct WindowsRecycleCheck {
         case DWORD(ERROR_FILENAME_EXCED_RANGE): return .pathTooLong
         default: return .unavailable
         }
+    }
+}
+
+extension TransactionFiles {
+    /// A fully sharing directory handle can block a parent move while the
+    /// shell reports only cancellation. Never diagnose an unknown replacement.
+    public func hasSharingConflict(at item: URL, matching original: Entry) -> Bool {
+        guard original.kind == .directory, (try? entry(at: item)) == original else { return false }
+        do { try WindowsTree.checkForRecycle(item, checkingReaders: true) }
+        catch {
+            return WindowsRecycleCheck.reason(error) == .inUse && (try? entry(at: item)) == original
+        }
+        return false
     }
 }
 

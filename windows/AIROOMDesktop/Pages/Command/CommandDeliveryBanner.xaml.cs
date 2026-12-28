@@ -23,7 +23,7 @@ internal sealed partial class CommandDeliveryBanner : UserControl
         LinkButton.Content = Page(delivery.PullRequest) is not null ? T.Of("打開 PR", "Open the pull request") : T.Of("到 GitHub 開 PR", "Open a pull request on GitHub");
         ToolTipService.SetToolTip(LinkButton, link?.AbsoluteUri);
         LinkButton.Visibility = CommandLook.When(link is not null);
-        RetiredText.Text = T.Of("WIP 區已移到資源回收筒", "The worktree is in the Recycle Bin");
+        RetiredText.Text = T.Of("本機清理完成", "Local cleanup completed");
         Retired.Visibility = CommandLook.When(delivery.IsRetired);
         Facts.Visibility = CommandLook.When(delivery.IsPushed || delivery.IsRetired || link is not null);
         Problems.Text = string.Join("\n", delivery.Problems);

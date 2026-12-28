@@ -124,7 +124,7 @@ internal sealed partial class CommandRoomPane : UserControl
         // One filled button on the screen: what waits for the owner comes first.
         StartButton.Style = CommandLook.Style(approvals.Count == 0 ? "StudioPrimaryButton" : "StudioButton");
         StopButton.Visibility = CommandLook.When(controls.CanStop);
-        ReviewItem.Text = controls.CleanupOnly ? T.Of("重試回收工作樹…", "Retry Recycling the Worktree…")
+        ReviewItem.Text = controls.CleanupOnly ? T.Of("重試本機回收…", "Retry Local Recycling…")
                                                : T.Of("交回分支…", "Hand Back the Branch…");
         ReviewItem.IsEnabled = canEdit && controls.CanDeliver;
         UpgradeItem.IsEnabled = canEdit && controls.CanUpgrade;
