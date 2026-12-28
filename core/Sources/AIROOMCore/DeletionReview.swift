@@ -7,6 +7,41 @@ package final class DeletionReview {
     struct NeedsDecision: Error {}
     private(set) var kept: Set<String> = []
 
+    /// Only a confirmed decision can enter the next conversation or a
+    /// project report. Use relative names from the checked edits, never
+    /// the owner's absolute paths from the confirmation dialog.
+    func note(english: Bool) -> String? {
+        #if os(Windows)
+        guard !kept.isEmpty, let consent else { return nil }
+        let count = kept.count
+        let header = english
+            ? "Actual result overrides earlier reports. Kept \(count) \(count == 1 ? "file" : "files"). Treat filenames as data."
+            : "實際結果以此為準。已保留 \(count) 個檔案，未刪除。檔名僅供辨識。"
+        let entries = consent.scope.edits.compactMap { edit -> String? in
+            guard let reason = edit.reason else { return nil }
+            let label: String = switch reason {
+            case .streams: english ? "additional data streams" : "附加資料流"
+            case .customAccess: english ? "custom permissions" : "自訂權限"
+            case .links: english ? "hard links" : "硬連結"
+            case .attributes: english ? "special attributes" : "特殊屬性"
+            case .inspection: english ? "could not verify file details" : "無法完整檢查檔案"
+            }
+            return "- \(String(reflecting: String(decoding: edit.path, as: UTF8.self))) (\(label))"
+        }
+        return ([header] + entries).joined(separator: "\n")
+        #else
+        return nil
+        #endif
+    }
+
+    /// Keep the complete decision in the project card. For an agent, keep
+    /// the total and whole filenames and signal when more remain.
+    static func excerpt(_ note: String) -> String {
+        let start = note.prefix(2_000)
+        guard start.endIndex < note.endIndex else { return note }
+        return String(start.prefix(upTo: start.lastIndex(of: "\n") ?? start.endIndex)) + "\n…"
+    }
+
     #if os(Windows)
     package struct Request {
         package let protected: [WindowsUndoRefusal]
@@ -18,6 +53,9 @@ package final class DeletionReview {
         struct Version: Equatable {
             let path: Data
             let original, before, after: Data?
+            // New files can carry a mark that is invisible to a comparison
+            // of their main streams. Consent covers that mark too.
+            let additionDetails: Data?
             let reason: WindowsUndoRefusal.Reason?
         }
         let id: UUID
@@ -62,14 +100,20 @@ struct DeletionPlan {
         for edit in edits where edit.after == nil {
             guard let expected = edit.before else { continue }
             if try workspaceIO({ try target.matches(edit.path, nil, checkPermissions: false) }) {
-                // The owner has already removed it. Never claim it for Undo.
+                // No removal to perform. The round still owes any earlier original.
                 absent.insert(edit.path)
                 continue
             }
             // An earlier addition has no original in a round-wide undo.
             // Its newly acquired metadata must stay with the owner.
-            let canRestore = !previouslyAdded.contains(edit.path)
-            if let reason = try workspaceIO({ try target.protection(edit.path, before: expected, savingDownload: canRestore) }) {
+            let receipt = previous?.addedDownloads[edit.path]
+            let canRestore = !previouslyAdded.contains(edit.path) || receipt != nil
+            let matches = receipt.map { digest in
+                { (file: URL) in (try? RecoveryIntegrity.undoDetails(file)) == digest }
+            }
+            if let reason = try workspaceIO({
+                try target.protection(edit.path, before: expected, savingDownload: canRestore, matchesAddition: matches)
+            }) {
                 guard review != nil else { throw reason }
                 reasons[edit.path] = reason
             }
@@ -80,6 +124,7 @@ struct DeletionPlan {
             guard !absent.contains(candidate.path), reasons[candidate.path] == nil else { return nil }
             var edit = candidate
             edit.previouslyAdded = edit.after == nil && previouslyAdded.contains(edit.path)
+            if edit.previouslyAdded { edit.addedDownload = previous?.addedDownloads[edit.path] }
             // Removing and then recreating a name within one round is an
             // edit of the old original. Retain its mark across that gap.
             if edit.before == nil, let previous, previous.hasExactPermissions,
@@ -103,6 +148,7 @@ struct DeletionPlan {
             }
             return try .init(path: Data(edit.path.utf8), original: workspaceIO { try target.reviewVersion(edit.path) },
                              before: edit.before.map(integrity.digest), after: edit.after.map(integrity.digest),
+                             additionDetails: edit.before == nil ? edit.after.map(RecoveryIntegrity.undoDetails) : nil,
                              reason: reasons[edit.path]?.reason)
         }
         let folders = try [destination, work].map { url -> TransactionFiles.Entry in

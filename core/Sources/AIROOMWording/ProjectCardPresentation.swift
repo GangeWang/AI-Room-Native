@@ -14,10 +14,11 @@ package struct ProjectCardPresentation: BilingualPresentation {
         if let d = ProjectCard.plan.details(in: lines[0]) { return plan(version: d[0], saved) }
         if let d = ProjectCard.ruling.details(in: lines[0]) { return ruling(task: d[0], judge: d[1], Array(lines.dropFirst())) }
         if let card = started(saved) { return card }
-        guard let match = ProjectCard.read(saved, among: [.accepted, .rejected, .roundReport, .completed]) else { return saved }
+        guard let match = ProjectCard.read(saved, among: [.acceptedKeepingFiles, .accepted, .rejected, .roundReport, .completed]) else { return saved }
         let d = match.details
         switch match.note {
         case .accepted: return "[Review · \(names.round(d[0]))] Accepted and written back to the project folder."
+        case .acceptedKeepingFiles: return "[Review · \(names.round(d[0]))] Accepted.\n\(d[1])"
         case .rejected: return "[Review · \(names.round(d[0]))] Rejected: \(d[1])"
         case .roundReport: return "[\(names.round(d[0])) · Round report]\n\n\(d[1])"
         case .completed: return "[Work summary]\n\n\(d[0])"

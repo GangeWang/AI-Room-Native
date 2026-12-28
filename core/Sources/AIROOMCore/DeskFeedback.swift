@@ -31,6 +31,7 @@ public enum DeskReport: Sendable {
     case copyMovedToTrash(URL, snapshots: DeskWorkspace.DiscardResult, failure: (any Error)?)
     case unappliedChanges
     case applied(count: Int)
+    case keptOriginals(count: Int)
     case applyFailed(any Error)
     case revertedSelection(count: Int)
     case revertedRound

@@ -25,6 +25,10 @@ enum WindowsUndoMetadata {
     /// handle which is about to move the file. Never guess from an extension.
     @discardableResult
     static func requireRestorable(_ file: HANDLE, at path: String, savingDownload: Bool = false) throws -> Bool {
+        try inspect(file, at: path, savingDownload: savingDownload, inOriginalFolder: true)
+    }
+
+    private static func inspect(_ file: HANDLE, at path: String, savingDownload: Bool, inOriginalFolder: Bool) throws -> Bool {
         func refuse(_ reason: WindowsOriginalKept.Reason) -> WindowsOriginalKept {
             WindowsOriginalKept(path: path, reason: reason)
         }
@@ -40,7 +44,7 @@ enum WindowsUndoMetadata {
         if flags & DWORD(FILE_NAMED_STREAMS) != 0 {
             marked = try WindowsDownload.hasOnlyKnownStreams(file, path: path, allowDownload: savingDownload)
         }
-        guard flags & DWORD(FILE_PERSISTENT_ACLS) != 0 else { return marked }
+        guard inOriginalFolder, flags & DWORD(FILE_PERSISTENT_ACLS) != 0 else { return marked }
         var acl: PACL?, descriptor: PSECURITY_DESCRIPTOR?
         let code = GetSecurityInfo(file, SE_FILE_OBJECT, DWORD(DACL_SECURITY_INFORMATION), nil, nil, &acl, nil, &descriptor)
         guard code == DWORD(ERROR_SUCCESS), let descriptor else { throw refuse(.inspection) }
@@ -59,27 +63,55 @@ enum WindowsUndoMetadata {
         return marked
     }
 
-    /// Compare both handles again after the rename. The main stream alone
-    /// cannot tell us whether a mark was added, edited or removed.
-    static func verify(_ file: HANDLE, at url: URL, against saved: HANDLE, at snapshot: URL) throws {
-        let marked = try requireRestorable(file, at: url.path, savingDownload: true)
+    /// Compare the descriptor on the same open handle, independent of the
+    /// parent used by GetSecurityInfo to interpret legacy inheritance.
+    /// A permission edit can share the timestamp of the preceding rename.
+    struct Access: Equatable {
+        private let descriptor: Data?
+
+        init(_ file: HANDLE) throws {
+            var flags: DWORD = 0
+            guard GetVolumeInformationByHandleW(file, nil, 0, nil, nil, &flags, nil, 0) else {
+                throw WindowsFileCalls.failure()
+            }
+            guard flags & DWORD(FILE_PERSISTENT_ACLS) != 0 else { descriptor = nil; return }
+            let parts = DWORD(DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION)
+            var size: DWORD = 0
+            _ = GetKernelObjectSecurity(file, parts, nil, 0, &size)
+            guard size > 0 else { throw WindowsFileCalls.failure() }
+            var bytes = Data(count: Int(size)), used: DWORD = 0
+            let read = bytes.withUnsafeMutableBytes {
+                GetKernelObjectSecurity(file, parts, $0.baseAddress, size, &used)
+            }
+            guard read else { throw WindowsFileCalls.failure() }
+            guard used == size else { throw CocoaError(.fileReadUnknown) }
+            descriptor = bytes
+        }
+    }
+
+    /// Check inheritance at the owner's path. A held original must still
+    /// have that exact descriptor after moving to the transaction directory.
+    static func verify(_ file: HANDLE, at url: URL, against saved: HANDLE, at snapshot: URL,
+                       originalAccess: Access? = nil) throws {
+        let marked = try inspect(file, at: url.path, savingDownload: true, inOriginalFolder: originalAccess == nil)
         let a = try WindowsRemoval.Revision(file), b = try WindowsRemoval.Revision(saved)
         guard a.created == b.created, a.modified == b.modified, (a.attributes ^ b.attributes) & preserved == 0,
               try WindowsDownload.equal(url, file, snapshot, saved, marked: marked) else {
             throw WorkspaceFileError.conflict([url.path])
         }
+        if let originalAccess, try Access(file) != originalAccess { throw WorkspaceFileError.conflict([url.path]) }
     }
 
     /// Write timestamps only after the last byte. A new replacement for a
     /// still-existing file continues to take its attributes from ReplaceFileW.
-    static func transfer(from source: HANDLE, to target: HANDLE, includingDownload: Bool, attributesFrom latest: HANDLE? = nil) throws {
+    static func transfer(from source: HANDLE, to target: HANDLE, includeOwnerFlags: Bool, attributesFrom latest: HANDLE? = nil) throws {
         var info = FILE_BASIC_INFO()
         let size = DWORD(MemoryLayout<FILE_BASIC_INFO>.size)
         guard GetFileInformationByHandleEx(source, FileBasicInfo, &info, size) else { throw WindowsFileCalls.failure() }
         info.ChangeTime = LARGE_INTEGER()
         info.LastAccessTime = LARGE_INTEGER()
         if let latest { info.FileAttributes = try WindowsRemoval.Revision(latest).attributes }
-        info.FileAttributes &= includingDownload ? ordinary | extra : ordinary
+        info.FileAttributes &= includeOwnerFlags ? ordinary | extra : ordinary
         if info.FileAttributes == 0 { info.FileAttributes = DWORD(FILE_ATTRIBUTE_NORMAL) }
         guard SetFileInformationByHandle(target, FileBasicInfo, &info, size) else { throw WindowsFileCalls.failure() }
         guard try (WindowsRemoval.Revision(target).attributes ^ info.FileAttributes) & preserved == 0 else {

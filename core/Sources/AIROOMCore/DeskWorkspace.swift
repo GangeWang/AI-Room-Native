@@ -324,10 +324,10 @@ public final class DeskWorkspace {
         let plan = try DeletionPlan(requested, for: topic, work: work, destination: URL(fileURLWithPath: original).standardizedFileURL,
                                     review: review, copies: copies, previous: versions)
         let edits = plan.writes
-        let ownerPaths = plan.absent.union(plan.kept.intersection(versions?.added ?? []))
+        let absent = plan.absent, kept = plan.kept
         #else
         let edits = requested
-        let ownerPaths: Set<String> = []
+        let absent: Set<String> = [], kept: Set<String> = []
         #endif
         let record = try transaction.prepare(edits, preservePermissions: true) { installed, folder in
             var next: [DeskRecovery.Target: URL] = [.baseline: work]
@@ -346,7 +346,7 @@ public final class DeskWorkspace {
                 next = [.baseline: retained, .work: retained]
             }
             #endif
-            next[.written] = try versions?.updating(installed, in: folder, forgetting: ownerPaths)
+            next[.written] = try versions?.updating(installed, in: folder, absent: absent, kept: kept)
             return next
         }
         try transaction.apply(record)
@@ -385,8 +385,12 @@ public final class DeskWorkspace {
             let versions = try DeskWrittenVersions(round: round, baseline: staging.baselineDirectory(topic), copies: copies)
             let edits = versions.paths.sorted().compactMap { path -> WorkspaceDirectory.Edit? in
                 guard versions.current[path] != nil || versions.originals[path] != nil else { return nil }
-                return .init(path: path, before: versions.current[path], after: versions.originals[path],
-                             checkPermissions: versions.hasExactPermissions)
+                var edit = WorkspaceDirectory.Edit(path: path, before: versions.current[path], after: versions.originals[path],
+                                                   checkPermissions: versions.hasExactPermissions)
+                #if os(Windows)
+                edit.addedDownload = versions.addedDownloads[path]
+                #endif
+                return edit
             }
             record = try transaction.prepare(edits, preservePermissions: false) { _, _ in [.work: work, .baseline: baseline] }
         }

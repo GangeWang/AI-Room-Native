@@ -321,6 +321,73 @@ final class DeskPageTests: XCTestCase {
     }
 
     #if os(Windows)
+    private func skipOnlyDeletion(language: InterfaceLanguage, session: String?) async throws -> String {
+        var initial = Self.state(Self.exchange)
+        initial.settings.language = language
+        try await open(initial)
+        let folder = try original()
+        try await bench.desk("setFolder", ["path": folder.path])
+        let name = "old/menu-2019.html"
+        bench.runner.edits = { try FileManager.default.removeItem(at: $0.appendingPathComponent(name)) }
+        try await type("刪除舊檔")
+        try await bench.desk("submit")
+        try await bench.wait("deletion") { bench.runner.calls.count == 1 }
+        bench.runner.answer(.success(CLIRunResult(text: "已經刪除", sessionID: session)))
+        try await bench.wait("proposal") { bench.value("isBusy") as? Bool == false && bench.object("changes")["count"] as? Int == 1 }
+        bench.runner.edits = { _ in }
+        let old = folder.appendingPathComponent(name)
+        let link = try protectWithHardLink(old)
+        let topic = try XCTUnwrap(bench.object("topic")["id"] as? String)
+        let result = try await bench.desk("applyReviewed", ["topic": topic])
+        let question = try XCTUnwrap(result["question"] as? [String: Any])
+        XCTAssertTrue(try XCTUnwrap(question["remaining"] as? [Any]).isEmpty)
+        XCTAssertTrue(bench.host.archive.conversations[0].sessionNotes.isEmpty)
+        let ticket = try XCTUnwrap(question["number"] as? String)
+        let done = try await bench.desk("applyReviewed", ["topic": topic, "confirmation": ticket])
+        XCTAssertEqual(done["applied"] as? Bool, true)
+        XCTAssertEqual(done["notice"] as? String, language == .english
+                       ? "Kept 1 file. No other changes." : "已保留 1 個檔案，沒有其他變更。")
+        for file in [old, link] { XCTAssertEqual(try Data(contentsOf: file), Data("舊菜單\n".utf8)) }
+        let notes = bench.host.archive.conversations[0].sessionNotes
+        XCTAssertEqual(notes.count, 1)
+        XCTAssertFalse(notes.joined().contains(folder.path))
+        return name
+    }
+
+    func testOnlyKeptFilesInFreshDeskPromptAndRetryAfterFailure() async throws {
+        let name = try await skipOnlyDeletion(language: .zhTW, session: nil)
+        for count in 2...3 {
+            try await type("核對結果", edit: count)
+            try await bench.desk("submit")
+            try await bench.wait("new request") { bench.runner.calls.count == count }
+            let call = bench.runner.calls[count - 1]
+            XCTAssertNil(call.options.session?.resumeID)
+            XCTAssertTrue(call.prompt.contains(name))
+            XCTAssertTrue(call.prompt.contains("硬連結"))
+            XCTAssertTrue(call.prompt.contains("保留"))
+            if count == 2 { bench.runner.answer(.failure(NativeCLIError.cancelled)) }
+            else { bench.runner.answer(.success(CLIRunResult(text: "已確認"))) }
+            try await bench.wait("finished") { bench.value("isBusy") as? Bool == false }
+            XCTAssertEqual(bench.host.archive.conversations[0].sessionNotes.isEmpty, count == 3)
+        }
+    }
+
+    func testOnlyKeptFilesInResumedDeskAndItsFallback() async throws {
+        let name = try await skipOnlyDeletion(language: .english, session: "continuation")
+        try await type("Check the actual files", edit: 2)
+        try await bench.desk("submit")
+        try await bench.wait("resumed") { bench.runner.calls.count == 2 }
+        let call = bench.runner.calls[1]
+        XCTAssertEqual(call.options.session?.resumeID, "continuation")
+        for prompt in [call.prompt, try XCTUnwrap(call.options.session?.fallbackPrompt)] {
+            XCTAssertEqual(prompt.components(separatedBy: name).count, 2)
+            XCTAssertTrue(prompt.contains("hard links"))
+        }
+        bench.runner.answer(.success(CLIRunResult(text: "Checked")))
+        try await bench.wait("finished") { bench.value("isBusy") as? Bool == false }
+        XCTAssertTrue(bench.host.archive.conversations[0].sessionNotes.isEmpty)
+    }
+
     func testDeskRequiresCurrentTopicAndARealTicketToSkipProtectedDeletion() async throws {
         try await open(Self.state(Self.exchange))
         let folder = try original()
@@ -342,11 +409,16 @@ final class DeskPageTests: XCTestCase {
         let nextTicket = try XCTUnwrap((next["question"] as? [String: Any])?["number"] as? String)
         XCTAssertNotEqual(nextTicket, firstTicket)
         try await bench.refused("applyReviewed", ["topic": topic, "confirmation": firstTicket], code: "filesChanged")
+        XCTAssertTrue(bench.host.archive.conversations[0].sessionNotes.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: added.path))
         let fresh = try await bench.desk("applyReviewed", ["topic": topic])
         let ticket = try XCTUnwrap((fresh["question"] as? [String: Any])?["number"] as? String)
         let done = try await bench.desk("applyReviewed", ["topic": topic, "confirmation": ticket])
         XCTAssertEqual(done["applied"] as? Bool, true)
+        XCTAssertTrue((done["notice"] as? String ?? "").contains("2"))
+        let note = try XCTUnwrap(bench.host.archive.conversations[0].sessionNotes.first)
+        XCTAssertTrue(note.contains("old/menu-2019.html"))
+        XCTAssertFalse(note.contains("cover.txt"))
         XCTAssertEqual(try Data(contentsOf: added), Data("素材\n".utf8))
         for file in [old, link] { XCTAssertEqual(try Data(contentsOf: file), Data("舊菜單\n".utf8)) }
     }

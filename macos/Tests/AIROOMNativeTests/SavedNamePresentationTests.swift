@@ -104,6 +104,16 @@ final class SavedNamePresentationTests: XCTestCase {
     private let round = FlowRound(key: "r", title: "第 1 輪", goal: "g")
     private func card(_ text: String, _ language: InterfaceLanguage = .english) -> String { ProjectCardPresentation(language: language).text(text) }
 
+    func testAcceptedWithRetainedFilesKeepsTheReasonUnderTheTranslatedHeading() {
+        var accepted = round
+        let note = "Kept 1 file.\n- old/file.txt (hard links)"
+        accepted.retainedFilesNote = note
+        let saved = ProjectFlowEngine.acceptanceCard(accepted, accepted: true)
+        XCTAssertEqual(card(saved), "[Review · Round 1] Accepted.\n" + note)
+        XCTAssertEqual(card(saved, .zhTW), saved)
+        XCTAssertFalse(card(ProjectFlowEngine.acceptanceCard(accepted, accepted: false)).contains(note))
+    }
+
     func testPlanCardsTranslateOnlyTheirHeadings() {
         let task = FlowTask(key: "t", roundKey: "r", title: "任務 1", member: .codex, goal: "g")
         func saved(_ objective: String, _ scope: String, _ items: [String]) -> String {

@@ -40,6 +40,7 @@ public sealed partial class AcceptanceCard : UserControl
         var hasNewReport = result.Report != shown?.Report;
         shown = result;
         TitleText.Text = result.IsOpen ? T.Of($"下一步：查看第 {result.Number} 輪成品並驗收", $"Next: review round {result.Number} and accept")
+            : result.Count == 0 ? T.Of($"第 {result.Number} 輪已通過", $"Round {result.Number} is accepted")
             : T.Of($"第 {result.Number} 輪已通過，檔案已寫進專案資料夾", $"Round {result.Number} is accepted and its files are in the project folder");
         // The core writes the files first and asks the lead for the summary afterwards.
         AcceptButton.Content = result.RemainingTasks > 0 ? T.Of("先做完剩下的任務", "Finish the remaining tasks") : T.Of("通過", "Accept");
@@ -113,7 +114,11 @@ public sealed partial class AcceptanceCard : UserControl
             var answer = await WriteSelection.Run(StillWaiting,
                 confirmation => state.Ask<WriteSelection.Reply>("acceptReviewed", project => new { project, files = list, confirmation }),
                 question => ChangeDialogs.KeepOriginals(XamlRoot, question));
-            if (answer != null) opinion.ClearIfUnchanged(previousOpinion);
+            if (answer != null)
+            {
+                opinion.ClearIfUnchanged(previousOpinion);
+                if (answer.Notice is { Length: > 0 } words) state.Station.Tell(words);
+            }
         }
         finally { accepting = false; if (IsLoaded) Allow(); }
     }

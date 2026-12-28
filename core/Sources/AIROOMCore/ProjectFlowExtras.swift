@@ -400,7 +400,9 @@ extension ProjectFlowEngine {
     }
 
     public static func acceptanceCard(_ round: FlowRound, accepted: Bool, opinion: String = "") -> String {
-        accepted ? ProjectCard.accepted.text(round.title) : ProjectCard.rejected.text(round.title, clip(opinion, 1_000))
+        guard accepted else { return ProjectCard.rejected.text(round.title, clip(opinion, 1_000)) }
+        if let note = round.retainedFilesNote { return ProjectCard.acceptedKeepingFiles.text(round.title, note) }
+        return ProjectCard.accepted.text(round.title)
     }
 
     public static func rulingCard(_ task: FlowTask, rulings: [FlowRuling], names: [MemberID: String] = [:]) -> String {

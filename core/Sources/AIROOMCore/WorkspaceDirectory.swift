@@ -27,6 +27,7 @@ final class WorkspaceDirectory {
         var checkPermissions = false
         #if os(Windows)
         var previouslyAdded = false
+        var addedDownload: Data?
         var previouslyDeleted: URL?
         #endif
     }
@@ -114,6 +115,27 @@ final class WorkspaceDirectory {
             throw WorkspaceError.recoveryRequired(journal.path)
         }
         try preflight(edits)
+        #if os(Windows)
+        // An in-process task merge normally writes straight from the task.
+        // A new download needs a fixed source for both installation and
+        // rollback. Never authorize removing a stream from a mutable copy.
+        var frozen: URL?
+        defer {
+            if let frozen, !copies.exists(journal) { try? copies.remove(frozen) }
+        }
+        let edits = try edits.enumerated().map { index, edit -> Edit in
+            guard edit.before == nil, let file = edit.after,
+                  try RecoveryIntegrity.addedDownload(file) != nil else { return edit }
+            let directory = frozen ?? journal.deletingLastPathComponent().appendingPathComponent("downloads-\(UUID())")
+            if frozen == nil {
+                try workspaceIO { try copies.snapshots.createPrivateTransaction(directory) }
+                frozen = directory
+            }
+            let saved = directory.appendingPathComponent("after-\(index)")
+            try workspaceIO { try root.saveReplacement(file, to: saved, expected: nil, before: nil) }
+            return Edit(path: edit.path, before: nil, after: saved, checkPermissions: true)
+        }
+        #endif
         let entries = edits.map {
             ["path": $0.path, "before": $0.before?.path ?? "", "after": $0.after?.path ?? ""]
         }
@@ -182,8 +204,12 @@ final class WorkspaceDirectory {
                 let saved = folder.appendingPathComponent("before-\(index)")
                 try workspaceIO {
                     #if os(Windows)
+                    let capture = (preserveUnchangedPermissions && !edit.previouslyAdded) || edit.addedDownload != nil
                     try root.saveOriginal(edit.path, expected: expected, to: saved, checkPermissions: edit.checkPermissions,
-                                          removing: edit.after == nil, forward: preserveUnchangedPermissions && !edit.previouslyAdded)
+                                          removing: edit.after == nil, forward: capture)
+                    if let receipt = edit.addedDownload, try RecoveryIntegrity.undoDetails(saved) != receipt {
+                        throw WorkspaceError.conflict([edit.path])
+                    }
                     #else
                     try root.saveOriginal(edit.path, expected: expected, to: saved, checkPermissions: edit.checkPermissions)
                     #endif

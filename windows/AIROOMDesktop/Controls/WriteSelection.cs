@@ -24,6 +24,12 @@ internal sealed record WriteSelection(Guid Number, IReadOnlyList<KeptOriginal> K
     public string Action => Remaining.Count > 0
         ? T.Of("跳過並寫入其餘項目", "Skip and write the rest")
         : T.Of("保留原檔並略過刪除", "Keep originals and skip deletion");
+
+    // Only the text shown in the confirmation uses Windows separators.
+    static string Native(string path) => path.Replace('/', '\\');
+    public string KeptText => string.Join("\n\n", Kept.Select(item => $"{Native(item.Path)}\n{item.Reason}"));
+    public string RemainingText(Func<PendingWrite, string> label) =>
+        string.Join("\n", Remaining.Select(item => $"{label(item)}　{Native(item.Path)}"));
 }
 
 internal sealed record KeptOriginal(string Path, string Reason);

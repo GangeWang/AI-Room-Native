@@ -140,6 +140,267 @@ final class WindowsDownloadUndoTests: XCTestCase {
         try markedRound(flags: unindexed, data: Data((0..<140_000).map { UInt8(truncatingIfNeeded: $0) }), afterCopy: false)
     }
 
+    private func ownerRemovesOurEdit() throws {
+        try Data("ORIGINAL".utf8).write(to: old)
+        _ = try stream(old, writing: mark)
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        let work = workspace.staging.workingDirectory(id)
+        try Data("replacement".utf8).write(to: work.appendingPathComponent("old.txt"))
+        try workspace.apply(topic: id, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: old), Data("replacement".utf8))
+        try change(work)
+        try fm.removeItem(at: old)
+        let written = try desk().apply(topic: id, original: source.path)
+        XCTAssertEqual(written.map(\.path), ["keep.txt"])
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+    }
+
+    func testOwnerRemovedEarlierEditStillRestoresFirstVersionOnUndo() throws {
+        try ownerRemovesOurEdit()
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: old), Data("ORIGINAL".utf8))
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+    }
+
+    func testOwnerReusingRemovedNameBlocksUndoUntilVacant() throws {
+        try ownerRemovesOurEdit()
+        try Data("independent".utf8).write(to: old)
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path))
+        XCTAssertTrue(try desk().canUndo(topic: id))
+        XCTAssertEqual(try Data(contentsOf: old), Data("independent".utf8))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        try fm.removeItem(at: old)
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: old), Data("ORIGINAL".utf8))
+    }
+
+    func testOwnersRemovalOfOurAdditionIsNotReversed() throws {
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        let work = workspace.staging.workingDirectory(id), file = work.appendingPathComponent("new.txt")
+        try Data([1]).write(to: file)
+        try workspace.apply(topic: id, original: source.path)
+        try fm.removeItem(at: file)
+        let added = source.appendingPathComponent("new.txt")
+        try fm.removeItem(at: added)
+        try Data([2]).write(to: work.appendingPathComponent("keep.txt"))
+        try desk().apply(topic: id, original: source.path)
+        // An absent current file alone would also appear to undo correctly.
+        // The next Apply must no longer consider this name our addition.
+        let versions = try DeskWrittenVersions(round: workspace.root.appendingPathComponent("rounds/\(id.uuidString)"),
+                                               baseline: workspace.staging.baselineDirectory(id), copies: WorkspaceCopies())
+        XCTAssertEqual(versions.paths, ["keep.txt"])
+        XCTAssertTrue(versions.added.isEmpty)
+        try Data([3]).write(to: added)
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: added), Data([3]))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+    }
+
+    /// Emulate a home directory whose children inherit different rules from
+    /// those in the application's transaction folder. Only scratch files change.
+    private func distinctParents() throws {
+        try WindowsFileFixture.setRules("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;OW)", on: source)
+        XCTAssertTrue(try WindowsFileFixture.rules(of: source) != WindowsFileFixture.rules(of: root))
+        for file in [old, keep] {
+            let data = try Data(contentsOf: file)
+            try fm.removeItem(at: file)
+            try data.write(to: file)
+        }
+        // Legacy inheritance, without the auto-inherited flag. Windows
+        // resolves these entries relative to the file's current parent.
+        try WindowsFileFixture.setRules("D:(A;;FA;;;SY)(A;;FA;;;OW)", on: old)
+    }
+
+    func testDeskCanCommitAndUndoAcrossDifferentInheritedPermissions() throws {
+        try distinctParents()
+        try markedRound(flags: 0, data: nil, afterCopy: false)
+    }
+
+    func testProjectCanAcceptAcrossDifferentInheritedPermissions() throws {
+        try distinctParents()
+        let project = try ProjectWorkspace(root: root.appendingPathComponent("state"), flowID: Foundation.UUID())
+        try change(project.roundFolder(id, original: source.path))
+        try project.acceptRound(id, original: source.path, reported: project.roundChanges(id))
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+    }
+
+    private func renameDownload(in work: URL, data: Data) throws {
+        let installer = work.appendingPathComponent("installer.txt")
+        try fm.moveItem(at: work.appendingPathComponent("old.txt"), to: installer)
+        XCTAssertEqual(try stream(installer), data)
+    }
+
+    private func renameOnDesk() throws -> URL {
+        _ = try stream(old, writing: mark)
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        try renameDownload(in: workspace.staging.workingDirectory(id), data: mark)
+        try workspace.apply(topic: id, original: source.path)
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        let installer = source.appendingPathComponent("installer.txt")
+        XCTAssertEqual(try Data(contentsOf: installer), Data("old".utf8))
+        XCTAssertEqual(try stream(installer), mark)
+        return installer
+    }
+
+    func testRenamedDownloadKeepsMarkAcrossApplyReopenAndUndo() throws {
+        let installer = try renameOnDesk()
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertFalse(fm.fileExists(atPath: installer.path))
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+        XCTAssertEqual(try stream(old), mark)
+    }
+
+    func testOwnerChangedMarkAfterRenameBlocksUndoEvenAtEqualLength() throws {
+        let installer = try renameOnDesk()
+        let updated = Data(repeating: 7, count: mark.count)
+        _ = try stream(installer, writing: updated)
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path))
+        XCTAssertTrue(try desk().canUndo(topic: id))
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertEqual(try stream(installer), updated)
+    }
+
+    func testProjectRenamedDownloadKeepsEvenAnEmptyMark() throws {
+        _ = try stream(old, writing: Data())
+        let project = try ProjectWorkspace(root: root.appendingPathComponent("state"), flowID: Foundation.UUID())
+        try renameDownload(in: project.roundFolder(id, original: source.path), data: Data())
+        try project.acceptRound(id, original: source.path, reported: project.roundChanges(id))
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertEqual(try stream(source.appendingPathComponent("installer.txt")), Data())
+    }
+
+    func testTaskRenameSurvivesBothMergeAndProjectAcceptance() throws {
+        let data = Data(repeating: 0xA5, count: 70_001)
+        _ = try stream(old, writing: data)
+        let project = try ProjectWorkspace(root: root.appendingPathComponent("state"), flowID: Foundation.UUID())
+        let round = try project.roundFolder(id, original: source.path), task = Foundation.UUID()
+        let work = try project.taskFolder(task, round: id)
+        try renameDownload(in: work, data: data)
+        let name = "installer.txt"
+        let renamed = work.appendingPathComponent(name)
+        _ = try stream(renamed, name: "private", writing: Data([3]))
+        try set(unindexed, on: renamed)
+        try project.mergeTask(task, round: id)
+        XCTAssertEqual(try stream(round.appendingPathComponent(name)), data)
+        XCTAssertEqual(try stream(old), data)
+        try project.acceptRound(id, original: source.path, reported: project.roundChanges(id))
+        let installed = source.appendingPathComponent(name)
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertEqual(try stream(installed), data)
+        XCTAssertThrowsError(try stream(installed, name: "private"))
+        XCTAssertEqual(try attributes(installed), 0)
+    }
+
+    func testPrivateMergeWithMarkedAdditionCanRollBackOnSaveFailure() throws {
+        _ = try stream(old, writing: mark)
+        let project = try ProjectWorkspace(root: root.appendingPathComponent("state"), flowID: Foundation.UUID())
+        let round = try project.roundFolder(id, original: source.path), task = Foundation.UUID()
+        try renameDownload(in: project.taskFolder(task, round: id), data: mark)
+        let renamed = round.appendingPathComponent("installer.txt")
+        struct Stop: Error {}
+        XCTAssertThrowsError(try project.tasks.apply(id: task, original: round, rebaseline: false) { _ in
+            XCTAssertEqual(try self.stream(renamed), self.mark)
+            throw Stop()
+        }) { XCTAssertTrue($0 is Stop, "\($0)") }
+        XCTAssertEqual(try stream(round.appendingPathComponent("old.txt")), mark)
+        XCTAssertFalse(fm.fileExists(atPath: renamed.path))
+        try project.mergeTask(task, round: id)
+        XCTAssertEqual(try stream(renamed), mark)
+    }
+
+    func testRenamedDownloadCanBeEditedThenRemovedInTheSameRound() throws {
+        let installed = try renameOnDesk()
+        let work = try desk().staging.workingDirectory(id).appendingPathComponent("installer.txt")
+        try Data("changed".utf8).write(to: work)
+        try desk().apply(topic: id, original: source.path)
+        XCTAssertEqual(try stream(installed), mark)
+        try fm.removeItem(at: work)
+        try desk().apply(topic: id, original: source.path)
+        XCTAssertFalse(fm.fileExists(atPath: installed.path))
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try stream(old), mark)
+    }
+
+    func testChangedMarkOnRenamedFileNeedsConsentOnLaterDelete() throws {
+        let installed = try renameOnDesk()
+        let changed = Data(repeating: 4, count: mark.count)
+        _ = try stream(installed, writing: changed)
+        try fm.removeItem(at: desk().staging.workingDirectory(id).appendingPathComponent("installer.txt"))
+        let pending = DeletionReview()
+        XCTAssertThrowsError(try desk().apply(topic: id, original: source.path, review: pending))
+        let request = try XCTUnwrap(pending.request)
+        XCTAssertEqual(request.protected.map(\.reason), [.streams])
+        try desk().apply(topic: id, original: source.path, review: DeletionReview(confirming: request))
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try stream(installed), changed)
+    }
+
+    func testAdditionWithoutMarkReceiptCannotAuthorizeDeletingAMarkedFile() throws {
+        let installed = try renameOnDesk()
+        let written = try desk().root.appendingPathComponent("rounds/\(id.uuidString)/written")
+        try fm.removeItem(at: written.appendingPathComponent("added-downloads.json"))
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path)) {
+            XCTAssertEqual(($0 as? WindowsUndoRefusal)?.reason, .streams)
+        }
+        XCTAssertEqual(try stream(installed), mark)
+        XCTAssertTrue(try desk().canUndo(topic: id))
+    }
+
+    func testChangedDownloadInPendingAdditionRequiresNewConsent() throws {
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        let work = workspace.staging.workingDirectory(id)
+        try change(work)
+        try WindowsFileFixture.setRules("D:P(A;;FA;;;SY)(A;;FA;;;OW)", on: old)
+        let added = work.appendingPathComponent("added.txt"), installed = source.appendingPathComponent("added.txt")
+        try Data("unchanged".utf8).write(to: added)
+        _ = try stream(added, writing: mark)
+        func ask() throws -> DeletionReview.Request {
+            let review = DeletionReview()
+            XCTAssertThrowsError(try workspace.apply(topic: id, original: source.path, review: review))
+            return try XCTUnwrap(review.request)
+        }
+        let question = try ask()
+        let updated = Data(repeating: 5, count: mark.count)
+        _ = try stream(added, writing: updated)
+        XCTAssertThrowsError(try workspace.apply(topic: id, original: source.path, review: DeletionReview(confirming: question))) {
+            guard case WorkspaceError.invalidPhase = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertFalse(fm.fileExists(atPath: installed.path))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+        try workspace.apply(topic: id, original: source.path, review: DeletionReview(confirming: ask()))
+        XCTAssertEqual(try stream(installed), updated)
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+    }
+
+    func testPrivateMarkNeverReplacesOwnersMarkOnEdit() throws {
+        _ = try stream(old, writing: mark)
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        let edited = workspace.staging.workingDirectory(id).appendingPathComponent("old.txt")
+        try Data([42]).write(to: edited)
+        _ = try stream(edited, writing: Data([5]))
+        // ReplaceFileW can mask a bad journal when the destination exists.
+        // Verify that even a later recovery cannot install the private mark.
+        let baseline = workspace.staging.baselineDirectory(id).appendingPathComponent("old.txt")
+        let edits = try WorkspaceDirectory(source).snapshot([.init(path: "old.txt", before: baseline, after: edited)],
+                                                            inside: root, preserveUnchangedPermissions: true)
+        XCTAssertEqual(try stream(XCTUnwrap(edits.first?.before)), mark)
+        let replacement = try XCTUnwrap(edits.first?.after)
+        XCTAssertEqual(try Data(contentsOf: replacement), Data([42]))
+        XCTAssertThrowsError(try stream(replacement)) { XCTAssertEqual(($0 as NSError).code, Int(ERROR_FILE_NOT_FOUND)) }
+        try workspace.apply(topic: id, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: old), Data([42]))
+        XCTAssertEqual(try stream(old), mark)
+    }
+
     func testSecondApplyDeletesAnEditWithANewerDownloadMark() throws {
         let workspace = try desk()
         try workspace.beginRound(topic: id, agent: .claude, original: source.path)
@@ -248,6 +509,28 @@ final class WindowsDownloadUndoTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
         XCTAssertEqual(try attributes(old), pinned | unindexed)
         XCTAssertEqual(try stream(old), mark)
+    }
+
+    func testAccessChangedAfterMovingStillRetainsTheOriginal() throws {
+        let (recovery, record, journal) = try prepareDeletion()
+        let folder = recovery.transactionFolder(record.id)
+        let identity = try WorkspaceRoot.readRegularFile(old).identity
+        var modified = false
+        try XCTAssertThrowsError(try recovery.apply(record) {
+            // Enumerate names only. The transaction holds the data handle exclusively.
+            let names = try self.fm.contentsOfDirectory(atPath: folder.path)
+            let name = try XCTUnwrap(names.first { $0.hasPrefix(".airoom-retained-") })
+            let file = folder.appendingPathComponent(name)
+            try WindowsFileFixture.setRules("D:P(A;;FA;;;SY)(A;;FA;;;OW)", on: file)
+            modified = true
+        }) { error in
+            guard case WorkspaceError.recoveryRequired(let path) = error else { return XCTFail("\(error)") }
+            let retained = URL(fileURLWithPath: path)
+            XCTAssertEqual(try WorkspaceRoot.readRegularFile(retained).identity, identity)
+            XCTAssertEqual(try self.stream(retained), self.mark)
+        }
+        XCTAssertTrue(modified)
+        XCTAssertTrue(fm.fileExists(atPath: journal.path))
     }
 
     func testBackupChangedWhileCommittingRetainsTheExactOriginal() throws {

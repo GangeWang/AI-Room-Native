@@ -10,9 +10,20 @@ struct RecoveryIntegrity {
     /// Use a separate commitment for data added to deletion backups. Existing
     /// content digests also identify receipts and older, byte-only journals.
     static func undoDetails(_ file: URL) throws -> Data {
+        try details(file).digest
+    }
+
+    /// A mark installed with an addition belongs to the application only
+    /// while it exactly matches the original receipt, including empty marks.
+    static func addedDownload(_ file: URL) throws -> Data? {
+        let value = try details(file)
+        return value.marked ? value.digest : nil
+    }
+
+    private static func details(_ file: URL) throws -> (digest: Data, marked: Bool) {
         let stream = ContentHash.sha256Stream()
-        try workspaceIO { try WorkspaceRoot.readUndoDetails(file, receive: stream.update) }
-        return stream.finalize()
+        let marked = try workspaceIO { try WorkspaceRoot.readUndoDetails(file, receive: stream.update) }
+        return (stream.finalize(), marked)
     }
 
     static func checkUndoVersions(_ folder: URL, files: [String: URL]) throws {

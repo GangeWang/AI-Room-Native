@@ -10,6 +10,18 @@ public sealed class WriteSelectionTests
     static WriteSelection Question() => new(Guid.NewGuid(), [new("old.txt", "Hard links")], [new("keep.txt", "modified")]);
 
     [Fact]
+    public void ConfirmationShowsNativePathsWithoutRewritingWirePathsOrReasons()
+    {
+        var question = new WriteSelection(Guid.NewGuid(),
+            [new("C:/docs/old.txt", "File/folder"), new("//server/share/a.txt", "Other")],
+            [new("folder/change.txt", "modified")]);
+        Assert.Equal("C:\\docs\\old.txt\nFile/folder\n\n\\\\server\\share\\a.txt\nOther", question.KeptText);
+        Assert.Equal(@"modified　folder\change.txt", question.RemainingText(file => file.Kind));
+        Assert.Equal("C:/docs/old.txt", question.Kept[0].Path);
+        Assert.Equal("folder/change.txt", question.Remaining[0].Path);
+    }
+
+    [Fact]
     public void ReadTheTwoHostRepliesWithoutTreatingAQuestionAsSuccess()
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);

@@ -10,6 +10,14 @@ final class DeskPresentationTests: XCTestCase {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("desk-output-\(UUID())")
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
 
+    func testKeepingEveryFileDoesNotReportAnEmptyWrite() {
+        let en = DeskPresentation(language: .english), zh = DeskPresentation(language: .zhTW)
+        XCTAssertEqual(en.text(.keptOriginals(count: 1)), "Kept 1 file. No other changes.")
+        XCTAssertEqual(en.text(.keptOriginals(count: 2)), "Kept 2 files. No other changes.")
+        XCTAssertEqual(zh.text(.keptOriginals(count: 2)), "已保留 2 個檔案，沒有其他變更。")
+        XCTAssertEqual(en.text(.applied(count: 1)), "Applied 1 file to the original folder.")
+    }
+
     func testFailedComparisonKeepsThePathAndExplainsUnknownChangesInBothLanguages() {
         let error = PrivacyError.blockedPath(".env")
         let zh = DeskPresentation(language: .zhTW).comparisonFailure(error)

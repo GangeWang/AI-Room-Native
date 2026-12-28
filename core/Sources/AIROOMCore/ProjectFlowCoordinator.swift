@@ -571,12 +571,10 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             services.report(.applyFailed(error)); return
         }
         let r = archive.projectFlows[index].currentRound
-        if let kept = review?.kept, !kept.isEmpty {
-            archive.projectFlows[index].plan?.rounds[r].changes.removeAll { kept.contains($0.path) }
-        }
-        archive.projectFlows[index].plan?.rounds[r].status = .accepted
+        let accepted = round.accepting(review, language: archive.settings.language)
+        archive.projectFlows[index].plan?.rounds[r] = accepted
         archive.projectFlows[index].paused = false // A pause asked for during the report ended with it.
-        addRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(round, accepted: true))
+        addRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(accepted, accepted: true))
         let rounds = archive.projectFlows[index].plan?.rounds.count ?? 0
         let isLast = r + 1 >= rounds
         if !isLast {

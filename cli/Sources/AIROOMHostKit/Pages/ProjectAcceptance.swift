@@ -35,7 +35,7 @@ final class ProjectAcceptance {
         }
         // The copy is gone after the files were written; the record of what they were stays.
         let changes = round.status == .accepted ? round.changes : seen?.changes ?? []
-        return Content(number: flow.currentRound + 1, report: round.report, files: Array(changes.prefix(100)), count: changes.count,
+        return Content(number: flow.currentRound + 1, report: round.acceptanceReport, files: Array(changes.prefix(100)), count: changes.count,
                        isOpen: round.status == .awaitingAcceptance,
                        remainingTasks: flow.plan?.tasks(in: round).filter { $0.status != .done }.count ?? 0)
     }

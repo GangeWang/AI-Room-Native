@@ -7,7 +7,7 @@ extension HostWords {
     func desk(_ report: DeskReport) -> HostNotice {
         let isProblem = switch report {
         case .copyMovedToTrash(_, _, let failure): failure != nil
-        case .stopRequested, .recovery, .snapshots, .applied, .revertedSelection, .revertedRound: false
+        case .stopRequested, .recovery, .snapshots, .applied, .keptOriginals, .revertedSelection, .revertedRound: false
         case .inputTooLong, .textOnly, .unreadableText, .omittedText, .attachmentFailed, .failure, .workspaceFailed,
              .stopNotAccepted, .unappliedChanges, .applyFailed, .undoFailed: true
         }

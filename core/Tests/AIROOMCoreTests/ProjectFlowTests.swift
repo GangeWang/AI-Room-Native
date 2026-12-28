@@ -13,6 +13,25 @@ final class ProjectFlowTests: XCTestCase {
     ```
     """#
 
+    func testAcceptedFilesStayInTheCardAndWithinTheSummaryBudget() throws {
+        var round = FlowRound(key: "r", title: "Review", goal: "g")
+        round.report = String(repeating: "🧋", count: 4_000)
+        let legacy = try JSONEncoder().encode(round)
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("retainedFilesNote"))
+        XCTAssertEqual(try JSONDecoder().decode(FlowRound.self, from: legacy).summaryContext, String(round.report.prefix(3_000)))
+        let rows = (1...400).map { "- \"folder/\($0).txt\" (hard links)" }
+        round.retainedFilesNote = (["Kept 400 files."] + rows).joined(separator: "\n")
+        let saved = try JSONDecoder().decode(FlowRound.self, from: JSONEncoder().encode(round))
+        let card = ProjectFlowEngine.acceptanceCard(saved, accepted: true)
+        XCTAssertTrue(card.contains(rows[399]))
+        XCTAssertEqual(saved.summaryContext.count, 3_000)
+        XCTAssertTrue(saved.summaryContext.contains("Kept 400 files."))
+        XCTAssertTrue(saved.summaryContext.contains(rows[0]))
+        XCTAssertTrue(saved.summaryContext.hasSuffix("\n…"))
+        let last = saved.summaryContext.split(separator: "\n").dropLast().last
+        XCTAssertTrue(rows.contains(String(try XCTUnwrap(last))))
+    }
+
     func testParsesPlanAndDropsEmptyRoundsAndUnknownDependencies() throws {
         let parsed = try ProjectFlowEngine.parsePlan(plan, members: both)
         XCTAssertEqual(parsed.rounds.map(\.key), ["r1", "r2"])

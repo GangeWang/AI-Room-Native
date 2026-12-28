@@ -23,7 +23,15 @@ final class ProtectedDeletions {
         let review = DeletionReview(confirming: confirmation == nil ? nil : previous?.request)
         let notice = try perform(review)
         guard review.checked else { throw HostError("failed", words.error(WorkspaceError.invalidPhase)) }
-        guard let question = review.request else { return Answer(applied: true, notice: notice, question: nil) }
+        guard let question = review.request else {
+            // Project acceptance normally has no notice. An all-kept
+            // confirmation needs the same explicit result as the desk.
+            if notice == nil, confirmation != nil, let request = previous?.request, request.remaining.isEmpty {
+                let words = DeskPresentation(language: words.language)
+                return Answer(applied: true, notice: words.text(.keptOriginals(count: request.protected.count)), question: nil)
+            }
+            return Answer(applied: true, notice: notice, question: nil)
+        }
 
         let id = UUID()
         pending = (id, question)

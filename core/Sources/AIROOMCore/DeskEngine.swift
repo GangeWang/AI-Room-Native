@@ -218,7 +218,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             .filter { !$0.isEmpty }.joined(separator: "\n\n")
         let persona = archive.members.first(where: { $0.agent == agent })?.persona ?? ""
         let profile = MemberPersona.profile(for: agent, in: archive)
-        let fullPrompt = PromptBuilder.build(history: history, newQuestion: question,
+        let fullQuestion = (topic.sessionNotes + [question]).joined(separator: "\n\n")
+        let fullPrompt = PromptBuilder.build(history: history, newQuestion: fullQuestion,
                                              language: archive.settings.language, canWrite: true,
                                              userName: archive.settings.userName,
                                              persona: persona, profile: profile)
@@ -329,7 +330,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 updateReply(agent: agent, topicID: topicID, replyID: replyID,
                             text: "\(archiveText(.deskFailed)): \(error.localizedDescription)", delivery: .failed)
                 // An unconfirmed exchange may or may not be in the CLI conversation: start fresh next time.
-                updateTopicSession(topicID, sessionID: nil, through: nil)
+                updateTopicSession(topicID, sessionID: nil, through: nil, keepingNotes: true)
                 services.notify(.unfinished(member: archive.memberName(agent)))
             }
             do { try desk?.finishRound(topic: topicID, agent: agent, original: topic.workFolder) }
@@ -364,12 +365,13 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         archive.conversations[index].updatedAt = .now
     }
 
-    private func updateTopicSession(_ topicID: UUID, sessionID: String?, through: UUID?, profile: String? = nil) {
+    private func updateTopicSession(_ topicID: UUID, sessionID: String?, through: UUID?, profile: String? = nil,
+                                    keepingNotes: Bool = false) {
         guard let index = archive.conversations.firstIndex(where: { $0.id == topicID }) else { return }
         archive.conversations[index].sessionID = sessionID
         archive.conversations[index].sessionThrough = sessionID == nil ? nil : through
         archive.conversations[index].sessionProfile = sessionID == nil ? nil : profile
-        archive.conversations[index].sessionNotes = []
+        if !keepingNotes { archive.conversations[index].sessionNotes = [] }
     }
 
     private func setReplyModel(agent: MemberID, topicID: UUID, replyID: UUID, model: String?) {
@@ -488,7 +490,13 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         guard idle(agent), let topic = activeTopic(for: agent), !topic.workFolder.isEmpty, let desk else { return }
         do {
             let applied = try desk.apply(topic: topic.id, original: topic.workFolder, review: review)
-            services.report(.applied(count: applied.count))
+            if let review, let note = review.note(english: language == .english),
+               let index = archive.conversations.firstIndex(where: { $0.id == topic.id }) {
+                archive.conversations[index].sessionNotes.append(DeletionReview.excerpt(note))
+                persist()
+            }
+            let kept = review?.kept.count ?? 0
+            services.report(applied.isEmpty && kept > 0 ? .keptOriginals(count: kept) : .applied(count: applied.count))
         } catch is DeletionReview.NeedsDecision {
             return
         } catch { services.report(.applyFailed(error)) }

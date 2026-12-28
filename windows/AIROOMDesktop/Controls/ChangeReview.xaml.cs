@@ -110,15 +110,14 @@ internal static class ChangeDialogs
 {
     internal static async Task<bool> KeepOriginals(XamlRoot root, WriteSelection review)
     {
-        var kept = string.Join("\n\n", review.Kept.Select(item => $"{item.Path}\n{item.Reason}"));
-        var pending = string.Join("\n", review.Remaining.Select(item => $"{new ChangedFile(item.Path, item.Kind).KindName}　{item.Path}"));
+        var pending = review.RemainingText(item => new ChangedFile(item.Path, item.Kind).KindName);
         var next = review.Remaining.Count == 0
             ? T.Of("沒有其他檔案要寫入。", "No other files will be written.")
             : T.Of($"僅寫入以下 {review.Remaining.Count} 項", $"Write only these {review.Remaining.Count} changes") + "\n" + pending;
         var content = new TextBlock
         {
             Text = T.Of("以下原檔會保留。取消會停止整輪寫入。", "These originals will be kept. Cancel to stop the entire write.") +
-                "\n\n" + kept + "\n\n" + next,
+                "\n\n" + review.KeptText + "\n\n" + next,
             TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, MaxWidth = 460
         };
         var dialog = new ContentDialog
