@@ -20,6 +20,10 @@ extension HostWords {
             let message = pick("工作副本正被使用，已保留在「\(busy.path)」。請關閉占用程式後重試。",
                                "The task copy is in use. It remains at “\(busy.path)”. Close the program using it and try again.")
             return HostNotice(text: message, isProblem: isProblem)
+        case .failure(let remainder as WorkspaceStaging.IncompleteDiscard):
+            let message = pick("工作副本未能完全刪除。剩餘內容位於「\(remainder.path)」，請先檢查，再自行移除。",
+                               "The task copy could not be fully deleted. Check the remaining files at “\(remainder.path)” before removing them manually.")
+            return HostNotice(text: message, isProblem: isProblem)
         case .failure(is WorkspaceStaging.StaleDiscard):
             return HostNotice(text: deskRefusal(.comparisonChanged), isProblem: isProblem)
         case .failure(is RecycleFailure):

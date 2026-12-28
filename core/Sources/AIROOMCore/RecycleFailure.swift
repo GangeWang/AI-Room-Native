@@ -27,7 +27,9 @@ extension CommandDeliveryOutcome {
         }
         while let last = problems.last, CommandLogText.isRecycleNotice(last) { problems.removeLast() }
         problems.append(contentsOf: notes)
-        if pushed || worktreeMove != nil { recyclePending = true }
+        // A requested push must have succeeded. A deliberately local delivery
+        // is also complete, even if only its Git directory refused recycling.
+        if pushed || pushRequested == false { recyclePending = true }
         return notes
     }
 }

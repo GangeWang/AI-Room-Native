@@ -192,10 +192,14 @@ final class WindowsRecycleCheckTests: XCTestCase {
             XCTAssertEqual(info.nNumberOfLinks, 2)
             XCTAssertEqual(info.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_READONLY), 0)
         }
-        XCTAssertNil(WindowsDiscardReview(copy, after: refusal))
-        XCTAssertThrowsError(try review.discard(copy, settingAsideAt: aside))
+        // Creating a new name while the question is open invalidates the old consent.
+        XCTAssertFalse(try review.discard(copy, settingAsideAt: aside))
         XCTAssertEqual(try Data(contentsOf: sibling), bytes)
         XCTAssertEqual(try Data(contentsOf: note), bytes)
+        let confirmed = try XCTUnwrap(WindowsDiscardReview(copy, after: refusal))
+        XCTAssertTrue(try confirmed.discard(copy, settingAsideAt: aside))
+        XCTAssertFalse(fm.fileExists(atPath: copy.path))
+        XCTAssertEqual(try Data(contentsOf: sibling), bytes)
     }
 
     func testReadOnlyFileInACopyIsNotMadeWritableForPermanentDiscard() throws {
@@ -210,10 +214,90 @@ final class WindowsRecycleCheckTests: XCTestCase {
             throw WindowsFileCalls.failure()
         }
         defer { _ = path.withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_NORMAL)) } }
-        XCTAssertNil(WindowsDiscardReview(copy, after: refusal))
-        XCTAssertThrowsError(try approved.discard(copy, settingAsideAt: root.appendingPathComponent("aside")))
+        let aside = root.appendingPathComponent("aside")
+        XCTAssertFalse(try approved.discard(copy, settingAsideAt: aside))
         XCTAssertNotEqual(path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } & DWORD(FILE_ATTRIBUTE_READONLY), 0)
         XCTAssertEqual(try Data(contentsOf: item), bytes)
+        let current = try XCTUnwrap(WindowsDiscardReview(copy, after: refusal))
+        XCTAssertTrue(try current.discard(copy, settingAsideAt: aside))
+        XCTAssertFalse(fm.fileExists(atPath: copy.path))
+        XCTAssertFalse(fm.fileExists(atPath: aside.path))
+    }
+
+    func testReviewedDiscardUnlinksOnlyTheApprovedReadOnlyHardLinkNames() throws {
+        let copy = root.appendingPathComponent("links", isDirectory: true)
+        try fm.createDirectory(at: copy, withIntermediateDirectories: true)
+        let original = PathRules.windows.native(seed.path)
+        for name in ["one", "two"] {
+            let link = PathRules.windows.native(copy.appendingPathComponent(name).path)
+            guard link.withCString(encodedAs: UTF16.self, { path in
+                original.withCString(encodedAs: UTF16.self) { CreateHardLinkW(path, $0, nil) }
+            }) else { throw WindowsFileCalls.failure() }
+        }
+        let flags = DWORD(FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN)
+        guard original.withCString(encodedAs: UTF16.self, { SetFileAttributesW($0, flags) }) else { throw WindowsFileCalls.failure() }
+        defer { _ = original.withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_NORMAL)) } }
+        let identity = try XCTUnwrap(files.entry(at: seed))
+        let refusal = WindowsRecycleFailure(reason: .pathTooLong, path: PathRules.windows.native(copy.path))
+        let approved = try XCTUnwrap(WindowsDiscardReview(copy, after: refusal))
+        XCTAssertTrue(try approved.discard(copy, settingAsideAt: root.appendingPathComponent("aside")))
+        XCTAssertFalse(fm.fileExists(atPath: copy.path))
+        XCTAssertEqual(try files.entry(at: seed), identity)
+        XCTAssertEqual(try Data(contentsOf: seed), bytes)
+        XCTAssertEqual(original.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } & flags, flags)
+
+        // Switching a clean copy uses ordinary staging cleanup.
+        try fm.createDirectory(at: copy, withIntermediateDirectories: false)
+        let alias = PathRules.windows.native(copy.appendingPathComponent("alias").path)
+        guard alias.withCString(encodedAs: UTF16.self, { newName in
+            original.withCString(encodedAs: UTF16.self) { CreateHardLinkW(newName, $0, nil) }
+        }) else { throw WindowsFileCalls.failure() }
+        try WorkspaceCopies().remove(copy)
+        XCTAssertFalse(fm.fileExists(atPath: copy.path))
+        XCTAssertEqual(original.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } & flags, flags)
+        XCTAssertEqual(try Data(contentsOf: seed), bytes)
+    }
+
+    func testReplacedChildAfterTheFirstUnlinkIsKeptWithTheReportedRemainder() throws {
+        let copy = root.appendingPathComponent("copy", isDirectory: true)
+        let aside = root.appendingPathComponent("reviewed", isDirectory: true)
+        try fm.createDirectory(at: copy, withIntermediateDirectories: false)
+        for name in ["one", "two"] { try bytes.write(to: copy.appendingPathComponent(name)) }
+        let refusal = WindowsRecycleFailure(reason: .unsafeName, path: PathRules.windows.native(copy.path))
+        let approved = try XCTUnwrap(WindowsDiscardReview(copy, after: refusal))
+        let names = try WindowsTree.names(in: Array(try XCTUnwrap(WindowsLandingPath.extended(copy)).utf16))
+        let next = aside.appendingPathComponent(String(decoding: try XCTUnwrap(names.last), as: UTF16.self))
+        var removed = 0
+        var replacement: TransactionFiles.Entry?
+        XCTAssertThrowsError(try approved.discard(copy, settingAsideAt: aside) { handle in
+            try WindowsRemoval.unlinkCopy(handle)
+            removed += 1
+            if removed == 1 {
+                try self.fm.moveItem(at: next, to: self.root.appendingPathComponent("previous"))
+                try self.bytes.write(to: next)
+                replacement = try self.files.entry(at: next)
+            }
+        }) { error in
+            XCTAssertEqual((error as? WindowsDiscardReview.Incomplete)?.path, PathRules.windows.native(aside.path))
+        }
+        XCTAssertEqual(removed, 1)
+        XCTAssertFalse(fm.fileExists(atPath: copy.path))
+        XCTAssertNotNil(replacement)
+        XCTAssertEqual(try files.entry(at: next), replacement)
+        XCTAssertEqual(try Data(contentsOf: next), bytes)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: aside.path), [next.lastPathComponent])
+    }
+
+    func testReplacingAnEmptyRootAfterReviewInvalidatesTheDecision() throws {
+        let copy = root.appendingPathComponent("root", isDirectory: true)
+        try fm.createDirectory(at: copy, withIntermediateDirectories: true)
+        let refusal = WindowsRecycleFailure(reason: .pathTooLong, path: PathRules.windows.native(copy.path))
+        let approved = try XCTUnwrap(WindowsDiscardReview(copy, after: refusal))
+        try fm.moveItem(at: copy, to: root.appendingPathComponent("saved"))
+        try fm.createDirectory(at: copy, withIntermediateDirectories: false)
+        let other = try XCTUnwrap(files.entry(at: copy))
+        XCTAssertFalse(try approved.discard(copy, settingAsideAt: root.appendingPathComponent("aside")))
+        XCTAssertEqual(try files.entry(at: copy), other)
     }
 
     func testRefusalAndUnverifiedMoveAreNotReportedAsSuccess() throws {

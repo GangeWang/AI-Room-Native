@@ -40,6 +40,7 @@ public struct CommandDeliveryPlan: Equatable, Sendable {
     public var canOpenPullRequest: Bool
     /// No remote steps are offered when only local recycling is pending.
     package var cleanupOnly = false
+    package var keptBy: DeliveredBranch?
     var movedWorktree: WorktreeMoveReceipt?
     package var gitDataOnly: Bool { movedWorktree != nil }
 }
@@ -84,6 +85,7 @@ public enum CommandDeliveryError: Error, LocalizedError, Equatable {
     case nothingToDeliver
     case notStarted
     case planChanged
+    case localCopyUnverified(String)
     case busy
 
     public var errorDescription: String? {
@@ -91,6 +93,7 @@ public enum CommandDeliveryError: Error, LocalizedError, Equatable {
         case .nothingToDeliver: return CommandFailureNote.nothingToDeliver.text()
         case .notStarted: return CommandFailureNote.notStarted.text()
         case .planChanged: return CommandFailureNote.planChanged.text()
+        case .localCopyUnverified(let head): return CommandFailureNote.localCopyUnverified.text(head)
         case .busy: return CommandFailureNote.busy.text()
         }
     }
@@ -163,10 +166,15 @@ public actor CommandRoomDelivery {
         guard !room.branch.isEmpty, let head = room.head else { throw CommandDeliveryError.notStarted }
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
         let cleanup = room.isRetryingRecycle
+        let keptBy: DeliveredBranch?
+        do { keptBy = cleanup ? try await worktree.deliveredBranch(in: repository, branch: room.branch, head: head) : nil }
+        catch CommandDeliveryError.planChanged where !confirmHead {
+            throw CommandDeliveryError.localCopyUnverified(head)
+        }
         var moved: WorktreeMoveReceipt?
         #if os(Windows)
-        if cleanup, let receipt = room.delivery?.worktreeMove, try receipt.isAbsent(workspace) {
-            try await worktree.checkRemainingGitData(workspace, receipt: receipt, owner: repository, branch: room.branch, head: head)
+        if let keptBy, let receipt = room.delivery?.worktreeMove, try receipt.isAbsent(workspace) {
+            try await worktree.checkRemainingGitData(workspace, receipt: receipt, keptBy: keptBy)
             moved = receipt
         } else {
             try await worktree.checkDeliveryDirectory(workspace)
@@ -189,16 +197,18 @@ public actor CommandRoomDelivery {
             .output.split(separator: "\n").map(String.init)
         let uncommitted = moved == nil ? try await worktree.changes(in: workspace).map(\.path) : []
         let ignored = moved == nil ? try await worktree.ignoredFiles(in: workspace) : []
-        let local = try run(["rev-parse", "--verify", "--quiet", "refs/heads/\(room.branch)"], in: repository)
-        let localHead = local.succeeded ? local.output.trimmingCharacters(in: .newlines) : nil
-        // The owner's ref may have moved or disappeared since the push. A
-        // cleanup cannot recreate it, and a missing ref is not a name clash.
-        if cleanup, localHead != head { throw CommandDeliveryError.planChanged }
+        let localHead: String?
+        if let keptBy {
+            localHead = keptBy.localHead
+        } else {
+            let local = try run(["rev-parse", "--verify", "--quiet", "refs/heads/\(room.branch)"], in: repository)
+            localHead = local.succeeded ? local.output.trimmingCharacters(in: .newlines) : nil
+        }
         let destinations = cleanup ? [] : try pushDestinations(in: repository)
         return CommandDeliveryPlan(branch: room.branch, head: head, base: base, commits: commits, files: files,
                                    uncommitted: uncommitted, ignored: ignored, pushDestinations: destinations, localBranchHead: localHead,
                                    canOpenPullRequest: !cleanup && pullRequests.isAvailable && destinations.first.flatMap(Self.gitHubRepository) != nil,
-                                   cleanupOnly: cleanup, movedWorktree: moved)
+                                   cleanupOnly: cleanup, keptBy: keptBy, movedWorktree: moved)
     }
 
     /// Hands the branch back, then pushes, opens the pull request and retires
@@ -216,17 +226,10 @@ public actor CommandRoomDelivery {
         guard !plan.commits.isEmpty else { throw CommandDeliveryError.nothingToDeliver }
         #if os(Windows)
         if plan.cleanupOnly {
-            guard !push, !openPullRequest, retire, plan.localBranchHead == plan.head,
+            guard !push, !openPullRequest, retire, let keptBy = plan.keptBy,
                   var previous = room.delivery else { throw CommandDeliveryError.planChanged }
-            // A new preview and the same local branch are required. Do not repeat
-            // the push, create a PR, or overwrite the original delivery record.
-            if let receipt = plan.movedWorktree {
-                try await worktree.retireRemainingGitData(workspace, receipt: receipt,
-                    owner: URL(fileURLWithPath: room.folder, isDirectory: true), branch: plan.branch, head: plan.head,
-                    moveAside: moveAside)
-            } else {
-                try await worktree.retireWorkspace(workspace, expectedHead: plan.head, moveAside: moveAside)
-            }
+            // Never repeat a push or recreate a branch removed after delivery.
+            try await worktree.retryRetirement(workspace, receipt: plan.movedWorktree, keptBy: keptBy, moveAside: moveAside)
             previous.retired = true
             previous.recyclePending = nil
             previous.worktreeMove = nil

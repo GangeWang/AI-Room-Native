@@ -8,26 +8,48 @@ import WinSDK
 public struct WindowsDiscardReview {
     private typealias Name = [WCHAR]
     private struct Item: Equatable {
-        let volume, low, high, size: UInt64
+        let identity: WindowsFileID
+        let size: UInt64
+        let links: DWORD
         let revision: WindowsRemoval.Revision
         let directory: Bool
 
         init(_ handle: HANDLE) throws {
-            let id = try WindowsFileID(handle: handle)
-            volume = id.volume
-            low = id.low
-            high = id.high
+            identity = try WindowsFileID(handle: handle)
             revision = try WindowsRemoval.Revision(handle)
             let flags = revision.attributes
-            directory = flags & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
+            // The handle was opened with OPEN_REPARSE_POINT. Never enumerate
+            // a junction or symlink, even if its directory bit is set.
+            if flags & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                var tag = FILE_ATTRIBUTE_TAG_INFO()
+                guard GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag, DWORD(MemoryLayout<FILE_ATTRIBUTE_TAG_INFO>.size)),
+                      tag.ReparseTag == 0xA000_0003 || tag.ReparseTag == 0xA000_000C
+                else { throw CocoaError(.fileWriteNoPermission) }
+                directory = false
+            } else {
+                directory = flags & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
+            }
             var info = BY_HANDLE_FILE_INFORMATION()
-            // Don't follow links, change permissions, or modify a shared file.
-            guard flags & DWORD(FILE_ATTRIBUTE_DEVICE | FILE_ATTRIBUTE_REPARSE_POINT) == 0,
-                  GetFileInformationByHandle(handle, &info),
-                  directory || (info.nNumberOfLinks == 1 && flags & DWORD(FILE_ATTRIBUTE_READONLY) == 0)
+            guard flags & DWORD(FILE_ATTRIBUTE_DEVICE) == 0, GetFileInformationByHandle(handle, &info),
+                  info.nNumberOfLinks > 0
             else { throw CocoaError(.fileWriteNoPermission) }
+            links = info.nNumberOfLinks
             size = UInt64(info.nFileSizeHigh) << 32 | UInt64(info.nFileSizeLow)
         }
+
+        /// Unlinking an earlier name for this very file changes its link
+        /// count and NTFS change time. No other difference is expected.
+        func matches(_ approved: Item, alreadyRemoved: DWORD) -> Bool {
+            guard alreadyRemoved > 0 else { return self == approved }
+            return !directory && !approved.directory && identity == approved.identity
+                && approved.links > alreadyRemoved && links == approved.links - alreadyRemoved
+                && size == approved.size && revision.created == approved.revision.created
+                && revision.modified == approved.revision.modified && revision.attributes == approved.revision.attributes
+        }
+    }
+
+    public struct Incomplete: Error {
+        public let path: String
     }
 
     public let refusal: WindowsRecycleFailure
@@ -48,6 +70,10 @@ public struct WindowsDiscardReview {
     /// Only the root handle we just compared can be renamed. A partial delete
     /// must never leave a valid-looking task copy that could be written back.
     public func discard(_ folder: URL, settingAsideAt destination: URL) throws -> Bool {
+        try discard(folder, settingAsideAt: destination, unlink: WindowsRemoval.unlinkCopy)
+    }
+
+    func discard(_ folder: URL, settingAsideAt destination: URL, unlink: (HANDLE) throws -> Void) throws -> Bool {
         guard let path = try WindowsLandingPath.extended(folder), source.elementsEqual(path.utf16),
               let moved = try WindowsLandingPath.extended(destination) else { return false }
         return try Self.inspect(source) { handle, current in
@@ -56,10 +82,11 @@ public struct WindowsDiscardReview {
             // The name has changed. Never sweep a directory by its path:
             // remove only entries we recognize, using their own handles.
             do {
-                try removeChildren(of: Name(moved.utf16), relative: [])
-                try WindowsRemoval.remove(handle)
+                var removed: [WindowsFileID: DWORD] = [:]
+                try removeChildren(of: Name(moved.utf16), relative: [], removed: &removed, unlink: unlink)
+                try unlink(handle)
             } catch {
-                throw WorkspaceFileError.unsafeFile(destination.path)
+                throw Incomplete(path: PathRules.windows.native(destination.path))
             }
             return true
         }
@@ -110,14 +137,17 @@ public struct WindowsDiscardReview {
         }
     }
 
-    private func removeChildren(of directory: Name, relative: Name) throws {
+    private func removeChildren(of directory: Name, relative: Name, removed: inout [WindowsFileID: DWORD],
+                                unlink: (HANDLE) throws -> Void) throws {
         for name in try WindowsTree.names(in: directory) {
             let child = directory + [92] + name
             let key = relative + [92] + name
             try Self.open(child) { handle, item in
-                guard inventory[key] == item else { throw CocoaError(.fileWriteFileExists) }
-                if item.directory { try removeChildren(of: child, relative: key) }
-                try WindowsRemoval.remove(handle)
+                guard let approved = inventory[key], item.matches(approved, alreadyRemoved: removed[item.identity] ?? 0)
+                else { throw CocoaError(.fileWriteFileExists) }
+                if item.directory { try removeChildren(of: child, relative: key, removed: &removed, unlink: unlink) }
+                try unlink(handle)
+                if item.links > 1 { removed[item.identity, default: 0] += 1 }
             }
         }
     }

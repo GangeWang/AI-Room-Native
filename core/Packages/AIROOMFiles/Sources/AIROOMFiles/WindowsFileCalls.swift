@@ -169,8 +169,19 @@ enum WindowsTree {
 
     private static func delete(_ path: Name, _ entry: Entry, _ body: (UnsafePointer<WCHAR>) -> Bool) throws {
         if entry.attributes & DWORD(FILE_ATTRIBUTE_READONLY) != 0 {
-            // Git writes its objects read-only.
-            _ = call(path) { SetFileAttributesW($0, entry.isFolder ? DWORD(FILE_ATTRIBUTE_DIRECTORY) : DWORD(FILE_ATTRIBUTE_NORMAL)) }
+            // A clean task copy may contain read-only Git objects sharing an
+            // identity with a file outside the copy. Leave its flags alone.
+            let handle = call(path) {
+                CreateFileW($0, DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
+                            DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS), nil)
+            }
+            guard let handle, handle != INVALID_HANDLE_VALUE else {
+                let code = GetLastError()
+                if WindowsFileCalls.isMissing(code) { return }
+                throw WindowsFileCalls.failure(code)
+            }
+            defer { CloseHandle(handle) }
+            return try WindowsRemoval.unlinkCopy(handle)
         }
         if call(path, body) { return }
         let code = GetLastError()

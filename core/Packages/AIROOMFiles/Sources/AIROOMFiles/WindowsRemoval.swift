@@ -44,6 +44,16 @@ enum WindowsRemoval {
         }
     }
 
+    /// Unlink a disposable name without changing attributes shared by other
+    /// hard links. Never used to authorize deleting an original in a write-back.
+    static func unlinkCopy(_ file: HANDLE) throws {
+        var info = FILE_DISPOSITION_INFO_EX()
+        info.Flags = DWORD(FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE)
+        guard SetFileInformationByHandle(file, FileDispositionInfoEx, &info, DWORD(MemoryLayout<FILE_DISPOSITION_INFO_EX>.size)) else {
+            throw WindowsFileCalls.failure()
+        }
+    }
+
     /// Called explicitly only after the enclosing transaction has committed.
     static func remove(_ file: HANDLE) throws {
         var info = FILE_DISPOSITION_INFO()

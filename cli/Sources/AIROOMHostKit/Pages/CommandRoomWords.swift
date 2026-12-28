@@ -81,6 +81,8 @@ extension HostWords {
         }
         if previous.localBranchHead != current.localBranchHead {
             lines.append(pick("本機 repo 裡的同名分支有變更。", "The branch of the same name in the local repository changed."))
+        } else if previous.keptBy != current.keptBy {
+            lines.append(pick("保留交回內容的本機分支有變更，請重新確認。", "The local branch keeping the delivered commit changed. Review it again."))
         }
         return lines.joined(separator: "\n")
     }

@@ -87,9 +87,19 @@ package struct DeskPresentation: BilingualPresentation {
             lines.append(label(pick("舊快照已移到垃圾桶", "Old snapshots moved to Trash")))
             lines.append(contentsOf: result.trashedSnapshots.map(\.path))
         }
-        if !result.remainingSnapshots.isEmpty {
+        var remaining = result.remainingSnapshots
+        #if os(Windows)
+        if !result.refusals.isEmpty {
+            lines.append(pick("舊快照的回收結果", "Previous snapshot cleanup"))
+            for refusal in result.refusals.values.sorted(by: { $0.path < $1.path }) {
+                lines.append(refusal.message(english: language == .english))
+            }
+            remaining.removeAll { result.refusals[$0] != nil }
+        }
+        #endif
+        if !remaining.isEmpty {
             lines.append(label(pick("無法移到垃圾桶，舊快照保留在原處", "Old snapshots could not be moved to Trash and remain in place")))
-            lines.append(contentsOf: result.remainingSnapshots.map(\.path))
+            lines.append(contentsOf: remaining.map(\.path))
         }
         return lines
     }

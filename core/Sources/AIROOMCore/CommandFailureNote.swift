@@ -24,6 +24,7 @@ package enum CommandFailureNote: String, NoteTemplate {
     case nothingToDeliver = "這間指揮室的分支上還沒有任何 commit，沒有東西可以交回。"
     case notStarted = "這間指揮室還沒開始，沒有分支可以交回。"
     case planChanged = "交回內容已有變更，請重新查看後再確認。"
+    case localCopyUnverified = "無法確認本機分支仍保留交回的 commit「%@」，已停止清理。請先確認本機分支包含這個 commit，再重試。"
     case busy = "這間指揮室正在準備交回，請稍候。"
 
     // Worded by AIROOMGit and AIROOMTransport, which cannot import this module.

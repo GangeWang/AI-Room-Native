@@ -113,6 +113,43 @@ final class CommandRoomDeliveryTests: XCTestCase {
         return (room, workspace)
     }
 
+    private func commitAfter(_ head: String, also parent: String? = nil) throws -> String {
+        let parents = ["-p", head] + (parent.map { ["-p", $0] } ?? [])
+        return try git(["-c", "user.name=Owner", "-c", "user.email=owner@example.invalid", "-c", "commit.gpgSign=false",
+                        "commit-tree", "\(head)^{tree}", "-m", "Keep the delivered changes"] + parents, in: repository)
+    }
+
+    func testCleanupProofRequiresALocalBranchAndRechecksItBeforeMoving() throws {
+        let commands = CommandGit(git: GitProcessRunner())
+        let branch = "handed-back", ref = "refs/heads/\(branch)"
+        let base = try git(["rev-parse", "HEAD"], in: repository)
+        let head = try commitAfter(base)
+        func capture() throws -> DeliveredBranch {
+            try DeliveredBranch(owner: repository, branch: branch, head: head, commands: commands)
+        }
+        try git(["update-ref", "refs/tags/archive", head], in: repository)
+        try git(["update-ref", "refs/remotes/origin/archive", head], in: repository)
+        XCTAssertThrowsError(try capture(), "Tags and remote-tracking refs are not local branches.")
+        try git(["update-ref", ref, head], in: repository)
+        let initial = try capture()
+        let advanced = try commitAfter(head)
+        try git(["update-ref", ref, advanced, head], in: repository)
+        XCTAssertThrowsError(try initial.recheck(using: commands))
+        let current = try capture()
+        XCTAssertEqual(current.localHead, advanced)
+        XCTAssertNoThrow(try current.recheck(using: commands))
+        try git(["update-ref", ref, base, advanced], in: repository)
+        XCTAssertThrowsError(try capture(), "A rewind must not allow cleanup.")
+        try git(["update-ref", "-d", ref, base], in: repository)
+        try git(["update-ref", "refs/heads/merged", advanced], in: repository)
+        let merged = try capture()
+        XCTAssertNil(merged.localHead)
+        try git(["update-ref", "-d", "refs/heads/merged", advanced], in: repository)
+        try git(["update-ref", "refs/heads/renamed", advanced], in: repository)
+        XCTAssertThrowsError(try merged.recheck(using: commands), "Even a new ref at the same tip needs review.")
+        XCTAssertNoThrow(try capture())
+    }
+
     func testThePlanListsTheRoomsCommitsAndWhatTheyChange() async throws {
         try git(["remote", "add", "origin", origin.path], in: repository)
         let (room, workspace) = try await makeRoom(commits: 2)
@@ -360,6 +397,75 @@ final class CommandRoomDeliveryTests: XCTestCase {
         XCTAssertNil(reopened.recyclePending)
     }
 
+    func testMoveReceiptRequiresBothOriginalDirectoriesEvenWhenWorkIsAbsent() throws {
+        let parent = sandbox.appendingPathComponent("parent", isDirectory: true)
+        let git = sandbox.appendingPathComponent("metadata", isDirectory: true)
+        let workspace = RoomWorkspace(work: parent.appendingPathComponent("work", isDirectory: true), gitDirectory: git)
+        try fm.createDirectory(at: workspace.work, withIntermediateDirectories: true)
+        try fm.createDirectory(at: git, withIntermediateDirectories: false)
+        let receipt = try XCTUnwrap(WorktreeMoveReceipt(workspace))
+        try fm.moveItem(at: workspace.work, to: sandbox.appendingPathComponent("kept"))
+        XCTAssertTrue(try receipt.isAbsent(workspace))
+        for original in [parent, git] {
+            let previous = sandbox.appendingPathComponent("saved")
+            try fm.moveItem(at: original, to: previous)
+            try fm.createDirectory(at: original, withIntermediateDirectories: false)
+            XCTAssertThrowsError(try receipt.isAbsent(workspace)) {
+                XCTAssertEqual($0 as? CommandDeliveryError, .planChanged, original.path)
+            }
+            try fm.removeItem(at: original)
+            try fm.moveItem(at: previous, to: original)
+            XCTAssertTrue(try receipt.isAbsent(workspace))
+        }
+    }
+
+    func testRetryAfterTheOwnerAdvancesRequiresReviewAndNeverMovesTheBranch() async throws {
+        let (original, workspace) = try await makeRoom()
+        var room = original
+        let head = try XCTUnwrap(room.head)
+        let path = try WindowsRecycleFixture.makeLongFile(in: workspace.gitDirectory)
+        let pulls = StandInPullRequests()
+        let sender = CommandRoomDelivery(pullRequests: pulls)
+        room.delivery = try await sender.deliver(room, workspace: workspace, push: false, openPullRequest: false, title: "", body: "")
+        room.status = .finished
+        XCTAssertTrue(room.isRetryingRecycle)
+        try WindowsRecycleFixture.remove(path)
+        let first = try await sender.plan(for: room, workspace: workspace)
+        let branch = "refs/heads/\(room.branch)"
+        let newer = try commitAfter(head)
+        try git(["update-ref", branch, newer, head], in: repository)
+        let moved = Moved()
+        try await rejectRefChangeAtMove(first, in: workspace)
+        do {
+            _ = try await sender.deliver(room, workspace: workspace, approved: first, push: false, openPullRequest: false,
+                                         title: "", body: "", moveAside: { moved.urls.append($0) })
+            XCTFail("A change after review must stop cleanup")
+        } catch CommandDeliveryError.planChanged {}
+        XCTAssertTrue(moved.urls.isEmpty)
+        let next = try await sender.preview(for: room, workspace: workspace)
+        XCTAssertEqual(next.localBranchHead, newer)
+        XCTAssertEqual(next.head, head)
+        XCTAssertTrue(next.cleanupOnly)
+        let result = try await sender.deliver(room, workspace: workspace, approved: next, push: false, openPullRequest: false,
+                                              title: "", body: "", moveAside: { moved.urls.append($0) })
+        XCTAssertEqual(moved.urls, [workspace.work, workspace.gitDirectory])
+        XCTAssertTrue(result.retired)
+        XCTAssertEqual(result.head, head)
+        XCTAssertEqual(try git(["rev-parse", branch], in: repository), newer)
+        XCTAssertTrue(pulls.opened.isEmpty)
+    }
+
+    /// Exercise the last check independently of the earlier preview comparison.
+    private func rejectRefChangeAtMove(_ plan: CommandDeliveryPlan, in workspace: RoomWorkspace) async throws {
+        let moved = Moved()
+        do {
+            try await CommandWorktree().retryRetirement(workspace, receipt: plan.movedWorktree,
+                                                        keptBy: XCTUnwrap(plan.keptBy), moveAside: { moved.urls.append($0) })
+            XCTFail("The reviewed local branch changed while checking the worktree")
+        } catch CommandDeliveryError.planChanged {}
+        XCTAssertTrue(moved.urls.isEmpty)
+    }
+
     func testMovedTrackedWorktreeNeedsNewApprovalAndRecyclesOnlyItsGitData() async throws {
         try await checkMovedWorktree(push: true)
     }
@@ -452,12 +558,38 @@ final class CommandRoomDeliveryTests: XCTestCase {
         try git(["update-ref", "refs/heads/\(room.branch)", head + "^"], in: repository)
         try await reject(reviewed, "The owner's branch moved.")
         try git(["update-ref", "refs/heads/\(room.branch)", head], in: repository)
-        let outcome = try await sender.deliver(room, workspace: workspace, approved: reviewed, push: false,
+        var accepted = reviewed
+        if !push {
+            let branch = "refs/heads/\(room.branch)"
+            try git(["update-ref", "-d", branch, head], in: repository)
+            do {
+                _ = try await sender.preview(for: room, workspace: workspace)
+                XCTFail("A dangling object does not preserve the delivered commit.")
+            } catch let error as CommandDeliveryError {
+                XCTAssertEqual(error, .localCopyUnverified(head))
+            }
+            let carried = "refs/heads/integrated"
+            let merged = try commitAfter(head, also: "HEAD")
+            try git(["update-ref", carried, merged], in: repository)
+            let oldApproval = try await sender.preview(for: room, workspace: workspace)
+            XCTAssertNil(oldApproval.localBranchHead)
+            XCTAssertTrue(oldApproval.gitDataOnly)
+            let newer = try commitAfter(merged)
+            try git(["update-ref", carried, newer, merged], in: repository)
+            try await rejectRefChangeAtMove(oldApproval, in: workspace)
+            try await reject(oldApproval, "The branch preserving the merge changed after review.")
+            accepted = try await sender.preview(for: room, workspace: workspace)
+            XCTAssertNil(accepted.localBranchHead)
+        }
+        let outcome = try await sender.deliver(room, workspace: workspace, approved: accepted, push: false,
                                                openPullRequest: false, title: "", body: "") { item in
             moved.urls.append(item)
             try FileManager.default.moveItem(at: item, to: aside)
         }
         XCTAssertEqual(moved.urls, [workspace.gitDirectory])
+        if !push {
+            XCTAssertEqual(try git(["branch", "--list", room.branch], in: repository), "")
+        }
         XCTAssertEqual(try WindowsRecycleFixture.read(kept.appendingPathComponent(name)), WindowsRecycleFixture.payload)
         XCTAssertTrue(fm.fileExists(atPath: kept.appendingPathComponent(".git").path))
         XCTAssertTrue(outcome.retired && outcome.problems.isEmpty)
@@ -596,8 +728,10 @@ final class CommandRoomDeliveryTests: XCTestCase {
             else { try git(["branch", room.branch, other], in: repository) }
             do {
                 _ = try await sender.preview(for: room, workspace: workspace)
-                XCTFail("A missing or changed local ref invalidates the cleanup preview.")
-            } catch CommandDeliveryError.planChanged {}
+                XCTFail("Neither a remote-only commit nor a rewind preserves a local copy.")
+            } catch let error as CommandDeliveryError {
+                XCTAssertEqual(error, .localCopyUnverified(try XCTUnwrap(room.head)))
+            }
             do {
                 _ = try await sender.deliver(room, workspace: workspace, approved: approved, push: false,
                                              openPullRequest: false, title: "", body: "", moveAside: { moved.urls.append($0) })

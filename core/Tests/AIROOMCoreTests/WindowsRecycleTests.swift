@@ -52,7 +52,7 @@ final class WindowsRecycleTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: held), WindowsRecycleFixture.payload)
     }
 
-    func testDiscardRefusesAnOversizedChildBeforeMovingAnySnapshotThenRetries() throws {
+    func testDiscardChecksTheActiveCopyFirstThenReportsBothLongSnapshotsForRetry() throws {
         let topic = UUID()
         let disk = root.appendingPathComponent("desk")
         let original = root.appendingPathComponent("original")
@@ -67,29 +67,34 @@ final class WindowsRecycleTests: XCTestCase {
         let round = disk.appendingPathComponent("rounds/\(topic)", isDirectory: true)
         let old = disk.appendingPathComponent("rounds/retained-\(topic)-\(UUID())", isDirectory: true)
         for folder in [old, round] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
-        for (blocked, length) in [(work, 262), (old, 300), (round, 260)] {
-            let long = try WindowsRecycleFixture.makeLongFile(in: blocked, length: length)
-            // Reopening the workspace does not forget or rename a refused item.
-            let reopened = try DeskWorkspace(root: disk)
-            XCTAssertThrowsError(try reopened.discard(topic: topic)) { error in
-                let failure = error as? RecycleFailure
-                XCTAssertEqual(failure?.path, WindowsRecycleFixture.path(blocked == work ? stage : blocked))
-                XCTAssertEqual(failure?.reason, .pathTooLong)
-            }
-            for item in [stage, old, round] { XCTAssertTrue(fm.fileExists(atPath: item.path)) }
-            XCTAssertTrue(reopened.hasCopy(topic: topic))
-            XCTAssertEqual(try Data(contentsOf: edited), WindowsRecycleFixture.payload)
-            try WindowsRecycleFixture.remove(long)
+        let long = try WindowsRecycleFixture.makeLongFile(in: work, length: 262)
+        let earlier = try WindowsRecycleFixture.makeLongFile(in: old, length: 300)
+        let current = try WindowsRecycleFixture.makeLongFile(in: round, length: 260)
+        let reopened = try DeskWorkspace(root: disk)
+        XCTAssertThrowsError(try reopened.discard(topic: topic)) { error in
+            let failure = error as? RecycleFailure
+            XCTAssertEqual(failure?.path, WindowsRecycleFixture.path(stage))
+            XCTAssertEqual(failure?.reason, .pathTooLong)
         }
+        for item in [stage, old, round] { XCTAssertTrue(fm.fileExists(atPath: item.path)) }
+        XCTAssertTrue(reopened.hasCopy(topic: topic))
+        XCTAssertEqual(try Data(contentsOf: edited), WindowsRecycleFixture.payload)
+        try WindowsRecycleFixture.remove(long)
 
         var moved: [URL] = []
-        let retry = try DeskWorkspace(root: disk) { item in
+        let retry = try DeskWorkspace(root: disk, copies: WorkspaceCopies(), checkTrash: SystemTrash().checkForRecycle) { item in
+            try SystemTrash().checkForRecycle(item)
             let destination = self.root.appendingPathComponent(UUID().uuidString)
             try self.fm.moveItem(at: item, to: destination)
             moved.append(item)
             return destination
         }
-        try retry.discard(topic: topic)
+        let first = try retry.discard(topic: topic)
+        XCTAssertEqual(first.remainingSnapshots.map(\.path), [round.path, old.path])
+        XCTAssertEqual(moved.map(\.path), [stage.path])
+        try WindowsRecycleFixture.remove(earlier)
+        try WindowsRecycleFixture.remove(current)
+        XCTAssertTrue(try retry.discard(topic: topic).remainingSnapshots.isEmpty)
         XCTAssertEqual(moved.map(\.path), [stage, round, old].map(\.path))
         XCTAssertFalse(retry.hasCopy(topic: topic))
         XCTAssertEqual(try Data(contentsOf: originalFile), Data("original".utf8))
@@ -112,15 +117,36 @@ final class WindowsRecycleTests: XCTestCase {
         let stage = desk.staging.stageDirectory(topic)
         try fm.createDirectory(at: stage, withIntermediateDirectories: true)
         let release = try WindowsFileFixture.denyDeletion(of: locked)
-        XCTAssertThrowsError(try desk.discard(topic: topic)) { error in
-            XCTAssertEqual((error as? RecycleFailure)?.reason, .inUse)
-            XCTAssertEqual((error as? RecycleFailure)?.path, WindowsRecycleFixture.path(old))
+        let result: DeskWorkspace.DiscardResult
+        do {
+            defer { release() }
+            result = try desk.discard(topic: topic)
         }
-        release()
+        XCTAssertEqual(result.remainingSnapshots.map(\.path), [old.path])
+        XCTAssertEqual(result.refusals.values.first?.reason, .inUse)
         XCTAssertEqual(moves.map(\.path), [stage.path])
         XCTAssertEqual(try Data(contentsOf: locked), WindowsRecycleFixture.payload)
         try desk.discard(topic: topic)
         XCTAssertEqual(moves.map(\.path), [stage.path, old.path])
+    }
+
+    func testARecycledSnapshotWhoseMoveCannotBeVerifiedIsNotCalledRetained() throws {
+        let topic = UUID()
+        let old = root.appendingPathComponent("rounds/retained-\(topic)-\(UUID())", isDirectory: true)
+        let destination = root.appendingPathComponent("moved")
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        let desk = try DeskWorkspace(root: root) { item in
+            try self.fm.moveItem(at: item, to: destination)
+            try SystemTrash().checkForRecycle(item)
+            return destination
+        }
+        let result = try desk.discard(topic: topic)
+        XCTAssertTrue(result.trashedSnapshots.isEmpty)
+        XCTAssertTrue(result.remainingSnapshots.isEmpty)
+        XCTAssertTrue(result.hasReport)
+        XCTAssertEqual(result.refusals.values.first?.reason, .unconfirmed)
+        XCTAssertEqual(result.refusals.values.first?.path, WindowsRecycleFixture.path(old))
+        XCTAssertTrue(fm.fileExists(atPath: destination.path))
     }
 
     func testRefusedDeskMoveNeverFallsBackToInternalStagingRemoval() throws {

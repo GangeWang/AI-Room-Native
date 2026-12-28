@@ -380,6 +380,10 @@ public final class WorkspaceStaging {
     #if os(Windows)
     /// A refusal for a previous copy cannot authorize its replacement.
     package struct StaleDiscard: Error {}
+    package struct IncompleteDiscard: Error {
+        package let path: String
+        package init(path: String) { self.path = path }
+    }
 
     /// Only an explicit second confirmation can use this path. Unfinished
     /// removals must not join the automatic sweep of UUID-named staging copies.
@@ -391,8 +395,12 @@ public final class WorkspaceStaging {
         }
         try prepareDiscardFolder()
         let aside = discardedDirectory.appendingPathComponent("reviewed-\(UUID())", isDirectory: true)
-        guard try workspaceIO({ try review.discard(directory, settingAsideAt: aside) }) else {
-            throw StaleDiscard()
+        do {
+            guard try workspaceIO({ try review.discard(directory, settingAsideAt: aside) }) else {
+                throw StaleDiscard()
+            }
+        } catch let remainder as WindowsDiscardReview.Incomplete {
+            throw IncompleteDiscard(path: remainder.path)
         }
     }
     #endif

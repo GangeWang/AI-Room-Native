@@ -559,6 +559,10 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         fileprivate let agent: MemberID, topic: UUID, folder: String
         fileprivate let review: WindowsDiscardReview
         package var refusal: RecycleFailure { review.refusal }
+
+        func matches(_ agent: MemberID, topic: UUID, folder: String) -> Bool {
+            self.agent == agent && self.topic == topic && self.folder.utf16.elementsEqual(folder.utf16)
+        }
     }
 
     /// Only the explicit desk action asks this question. Navigating, project
@@ -572,7 +576,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         defer { refresh(id) }
         do {
             if let answer {
-                guard answer.agent == agent, answer.topic == id, answer.folder == topic.workFolder else {
+                guard answer.matches(agent, topic: id, folder: topic.workFolder) else {
                     throw WorkspaceStaging.StaleDiscard()
                 }
                 reportDiscard(try desk.confirmDiscard(topic: id, review: answer.review))
@@ -611,7 +615,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     }
 
     private func reportDiscard(_ result: DeskWorkspace.DiscardResult, after recovery: DeskRecoveryResult? = nil) {
-        guard !result.trashedSnapshots.isEmpty || !result.remainingSnapshots.isEmpty else { return }
+        guard result.hasReport else { return }
         services.report(.snapshots(after: recovery, result: result))
     }
 }
