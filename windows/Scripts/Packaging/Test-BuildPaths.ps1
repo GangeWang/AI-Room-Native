@@ -8,6 +8,7 @@ Set-StrictMode -Version Latest
 
 $root = 'Q:\fixture\src'
 $long = '\\?\Q:\fixture\src'
+$repo = 'E:\work\repo'
 $cases = @(
     @($root, 'Q:\fixture\src\one.cpp', $true),
     @($root, 'Q:/fixture/SRC/one.cpp', $true),
@@ -30,7 +31,29 @@ $cases = @(
     @($root, 'Q:\fixture\src-backup Q:\fixture\src\one.cpp', $true),
     @('\\?\UNC\server\share\src', '\\server\share\src\one.cpp', $true),
     @('\\server\share\src', '\\?\UNC\server\share\src\one.cpp', $true),
-    @('\\.\Q:\fixture\src', 'Q:\fixture\src\one.cpp', $true)
+    @('\\.\Q:\fixture\src', 'Q:\fixture\src\one.cpp', $true),
+
+    # These delimiters end the directory even when more text follows.
+    @($repo, 'E:\work\repo;next', $true),
+    @($repo, "'E:\work\repo'", $true),
+    @($repo, '<p>E:\work\repo</p>', $true),
+    @($repo, '(E:\work\repo)', $true),
+    @($repo, 'E:\work\repo,other', $true),
+
+    # A space may belong to a sibling name. Plain prose is ambiguous too.
+    @($repo, 'E:\work\repo-old\a', $false),
+    @($repo, 'E:\work\repo2\a', $false),
+    @($repo, 'E:\work\repo.pdb', $false),
+    @($repo, 'E:\work\repo backup\a', $false),
+    @($repo, 'root E:\work\repo built', $false),
+    @($repo, 'E:\work\repo_1\a', $false),
+    @($repo, 'E:\work\repo資料\a', $false),
+    @($repo, 'E:\work\repo²\a', $false),
+    @($repo, "E:\work\repo`u{0301}\a", $false),
+    @($repo, "E:\work\repo`u{20000}\a", $false),
+    @($repo, "E:\work\repo`u{1D7D8}\a", $false),
+    @($repo, "E:\work\repo`u{E0100}\a", $false),
+    @($repo, 'E:\work\report;E:\work\repo)', $true)
 )
 $file = [IO.Path]::GetTempFileName()
 $checked = 0
