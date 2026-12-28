@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   test:
-    # Keep the VS 2022 STL compatible with the Windows Swift 6.4 toolchain.
+    # Swift 6.4.4 bundles Clang 21. The VS 2026 STL (MSVC 14.52) requires Clang 22 or newer.
+    # Keep VS 2022 until Swift ships a compatible Clang.
     runs-on: windows-2022
     timeout-minutes: 45
     defaults:

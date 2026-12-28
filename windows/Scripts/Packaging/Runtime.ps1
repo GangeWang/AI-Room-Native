@@ -35,8 +35,8 @@ function Assert-DesktopBuildPathsAbsent {
     # Fold case on decoded characters, never on the bytes of a UTF-16 name.
     $bytes = [IO.File]::ReadAllBytes($Path)
     $comparison = [StringComparison]::OrdinalIgnoreCase
-    # Also cover a directory quoted in JSON or ending a text field.
-    [char[]] $terminators = '\', '"', [char]0, [char]9, [char]10, [char]13
+    # Preserve longer sibling names, including ones such as "repo backup".
+    [char[]] $nameExtras = '_.- '
     foreach ($encoding in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) {
         foreach ($offset in 0..($encoding.GetByteCount('a') - 1)) {
             if ($offset -ge $bytes.Length) { continue }
@@ -46,7 +46,12 @@ function Assert-DesktopBuildPathsAbsent {
                 $at = $text.IndexOf($prefix, $comparison)
                 while ($at -ge 0) {
                     $end = $at + $prefix.Length
-                    if ($end -eq $text.Length -or $text[$end] -in $terminators) {
+                    # Passing the whole file through PowerShell is costly on every match.
+                    # Two UTF-16 code units cover even a surrogate pair.
+                    if ($end -eq $text.Length -or
+                        ($text[$end] -notin $nameExtras -and
+                         [char]::GetUnicodeCategory(
+                             $text.Substring($end, [Math]::Min(2, $text.Length - $end)), 0) -notmatch '(Letter|Number|Mark)$')) {
                         throw "Build path embedded in $([IO.Path]::GetFileName($Path)). Check the Release build flags."
                     }
                     # A sibling such as src-backup must not hide a later match.
