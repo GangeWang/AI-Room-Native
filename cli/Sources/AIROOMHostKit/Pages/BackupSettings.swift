@@ -136,9 +136,18 @@ final class BackupSettings {
     private var preview: (source: ReviewedBackup?, look: Preview)?
     private var awaitingConfirmation: ReviewedBackup?
 
-    init(host: WorkstationHost, actions: BackupActions) {
+    init(host: WorkstationHost, actions: BackupActions, reports: HostReports) {
         self.host = host
         self.actions = actions
+        // A portable import runs outside this page's backup commands. Even a failed
+        // restore or one waiting for confirmation may already have made a copy.
+        reports.listen { [weak self] report in
+            switch report {
+            case .backup(.restored), .backup(.needsConfirmation), .backup(.restoreFailed):
+                self?.files = nil
+            default: break
+            }
+        }
     }
 
     var values: [String: any Encodable & Equatable] { ["preview": preview?.look] }
