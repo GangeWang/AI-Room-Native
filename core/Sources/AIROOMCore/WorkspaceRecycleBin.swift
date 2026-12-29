@@ -36,7 +36,16 @@ package struct WorkspaceRecycleBin {
     }
 
     private let root: URL
-    private let files = TransactionFiles()
+    package struct Listing {
+        package var items: [Item] = []
+        package var unavailable: [URL] = []
+    }
+
+    private let files: any WorkspaceRecycleIO
+    private var trustedRoot: URL {
+        if case .worktree = scope { return root.deletingLastPathComponent() }
+        return root
+    }
     private enum Scope: Sendable {
         case application
         case worktree(URL)
@@ -51,7 +60,14 @@ package struct WorkspaceRecycleBin {
     }
     private let ticket = "receipt.json"
 
+    func slotLocation(_ id: UUID) -> URL { bin.appendingPathComponent(id.uuidString, isDirectory: true) }
+
     package init(root: URL) {
+        self.init(root: root, files: NativeWorkspaceRecycleIO())
+    }
+
+    init(root: URL, files: any WorkspaceRecycleIO) {
+        self.files = files
         self.root = root
         scope = .application
     }
@@ -59,11 +75,21 @@ package struct WorkspaceRecycleBin {
     /// Only the checked room's immediate worktree is authorized. The trusted
     /// host retains this exact path for subsequent inspection and recovery.
     package init(commandArea: URL, worktree: URL) {
+        self.init(commandArea: commandArea, worktree: worktree, files: NativeWorkspaceRecycleIO())
+    }
+
+    init(commandArea: URL, worktree: URL, files: any WorkspaceRecycleIO) {
+        self.files = files
         root = commandArea
         scope = .worktree(worktree)
     }
 
     package init(commandData: URL, gitDirectory: URL) {
+        self.init(commandData: commandData, gitDirectory: gitDirectory, files: NativeWorkspaceRecycleIO())
+    }
+
+    init(commandData: URL, gitDirectory: URL, files: any WorkspaceRecycleIO) {
+        self.files = files
         root = commandData
         scope = .git(gitDirectory)
     }
@@ -138,7 +164,7 @@ package struct WorkspaceRecycleBin {
                 return try visit(folder, rest.dropFirst(), owners)
             }
             let marker = parent.appendingPathComponent(".id-" + key, isDirectory: false)
-            return try WindowsRecycleFiles.withOwner(marker) { data in
+            return try files.withOwner(marker) { data in
                 let mapped = parent.appendingPathComponent(key, isDirectory: true)
                 guard let owner = try WorkspacePaths.identifier(of: mapped),
                       data.elementsEqual(owner.uuidString.utf8) else { throw Failure.unsafe }
@@ -153,13 +179,13 @@ package struct WorkspaceRecycleBin {
                             _ action: (TransactionFiles.Entry, Receipt) throws -> T) throws -> T {
         do {
             let parts = try relative(item)
-            return try WindowsRecycleFiles.withDirectory(item.deletingLastPathComponent()) { parent in
+            return try files.withDirectory(item.deletingLastPathComponent(), under: trustedRoot) { parent in
                 try withOwners(parts) { owners in
                     guard let original = try files.entry(at: item) else { throw Failure.missing }
                     guard expected == nil || expected == original else { throw Failure.unsafe }
-                    let identity = try WindowsRecycleFiles.identity(of: item)
+                    let identity = try files.identity(of: item)
                     guard identity.matches(original), identity.directory == expectsDirectory(parts) else { throw Failure.unsafe }
-                    try WindowsRecycleFiles.checkReaders(item)
+                    try files.checkReaders(item)
                     guard try files.entry(at: item) == original else { throw Failure.unsafe }
                     let receipt = Receipt(nonce: UUID(), date: Date(), relative: parts, owners: owners,
                                           parent: parent, source: identity, deskContext: deskContext)
@@ -174,17 +200,16 @@ package struct WorkspaceRecycleBin {
     package func checkMove(_ item: URL) throws -> TransactionFiles.Entry {
         try checked(item, matching: nil) { entry, receipt in
             let data = try JSONEncoder().encode(receipt)
-            let writer = WindowsPrivateFiles(retaining: bin)
-            let file = try writer.write(data, named: ticket, in: bin, request: Receipt.id(for: data))
+            let file = try files.writeReceipt(data, named: ticket, in: bin, under: trustedRoot, request: Receipt.id(for: data))
             let slot = file.deletingLastPathComponent()
-            let directory = try WindowsRecycleFiles.withDirectory(slot) { directory in
-                try WindowsRecycleFiles.withReceipt(file) { saved in
+            let directory = try files.withDirectory(slot, under: trustedRoot) { directory in
+                try files.withReceipt(file) { saved in
                     guard data == saved else { throw Failure.unsafe }
                     return (directory, true)
                 }
             }
-            try WindowsRecycleFiles.withDirectory(bin) { _ in
-                try WindowsRecycleFiles.removeEmptyDirectory(slot, matching: directory)
+            try files.withDirectory(bin, under: trustedRoot) { _ in
+                try files.removeEmptyDirectory(slot, matching: directory)
             }
             return entry
         }
@@ -209,13 +234,12 @@ package struct WorkspaceRecycleBin {
     private func store(_ item: URL, receipt: Receipt, registering: (UUID) throws -> Void = { _ in }) throws -> URL {
         let data = try JSONEncoder().encode(receipt)
         let id = Receipt.id(for: data)
-        let writer = WindowsPrivateFiles(retaining: bin)
-        let file = try writer.write(data, named: ticket, in: bin, request: id)
+        let file = try files.writeReceipt(data, named: ticket, in: bin, under: trustedRoot, request: id)
         let slot = file.deletingLastPathComponent()
         let destination = slot.appendingPathComponent("item", isDirectory: receipt.source.directory)
-        return try WindowsRecycleFiles.withDirectory(bin) { _ in
-            let (directory, failure) = try WindowsRecycleFiles.withDirectory(slot) { directory in
-                let failure: Failure? = try WindowsRecycleFiles.withReceipt(file) { saved in
+        return try files.withDirectory(bin, under: trustedRoot) { _ in
+            let (directory, failure) = try files.withDirectory(slot, under: trustedRoot) { directory in
+                let failure: Failure? = try files.withReceipt(file) { saved in
                     guard saved == data, try files.children(of: slot).map(\.lastPathComponent) == [ticket] else {
                         throw Failure.unsafe
                     }
@@ -223,53 +247,87 @@ package struct WorkspaceRecycleBin {
                     // could not be saved, retire just our own unused receipt.
                     do { try registering(id) }
                     catch { return (WindowsRecycleFiles.failure(error), true) }
-                    try WindowsRecycleFiles.move(item, to: destination, matching: receipt.source)
+                    try files.move(item, to: destination, matching: receipt.source)
                     return (nil, false)
                 }
                 return (directory, failure)
             }
             if let failure {
-                try? WindowsRecycleFiles.removeEmptyDirectory(slot, matching: directory)
+                try? files.removeEmptyDirectory(slot, matching: directory)
                 throw failure
             }
             return destination
         }
     }
 
+    func cancelRegistration(_ id: UUID, original: URL, matching expected: TransactionFiles.Entry) throws {
+        let slot = slotLocation(id)
+        try files.withDirectory(bin, under: trustedRoot) { _ in
+            let stamp = try files.withDirectory(slot, under: trustedRoot) { directory in
+                try files.withReceipt(slot.appendingPathComponent(ticket)) { data in
+                    let receipt = try JSONDecoder().decode(Receipt.self, from: data)
+                    guard Receipt.id(for: data) == id, receipt.source.matches(expected),
+                          try self.original(receipt).path.utf16.elementsEqual(original.path.utf16),
+                          try files.identity(of: original) == receipt.source,
+                          try files.children(of: slot).map(\.lastPathComponent) == [ticket] else { throw Failure.unsafe }
+                    return (directory, true)
+                }
+            }
+            try files.removeEmptyDirectory(slot, matching: stamp)
+        }
+    }
+
     package func contents(includeSizes: Bool = true) throws -> [Item] {
-        try list(ids: nil, includeSizes: includeSizes)
+        try listing(includeSizes: includeSizes).items
     }
 
     /// The external location is not the authority for the catalog. Only open
     /// receipts previously registered in the trusted application state.
     package func contents(ids: Set<UUID>, includeSizes: Bool = true) throws -> [Item] {
-        try list(ids: ids, includeSizes: includeSizes)
+        try listing(ids: ids, includeSizes: includeSizes).items
     }
 
-    private func list(ids: Set<UUID>?, includeSizes: Bool) throws -> [Item] {
+    /// Errors opening the bin itself remain fatal. Errors confined to one
+    /// slot must not hide healthy siblings or grant access to the bad slot.
+    /// A targeted read is authorization-sensitive and still fails closed.
+    func listing(ids: Set<UUID>? = nil, includeSizes: Bool = true) throws -> Listing {
         do {
             _ = try authorizedName()
-            return try WindowsRecycleFiles.withDirectory(root) { _ in
-                guard try files.entry(at: bin) != nil else { return [] }
-                return try WindowsRecycleFiles.withDirectory(bin) { _ in
-                    var result: [Item] = []
+            return try files.withDirectory(root, under: trustedRoot) { _ in
+                guard try files.entry(at: bin) != nil else { return Listing() }
+                return try files.withDirectory(bin, under: trustedRoot) { _ in
+                    var result = Listing()
                     let candidates: Set<UUID>
                     if let ids {
                         candidates = ids
                     } else {
                         candidates = Set(try files.children(of: bin).compactMap { slot in
                             let name = slot.lastPathComponent
-                            guard let id = UUID(uuidString: name), id.uuidString == name else { return nil }
+                            guard let id = UUID(uuidString: name) else { return nil }
+                            guard id.uuidString == name else {
+                                // A backup may have changed only the case. Its existence
+                                // still prevents treating a project's copies as erased.
+                                result.unavailable.append(slot)
+                                return nil
+                            }
                             return id
                         })
                     }
                     for id in candidates {
-                        guard try files.entry(at: bin.appendingPathComponent(id.uuidString, isDirectory: true)) != nil else { continue }
-                        if let item = try access(id, consume: false, includeSizes: includeSizes, { item, _ in item }) {
-                            result.append(item)
+                        let slot = slotLocation(id)
+                        do {
+                            guard try files.entry(at: slot) != nil else { continue }
+                            if let item = try access(id, consume: false, includeSizes: includeSizes, { item, _ in item }) {
+                                result.items.append(item)
+                            }
+                        } catch {
+                            guard ids == nil else { throw error }
+                            result.unavailable.append(slot)
                         }
                     }
-                    return result.sorted { $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date > $1.date }
+                    result.items.sort { $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date > $1.date }
+                    result.unavailable.sort { $0.path < $1.path }
+                    return result
                 }
             }
         } catch { throw WindowsRecycleFiles.failure(error) }
@@ -279,15 +337,15 @@ package struct WorkspaceRecycleBin {
     /// checking and using the stored entry. Never trust a client-supplied path.
     private func access<T>(_ id: UUID, consume: Bool, includeSizes: Bool = false, _ perform: (Item, Receipt) throws -> T) throws -> T? {
         let allowed = try authorizedName()
-        let slot = bin.appendingPathComponent(id.uuidString, isDirectory: true)
-        return try WindowsRecycleFiles.withDirectory(bin) { _ in
-            let (directory, result): (WindowsRecycleFiles.Stamp, T?) = try WindowsRecycleFiles.withDirectory(slot) { directory in
+        let slot = slotLocation(id)
+        return try files.withDirectory(bin, under: trustedRoot) { _ in
+            let (directory, result): (WindowsRecycleFiles.Stamp, T?) = try files.withDirectory(slot, under: trustedRoot) { directory in
                 let names = Set(try files.children(of: slot).map(\.lastPathComponent))
                 if names.isEmpty || names == [ticket] { return (directory, nil) }
                 let complete = names == [ticket, "item"]
                 guard complete || names == [ticket, "removing"] else { throw Failure.unsafe }
                 let file = slot.appendingPathComponent(ticket, isDirectory: false)
-                let value: T? = try WindowsRecycleFiles.withReceipt(file) { data in
+                let value: T? = try files.withReceipt(file) { data in
                     guard Receipt.id(for: data) == id else { throw Failure.unsafe }
                     let receipt = try JSONDecoder().decode(Receipt.self, from: data)
                     if let allowed, receipt.relative.count != 1 || receipt.relative.first?.utf16.elementsEqual(allowed.utf16) != true {
@@ -295,16 +353,16 @@ package struct WorkspaceRecycleBin {
                         return (nil, false)
                     }
                     let location = slot.appendingPathComponent(complete ? "item" : "removing", isDirectory: receipt.source.directory)
-                    guard try WindowsRecycleFiles.identity(of: location) == receipt.source else { throw Failure.unsafe }
+                    guard try files.identity(of: location) == receipt.source else { throw Failure.unsafe }
                     let item = Item(id: id, original: try original(receipt), location: location,
                                     date: receipt.date, canRestore: complete,
-                                    sizeBytes: includeSizes ? WindowsRecycleFiles.size(location, matching: receipt.source) : nil,
+                                    sizeBytes: includeSizes ? files.size(location, matching: receipt.source) : nil,
                                     deskContext: receipt.deskContext)
                     return (try perform(item, receipt), consume)
                 }
                 return (directory, value)
             }
-            if consume, result != nil { try? WindowsRecycleFiles.removeEmptyDirectory(slot, matching: directory) }
+            if consume, result != nil { try? files.removeEmptyDirectory(slot, matching: directory) }
             return result
         }
     }
@@ -341,12 +399,13 @@ package struct WorkspaceRecycleBin {
         do {
             let restored: Void? = try access(id, consume: true) { item, receipt in
                 guard item.canRestore else { throw Failure.incomplete }
-                try WindowsRecycleFiles.withDirectory(item.original.deletingLastPathComponent()) { parent in
+                try files.withDirectory(item.original.deletingLastPathComponent(), under: trustedRoot) { parent in
                     guard parent == receipt.parent else { throw Failure.unsafe }
                     try requireVacant(item.original, receipt: receipt)
                     try withOwners(receipt.relative) { owners in
                         guard owners == receipt.owners else { throw Failure.unsafe }
-                        try WindowsRecycleFiles.move(item.location, to: item.original, matching: receipt.source)
+                        try files.checkReaders(item.location)
+                        try files.move(item.location, to: item.original, matching: receipt.source)
                     }
                 }
             }
@@ -362,8 +421,9 @@ package struct WorkspaceRecycleBin {
             let removed: Void? = try access(id, consume: true) { item, receipt in
                 let target = item.location.deletingLastPathComponent()
                     .appendingPathComponent("removing", isDirectory: receipt.source.directory)
-                if item.canRestore { try WindowsRecycleFiles.move(item.location, to: target, matching: receipt.source) }
-                do { try WindowsRecycleFiles.erase(target, matching: receipt.source) }
+                try files.checkReaders(item.location)
+                if item.canRestore { try files.move(item.location, to: target, matching: receipt.source) }
+                do { try files.erase(target, matching: receipt.source) }
                 catch { throw Failure.incomplete }
             }
             guard removed != nil else { throw Failure.missing }

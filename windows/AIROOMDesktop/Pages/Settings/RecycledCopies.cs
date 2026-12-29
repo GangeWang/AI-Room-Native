@@ -8,9 +8,10 @@ internal sealed class RecycledCopies
 {
     // This endpoint returns ISO 8601 text. The usual HostWire DateTimeOffset converter expects milliseconds.
     internal sealed record Item(Guid Id, string Path, string Location, string Date, bool CanRestore,
-                                long? SizeBytes = null, string? RetainedNotice = null)
+                                long? SizeBytes = null, string? RetainedNotice = null, string? UnavailableNotice = null)
     {
         public bool IsRetained => RetainedNotice is not null;
+        public bool IsUnavailable => UnavailableNotice is not null;
         public DateTimeOffset? RecycledAt => DateTimeOffset.TryParse(Date, CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal, out var time) ? time : null;
 
@@ -25,6 +26,7 @@ internal sealed class RecycledCopies
     public bool HasUnknown { get; private set; }
     public bool Warn => KnownBytes >= GiB;
     public int RetainedCount => Items?.Count(row => row.IsRetained) ?? 0;
+    public int UnavailableCount => Items?.Count(row => row.IsUnavailable) ?? 0;
     public string Usage => HasUnknown
         ? KnownBytes == 0 ? T.Of("總大小未知", "Total size unknown")
                           : T.Of($"已知大小合計 {FormatSize(KnownBytes)}，部分項目大小未知。", $"Known sizes total {FormatSize(KnownBytes)}. Some sizes are unknown.")
@@ -81,7 +83,12 @@ internal sealed class RecycledCopies
             {
                 if (row is null || row.Id == Guid.Empty || !ids.Add(row.Id) || row.SizeBytes is < 0
                     || string.IsNullOrWhiteSpace(row.Path) || string.IsNullOrWhiteSpace(row.Location)) return;
-                if (row.IsRetained)
+                if (row.IsUnavailable)
+                {
+                    if (row.CanRestore || row.IsRetained || row.SizeBytes != null || row.Path != row.Location
+                        || row.Date != "" || string.IsNullOrWhiteSpace(row.UnavailableNotice)) return;
+                }
+                else if (row.IsRetained)
                 {
                     if (row.CanRestore || row.Path != row.Location || row.Date != "" || string.IsNullOrWhiteSpace(row.RetainedNotice)) return;
                 }
@@ -99,7 +106,7 @@ internal sealed class RecycledCopies
     public async Task<bool?> Decide(bool delete, Func<bool> onPage, Func<Item, Task<bool>> confirm,
         Func<string, Request, Task<bool>> send, Func<Item, Task>? occupied = null, bool retry = false)
     {
-        if (!Available || Busy || Selected is not { } item || retry != item.IsRetained
+        if (!Available || Busy || Selected is not { } item || item.IsUnavailable || retry != item.IsRetained
             || (retry ? delete : !delete && !item.CanRestore) || !onPage()) return null;
         int before = revision;
         Busy = true;

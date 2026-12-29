@@ -75,8 +75,13 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     }
 
     private func canChangeRound(_ id: UUID) -> Bool {
-        do { try writeRecovery(id)?.requireClear(); return true }
-        catch { services.report(.applyFailed(error)); return false }
+        do {
+            #if os(Windows)
+            try state.persistence?.projectJournal.requireRestoredCopies(id)
+            #endif
+            try writeRecovery(id)?.requireClear()
+            return true
+        } catch { services.report(.applyFailed(error)); return false }
     }
 
     private func resolveWrite(_ notice: ProjectWriteNotice, manual: Bool) throws {
@@ -546,13 +551,13 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// The files the round changed. Without its copy, all there is to show is what the report listed.
     public func roundChanges(_ id: UUID) -> [FileChange] {
-        guard let flow = flowIndex(id).map({ archive.projectFlows[$0] }), let round = flow.activeRound, let workspace = flowWorkspace(id) else { return [] }
-        return workspace.hasRound(round.id) ? workspace.roundChanges(round.id) : round.changes
+        guard let flow = flowIndex(id).map({ archive.projectFlows[$0] }), let round = flow.activeRound else { return [] }
+        return reportedChanges(id, round: round)
     }
 
     public func preview(_ id: UUID, path: String) -> (before: String, after: String)? {
         guard let flow = flowIndex(id).map({ archive.projectFlows[$0] }), let round = flow.activeRound else { return nil }
-        return try? flowWorkspace(id)?.preview(round: round.id, path: path)
+        return reportedPreview(id, round: round.id, path: path)
     }
 
     /// Step 5: 通過 writes the round into the project folder (conflict-checked).

@@ -23,9 +23,8 @@ struct WindowsRoomRetirement {
         @discardableResult
         func move(_ expected: TransactionFiles.Entry, catalog: WorkspaceRecycleCatalog) throws -> URL {
             try WorkspaceRecyclePolicy.withFailurePath(url, matching: expected) {
-                try bin.move(url, matching: expected) { id in
-                    if external { try catalog.register(id, original: url) }
-                }
+                if external { return try catalog.moveRegistered(url, matching: expected, to: bin) }
+                return try bin.move(url, matching: expected)
             }
         }
     }

@@ -30,7 +30,7 @@ final class WindowsProjectRecycleTests: XCTestCase {
         let store: LocalStateStore
         let flow: ProjectFlow
         let room: TeamRoom
-        let original: URL
+        let original, backup: URL
         let held: WorkspaceRecycleBin.Item
     }
 
@@ -49,12 +49,13 @@ final class WindowsProjectRecycleTests: XCTestCase {
         try fm.createDirectory(at: original, withIntermediateDirectories: true)
         try draft.write(to: original.appendingPathComponent("draft.txt"))
         try store.save(state.archive)
+        let backup = try store.backup()
         XCTAssertTrue(projects.delete(id))
         XCTAssertFalse(fm.fileExists(atPath: original.path))
         XCTAssertTrue(fm.fileExists(atPath: record(id).path))
         let held = try XCTUnwrap(bin.contents().first { $0.original.path == original.path })
         XCTAssertEqual(try Data(contentsOf: held.location.appendingPathComponent("draft.txt")), draft)
-        return Fixture(store: store, flow: flow, room: room, original: original, held: held)
+        return Fixture(store: store, flow: flow, room: room, original: original, backup: backup, held: held)
     }
 
     func testReopenFromTrashThenRecoverBothLegacyAndReservedProjectsAfterRestart() throws {
@@ -64,7 +65,7 @@ final class WindowsProjectRecycleTests: XCTestCase {
             let flows = coordinator(state)
             XCTAssertTrue(try flows.interruptedProjects().isEmpty)
             XCTAssertThrowsError(try flows.restoreInterruptedProject(f.flow.id))
-            try f.store.verifyRecycledProject(f.held, in: state.archive, restoring: true)
+            XCTAssertNil(try f.store.verifyRecycledProject(f.held, in: state.archive, restoring: true))
             try bin.restore(f.held.id)
             let row = try XCTUnwrap(flows.interruptedProjects().first)
             XCTAssertEqual(row.copies?.path, f.original.path)
@@ -83,25 +84,153 @@ final class WindowsProjectRecycleTests: XCTestCase {
         }
     }
 
-    func testOnlyFinishedPermanentRemovalMakesTheRecordDismissible() throws {
+    func testOnlyCompletedPermanentRemovalClearsItsVerifiedRecordAfterRetry() throws {
+        for legacy in [false, true] {
+            let f = try deleted(legacy: legacy)
+            let saved = try f.store.load()
+            let journal = f.store.projectJournal
+            let first = try XCTUnwrap(f.store.verifyRecycledProject(f.held, in: saved, restoring: false))
+            XCTAssertThrowsError(try first.finish())
+            // Interrupt after the permanent action renamed the payload.
+            let partial = f.held.location.deletingLastPathComponent().appendingPathComponent("removing", isDirectory: true)
+            try fm.moveItem(at: f.held.location, to: partial)
+            let current = try XCTUnwrap(bin.contents(includeSizes: false).first)
+            XCTAssertFalse(current.canRestore)
+            XCTAssertTrue(try journal.pending(in: saved).isEmpty)
+            XCTAssertThrowsError(try bin.restore(current.id))
+            XCTAssertThrowsError(try first.finish())
+            XCTAssertTrue(fm.fileExists(atPath: record(f.flow.id).path))
+            let retried = try XCTUnwrap(f.store.verifyRecycledProject(current, in: saved, restoring: false))
+            try bin.remove(current.id)
+            try retried.finish()
+            XCTAssertFalse(fm.fileExists(atPath: record(f.flow.id).path))
+            XCTAssertTrue(try journal.pending(in: saved).isEmpty)
+        }
+    }
+
+    func testBackupCanRejoinOnlyItsOwnCopiesWithoutOverwritingNewerState() throws {
+        for legacy in [false, true] {
+            let f = try deleted(legacy: legacy)
+            var archive = try f.store.restore(from: f.backup)
+            archive.projectFlows[0].title = "renamed after restoring"
+            archive.projectFlows[0].paused = true
+            archive.settings.userName = "new edit"
+            try f.store.save(archive)
+            let verified = try XCTUnwrap(f.store.verifyRecycledProject(f.held, in: archive, restoring: true))
+            XCTAssertThrowsError(try verified.finish())
+            try bin.restore(f.held.id)
+            try verified.finish()
+            XCTAssertFalse(fm.fileExists(atPath: record(f.flow.id).path))
+            XCTAssertEqual(try Data(contentsOf: f.original.appendingPathComponent("draft.txt")), draft)
+            let latest = try f.store.load()
+            XCTAssertEqual(latest.projectFlows, archive.projectFlows)
+            XCTAssertEqual(latest.rooms, archive.rooms)
+            XCTAssertEqual(latest.settings.userName, "new edit")
+            XCTAssertTrue(try f.store.projectJournal.pending(in: latest).isEmpty)
+            let reopened = try SealedState(latest, root: data)
+            XCTAssertTrue(coordinator(reopened).delete(f.flow.id))
+            let next = try XCTUnwrap(bin.contents().first { $0.original.path == f.original.path })
+            XCTAssertNotEqual(next.id, f.held.id)
+            let nextRecord = try Data(contentsOf: record(f.flow.id))
+            XCTAssertThrowsError(try verified.finish())
+            XCTAssertEqual(try Data(contentsOf: record(f.flow.id)), nextRecord)
+        }
+    }
+
+    func testBackupWithReusedNameMismatchedIdentityOrAmbiguousRoomCannotClaimCopies() throws {
+        for legacy in [false, true] {
+            let f = try deleted(legacy: legacy)
+            let state = try f.store.restore(from: f.backup)
+            let room = try XCTUnwrap(state.rooms.firstIndex { $0.id == f.room.id })
+            let sealed = try Data(contentsOf: record(f.flow.id))
+            let changes: [(inout SavedState) -> Void] = [
+                { $0.projectFlows[0].id = UUID() },
+                { $0.projectFlows[0].folder += "-different" },
+                { $0.projectFlows[0].createdAt.addTimeInterval(1) },
+                { $0.projectFlows[0].roomID = UUID() },
+                { $0.rooms[room].projectID = UUID() },
+                { $0.rooms[room].id = UUID() },
+                { $0.rooms[room].readFolder += "-different" },
+                { $0.rooms.remove(at: room) },
+                { $0.rooms.append(f.room) },
+                { $0.projectFlows.append(f.flow) },
+                { $0.projectFlows.append(ProjectFlow(title: "Another", folder: f.flow.folder, members: [])) }
+            ]
+            for change in changes {
+                var conflicting = state
+                change(&conflicting)
+                XCTAssertThrowsError(try f.store.verifyRecycledProject(f.held, in: conflicting, restoring: true))
+            }
+            XCTAssertEqual(try Data(contentsOf: record(f.flow.id)), sealed)
+            XCTAssertEqual(try Data(contentsOf: f.held.location.appendingPathComponent("draft.txt")), draft)
+            XCTAssertFalse(fm.fileExists(atPath: f.original.path))
+        }
+    }
+
+    func testAnUnverifiedSlotCannotExposeAnotherProjectsCardOrAuthorizeDismissal() throws {
+        let good = try deleted(legacy: true)
+        let bad = try deleted()
+        let saved = try good.store.load()
+        let journal = good.store.projectJournal
+        let damaged = bad.held.location.deletingLastPathComponent().appendingPathComponent("receipt.json")
+        let bytes = try Data(contentsOf: damaged)
+        try Data([0]).write(to: damaged)
+        XCTAssertEqual(try bin.listing().items.map(\.id), [good.held.id])
+        XCTAssertEqual(try bin.listing().unavailable.count, 1)
+        let pending = try journal.pending(in: saved)
+        XCTAssertFalse(pending.contains { $0.id == good.flow.id })
+        XCTAssertFalse(pending.contains { $0.canDismiss || $0.copies != nil })
+        XCTAssertTrue(fm.fileExists(atPath: record(bad.flow.id).path))
+        let cleanup = try XCTUnwrap(good.store.verifyRecycledProject(good.held, in: saved, restoring: false))
+        try bin.remove(good.held.id)
+        try cleanup.finish()
+        XCTAssertFalse(fm.fileExists(atPath: record(good.flow.id).path))
+        XCTAssertEqual(try Data(contentsOf: damaged), Data([0]))
+        let other = try Data(contentsOf: record(bad.flow.id))
+        XCTAssertThrowsError(try journal.begin(bad.flow, room: bad.room))
+        XCTAssertEqual(try Data(contentsOf: record(bad.flow.id)), other)
+        try bytes.write(to: damaged)
+        XCTAssertTrue(try journal.pending(in: saved).isEmpty)
+    }
+
+    func testSuccessfulEraseDoesNotRetireANewerSealedReceiptForTheSameProject() throws {
         let f = try deleted()
-        let saved = try f.store.load()
-        let journal = f.store.projectJournal
-        // Simulate interruption after the permanent action renamed the payload.
-        let partial = f.held.location.deletingLastPathComponent().appendingPathComponent("removing", isDirectory: true)
-        try fm.moveItem(at: f.held.location, to: partial)
-        let current = try XCTUnwrap(bin.contents(includeSizes: false).first)
-        XCTAssertFalse(current.canRestore)
-        XCTAssertTrue(try journal.pending(in: saved).isEmpty)
-        XCTAssertThrowsError(try bin.restore(current.id))
-        try f.store.verifyRecycledProject(current, in: saved, restoring: false)
-        try bin.remove(current.id)
-        let gone = try XCTUnwrap(journal.pending(in: saved).first)
-        XCTAssertTrue(gone.canDismiss)
-        XCTAssertNil(gone.copies)
-        try journal.dismiss(gone, in: saved)
+        let file = record(f.flow.id)
+        let cleanup = try XCTUnwrap(f.store.verifyRecycledProject(f.held, in: f.store.load(), restoring: false))
+        try bin.remove(f.held.id)
+        let protector = BackupTestProtector()
+        let original = try protector.open(Data(contentsOf: file))
+        var decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [String: Any])
+        var flow = try XCTUnwrap(decoded["flow"] as? [String: Any])
+        flow["title"] = "another receipt"
+        decoded["flow"] = flow
+        let replacement = try protector.seal(JSONSerialization.data(withJSONObject: decoded))
+        try replacement.write(to: file)
+        XCTAssertThrowsError(try cleanup.finish())
+        XCTAssertEqual(try Data(contentsOf: file), replacement)
+    }
+
+    func testOnlyTheSelectedDataRootMayBeAJunctionDuringProjectRecovery() throws {
+        let f = try deleted()
+        let alias = root.appendingPathComponent("selected-data", isDirectory: true)
+        try WindowsFileFixture.junction(at: alias, to: data)
+        let store = try LocalStateStore(root: alias, protector: BackupTestProtector())
+        let archive = try store.restore(from: f.backup)
+        let selected = WorkspaceRecycleBin(root: alias)
+        let item = try XCTUnwrap(selected.contents().first)
+        let parent = data.appendingPathComponent("flows", isDirectory: true)
+        let moved = root.appendingPathComponent("outside", isDirectory: true)
+        try fm.moveItem(at: parent, to: moved)
+        try WindowsFileFixture.junction(at: parent, to: moved)
+        XCTAssertThrowsError(try store.verifyRecycledProject(item, in: archive, restoring: true))
+        XCTAssertEqual(try Data(contentsOf: item.location.appendingPathComponent("draft.txt")), draft)
+        try WorkspaceCopies().remove(parent)
+        try fm.moveItem(at: moved, to: parent)
+        let cleanup = try XCTUnwrap(store.verifyRecycledProject(item, in: archive, restoring: true))
+        try selected.restore(item.id)
+        try cleanup.finish()
         XCTAssertFalse(fm.fileExists(atPath: record(f.flow.id).path))
-        XCTAssertTrue(try journal.pending(in: saved).isEmpty)
+        XCTAssertEqual(try Data(contentsOf: f.original.appendingPathComponent("draft.txt")), draft)
     }
 
     func testStaleDismissalAndAnotherDeletionCannotDiscardTheOnlyRecoveryRecord() throws {

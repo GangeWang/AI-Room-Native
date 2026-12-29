@@ -5,10 +5,10 @@ import Foundation
 
 /// An external tool inherits a normal working directory. The extended paths
 /// used by our own file APIs cannot help tools that use traditional Win32 paths.
-struct WindowsCopyBudget: LocalizedError, Equatable {
+package struct WindowsCopyBudget: LocalizedError, Equatable {
     let file: String
     let excess: Int
-    var errorDescription: String? { FailureNote.copyPathTooLong.text(String(excess), file) }
+    package var errorDescription: String? { FailureNote.copyPathTooLong.text(String(excess), file) }
 
     /// For an existing copy, only the actual child directory matters here.
     /// Never re-scan old files as a condition of opening or undoing a round.

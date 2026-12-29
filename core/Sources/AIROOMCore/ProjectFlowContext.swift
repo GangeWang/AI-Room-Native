@@ -1,4 +1,7 @@
 import Foundation
+#if os(Windows)
+import AIROOMFiles
+#endif
 
 /// The saved projects as every part of a project flow reads and changes them.
 @MainActor
@@ -8,9 +11,41 @@ extension ProjectFlowRecords {
     var memberNames: [MemberID: String] { MemberPersona.names(in: archive) }
     func flowIndex(_ id: UUID) -> Int? { archive.projectFlows.firstIndex { $0.id == id } }
     func flowWorkspace(_ id: UUID) -> ProjectWorkspace? {
-        // Opening a workspace can create its directories, even for a preview.
+        // Opening a workspace for execution may create its directories.
         guard state.storageAvailable, let store = state.persistence else { return nil }
         return try? ProjectWorkspace(root: store.root, flowID: id)
+    }
+
+    #if os(Windows)
+    /// Opening an acceptance card after a state restore must leave the original
+    /// project location vacant for the copy still in AI Room Trash. Reading
+    /// does not create the project, reserve a name or initialize either stage.
+    private func existingRound(_ id: UUID, round: UUID) throws -> WorkspaceStaging? {
+        guard state.storageAvailable, let store = state.persistence else { throw WorkspaceError.invalidPhase }
+        let project = try WorkspacePaths.project(store.root, id)
+        let storage = WorkspacePaths.stages(in: project, tasks: false)
+        let location = try WorkspacePaths.resolve(storage, round)
+        guard try TransactionFiles().entry(at: location) != nil else { return nil }
+        return WorkspaceStaging(reading: storage, copies: WorkspaceCopies(), shortNames: true)
+    }
+    #endif
+
+    func reportedChanges(_ id: UUID, round: FlowRound) -> [FileChange] {
+        #if os(Windows)
+        do { return try existingRound(id, round: round.id)?.changes(id: round.id) ?? round.changes }
+        catch { return [] }
+        #else
+        guard let workspace = flowWorkspace(id) else { return [] }
+        return workspace.hasRound(round.id) ? workspace.roundChanges(round.id) : round.changes
+        #endif
+    }
+
+    func reportedPreview(_ id: UUID, round: UUID, path: String) -> (before: String, after: String)? {
+        #if os(Windows)
+        return try? existingRound(id, round: round)?.preview(id: round, file: path)
+        #else
+        return try? flowWorkspace(id)?.preview(round: round, path: path)
+        #endif
     }
 
     func task(_ id: UUID, _ taskID: UUID) -> FlowTask? {

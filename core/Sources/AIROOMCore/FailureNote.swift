@@ -79,7 +79,7 @@ package enum FailureNote: String, NoteTemplate {
     case copyInsideProject = "專案與工作副本存放位置不能互相包含"
     case copyExists = "已有同一工作區，拒絕覆寫"
     case copyTooLarge = "專案超出安全複製限制：%@"
-    case copyPathTooLong = "Windows 工作副本路徑過長，請將路徑縮短至少 %@ 個 UTF-16 碼元再試。檔案：%@"
+    case copyPathTooLong = "Windows 工作副本路徑超出上限 %@ 個字元，請縮短路徑後再試。檔案：%@"
     case copyMissing = "找不到工作區：%@"
     case originalChanged = "原資料夾已有異動，未寫入：%@"
     case copyUnreported = "這一輪的副本有報告沒列出的改動，沒有寫入。請駁回，讓成員重新整理：%@"

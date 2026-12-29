@@ -54,12 +54,13 @@ public enum WindowsRecycleFiles {
     }
 
     private final class Pin {
+        enum LinkUse { case refuse, rootJunction, unlinkLeaf }
         let handle: HANDLE
         let stamp: Stamp
         let reparse: Bool
         let info: BY_HANDLE_FILE_INFORMATION
 
-        init(_ path: Name, access: DWORD, share: DWORD, allowLeafLink: Bool = false) throws {
+        init(_ path: Name, access: DWORD, share: DWORD, linkUse: LinkUse = .refuse) throws {
             let raw = (path + [0]).withUnsafeBufferPointer {
                 CreateFileW($0.baseAddress!, access, share, nil, DWORD(OPEN_EXISTING),
                             DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL), nil)
@@ -73,9 +74,10 @@ public enum WindowsRecycleFiles {
                 let link = flags & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0
                 if link {
                     var tag = FILE_ATTRIBUTE_TAG_INFO()
-                    guard allowLeafLink,
+                    guard linkUse != .refuse,
                           GetFileInformationByHandleEx(raw, FileAttributeTagInfo, &tag, DWORD(MemoryLayout<FILE_ATTRIBUTE_TAG_INFO>.size)),
-                          tag.ReparseTag == 0xA000_0003 || tag.ReparseTag == 0xA000_000C else { throw Failure.unsafe }
+                          tag.ReparseTag == 0xA000_0003 || (linkUse == .unlinkLeaf && tag.ReparseTag == 0xA000_000C)
+                    else { throw Failure.unsafe }
                 }
                 stamp = try Stamp(raw, attributes: flags)
                 reparse = link
@@ -94,16 +96,27 @@ public enum WindowsRecycleFiles {
     /// Open every ancestor in order without sharing delete, keeping all of
     /// them alive until the operation on the child has completed.
     public static func withDirectory<T>(_ folder: URL, _ action: (Stamp) throws -> T) throws -> T {
+        try pinned(folder, rootJunctions: false) { pins in try action(pins[pins.count - 1].stamp) }
+    }
+
+    private static func pinned<T>(_ folder: URL, rootJunctions: Bool, _ action: ([Pin]) throws -> T) throws -> T {
         let rules = PathRules.windows
         guard folder.isFileURL, !folder.absoluteURL.path(percentEncoded: true).contains("%00"),
               let (drive, parts) = rules.rooted(folder.path), !drive.hasPrefix("//"),
-              !parts.isEmpty, parts.allSatisfy(rules.isPlainName) else { throw Failure.unsafe }
+              (rootJunctions || !parts.isEmpty), parts.allSatisfy(rules.isPlainName) else { throw Failure.unsafe }
         var pins: [Pin] = []
         func lock(_ path: String) throws {
-            let pin = try Pin(Name(path.utf16), access: DWORD(FILE_LIST_DIRECTORY) | DWORD(FILE_READ_ATTRIBUTES),
-                              share: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE))
+            let access = DWORD(FILE_LIST_DIRECTORY) | DWORD(FILE_READ_ATTRIBUTES)
+            let pin = try Pin(Name(path.utf16), access: access, share: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE),
+                              linkUse: rootJunctions ? .rootJunction : .refuse)
             guard pin.stamp.directory else { throw Failure.unsafe }
             pins.append(pin)
+            if pin.reparse {
+                // Prevent changing the mount point in place as well as renaming it.
+                let frozen = try Pin(Name(path.utf16), access: access, share: DWORD(FILE_SHARE_READ), linkUse: .rootJunction)
+                guard frozen.reparse, frozen.stamp == pin.stamp else { throw Failure.unsafe }
+                pins.append(frozen)
+            }
         }
         var path = "\\\\?\\" + rules.native(drive)
         try lock(path)
@@ -112,7 +125,59 @@ public enum WindowsRecycleFiles {
             try lock(path)
             path += "\\"
         }
-        return try withExtendedLifetime(pins) { try action(pins[pins.count - 1].stamp) }
+        return try withExtendedLifetime(pins) { try action(pins) }
+    }
+
+    /// A selected data root or an external project's ancestor may be a local
+    /// junction. Resolve *only* that prefix. Hold both the spelling selected
+    /// by the user and the physical target through the operation.
+    public static func withResolvedRoot<T>(_ root: URL, _ action: (URL) throws -> T) throws -> T {
+        try pinned(root, rootJunctions: true) { pins in
+            guard pins.contains(where: \.reparse) else { return try action(root) }
+            guard let path = WindowsLandingPath.of(root.path), !path.hasPrefix("//") else { throw Failure.unsafe }
+            let actual = URL(fileURLWithPath: path, isDirectory: true)
+            return try withDirectory(actual) { current in
+                guard let last = pins.last, last.reparse || last.stamp == current,
+                      WindowsLandingPath.of(root.path)?.utf16.elementsEqual(path.utf16) == true else { throw Failure.unsafe }
+                return try action(actual)
+            }
+        }
+    }
+
+    private static func relativeNames(_ folder: URL, under root: URL) throws -> [String] {
+        let rules = PathRules.windows
+        guard folder.isFileURL, !folder.absoluteURL.path(percentEncoded: true).contains("%00") else { throw Failure.unsafe }
+        let path = folder.path.replacingOccurrences(of: "\\", with: "/")
+        let prefix = root.path.replacingOccurrences(of: "\\", with: "/")
+        if path.utf16.elementsEqual(prefix.utf16) { return [] }
+        guard let tail = rules.relative(path, to: prefix) else { throw Failure.unsafe }
+        let parts = rules.names(in: tail)
+        guard !parts.isEmpty, parts.allSatisfy(rules.isPlainName) else { throw Failure.unsafe }
+        return parts
+    }
+
+    /// The app owns the remainder, including .airoom-wip, the bin, the slot
+    /// and all receipt parents. Never canonicalize a link in that remainder.
+    public static func withDirectory<T>(_ folder: URL, under root: URL, _ action: (Stamp) throws -> T) throws -> T {
+        let parts = try relativeNames(folder, under: root)
+        return try withResolvedRoot(root) { actual in
+            let directory = parts.reduce(actual) { $0.appendingPathComponent($1, isDirectory: true) }
+            return try withDirectory(directory, action)
+        }
+    }
+
+    /// The existing private writer requires a physical route and checks its
+    /// owner-only ACL itself. Keep the original spelling in the resulting URL.
+    public static func writeReceipt(_ data: Data, named name: String, in folder: URL, under root: URL,
+                                    request: Foundation.UUID) throws -> URL {
+        let parts = try relativeNames(folder, under: root)
+        guard !parts.isEmpty else { throw Failure.unsafe }
+        return try withResolvedRoot(root) { actual in
+            let directory = parts.reduce(actual) { $0.appendingPathComponent($1, isDirectory: true) }
+            let writer = WindowsPrivateFiles(retaining: directory)
+            _ = try writer.write(data, named: name, in: directory, request: request)
+            return folder.appendingPathComponent(request.uuidString, isDirectory: true).appendingPathComponent(name, isDirectory: false)
+        }
     }
 
     /// All operations on a child are performed inside its pinned parent.
@@ -257,7 +322,7 @@ public enum WindowsRecycleFiles {
         func visit(_ path: Name, unlink: Bool) throws {
             for component in try WindowsTree.names(in: path) {
                 let child = path + [92] + component
-                let entry = try Pin(child, access: access, share: DWORD(FILE_SHARE_READ), allowLeafLink: true)
+                let entry = try Pin(child, access: access, share: DWORD(FILE_SHARE_READ), linkUse: .unlinkLeaf)
                 try withExtendedLifetime(entry) {
                     if unlink {
                         guard checked[child] == entry.stamp else { throw Failure.unsafe }

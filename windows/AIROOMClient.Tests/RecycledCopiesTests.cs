@@ -26,6 +26,44 @@ public sealed class RecycledCopiesTests
     static Task<bool> UnexpectedDialog(Item _) => throw new InvalidOperationException("No question expected");
 
     [Fact]
+    public async Task AnUnverifiedEntryIsVisibleButCannotBeRestoredDeletedOrRetried()
+    {
+        var copies = await Ready();
+        var unavailable = Second with { Path = Second.Location, CanRestore = false, Date = "",
+            UnavailableNotice = "Verify this location before using it." };
+        await copies.Refresh(() => Task.FromResult<Item[]?>([First, unavailable]));
+        Assert.Equal(1, copies.UnavailableCount);
+        Assert.Equal(0, copies.RetainedCount);
+        copies.Select(1);
+        Assert.Same(unavailable, copies.Selected);
+        Assert.Null(await copies.Decide(false, () => true, UnexpectedDialog, UnexpectedSend));
+        Assert.Null(await copies.Decide(true, () => true, UnexpectedDialog, UnexpectedSend));
+        Assert.Null(await copies.Decide(false, () => true, UnexpectedDialog, UnexpectedSend, retry: true));
+        copies.Select(0);
+        Assert.True(await copies.Decide(false, () => true, _ => Task.FromResult(true), (call, request) =>
+        {
+            Assert.Equal("settings.recycleRestore", call);
+            Assert.Equal(First.Id, request.Id);
+            return Task.FromResult(true);
+        }));
+    }
+
+    [Fact]
+    public async Task MixedUnavailableAndActionableFieldsInvalidateTheReply()
+    {
+        var row = Second with { Path = Second.Location, CanRestore = false, Date = "", UnavailableNotice = "Check this item." };
+        foreach (var bad in new[] { row with { RetainedNotice = "Kept" }, row with { Date = First.Date },
+                     row with { CanRestore = true }, row with { UnavailableNotice = " " }, row with { SizeBytes = 1L },
+                     row with { Location = First.Path } })
+        {
+            var copies = await Ready();
+            await copies.Refresh(() => Task.FromResult<Item[]?>([First, bad]));
+            Assert.Null(copies.Items);
+            Assert.Null(copies.Selected);
+        }
+    }
+
+    [Fact]
     public async Task AKeptSnapshotOnlyOffersOneRetryAndUsesTheDisplayedTicket()
     {
         var rows = HostView.Read<Item[]>(JsonSerializer.SerializeToElement(new[] {

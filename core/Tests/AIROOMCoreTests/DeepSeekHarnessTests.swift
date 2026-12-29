@@ -146,12 +146,24 @@ final class DeepSeekHarnessTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         try Data("x".utf8).write(to: dir.appendingPathComponent("project/a.txt"))
         var script = dir.appendingPathComponent("dsh")
+        #if os(Windows)
+        // Git Bash may print the same directory as /tmp or /c/…/Temp.
+        // Ask the child for its actual Windows path, including for the cleanup check.
+        let source = """
+        #!/usr/bin/python3 -I
+        import json, os, sys
+        sys.stdin.read()
+        print(json.dumps({"type":"session","sessionId":"s","cwd":os.getcwd()}))
+        print(json.dumps({"type":"final","text":os.getcwd()}))
+        """
+        #else
         let source = """
         #!/bin/sh
         cat > /dev/null
         echo '{"type":"session","sessionId":"s","cwd":"/tmp"}'
         echo "{\\"type\\":\\"final\\",\\"text\\":\\"$(pwd -P)\\"}"
         """
+        #endif
         try Data(source.utf8).write(to: script)
         script = try TestProgram.startable(script)
         let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())

@@ -13,6 +13,7 @@ final class RecycleSettings {
         let canRestore: Bool
         let sizeBytes: Int64?
         let retainedNotice: String?
+        var unavailableNotice: String?
     }
 
     private let host: WorkstationHost
@@ -83,9 +84,9 @@ final class RecycleSettings {
         let formatter = ISO8601DateFormatter()
         do {
             let waiting = try bin.retainedOnOpen()
-            let copies = try bin.contents()
+            let listing = try bin.listing()
             var offered: [UUID: WorkspaceRecycleBin.Item] = [:]
-            var rows = copies.map { item in
+            var rows = listing.items.map { item in
                 let key = UUID()
                 offered[key] = item
                 return Row(id: key, path: PathRules.windows.native(item.original.path),
@@ -94,6 +95,15 @@ final class RecycleSettings {
                            retainedNotice: nil)
             }
             displayed = offered
+            for location in listing.unavailable {
+                // A display-only ID never enters either action table.
+                let path = PathRules.windows.native(location.path)
+                let notice = HostWords(host).pick(
+                    "這筆回收紀錄或儲存位置無法核對。請檢查下列位置或重新連接磁碟後重新讀取。無法還原或永久刪除這筆項目。",
+                    "This record or its storage location could not be verified. Check the location or reconnect the drive and refresh. This item cannot be restored or deleted.")
+                rows.append(Row(id: UUID(), path: path, location: path, date: "", canRestore: false,
+                                sizeBytes: nil, retainedNotice: nil, unavailableNotice: notice))
+            }
             for pending in waiting {
                 let ticket = UUID()
                 retained[ticket] = pending
@@ -121,8 +131,9 @@ final class RecycleSettings {
                   item.location.path.utf16.elementsEqual(seen.location.path.utf16),
                   item.date == seen.date, item.canRestore == seen.canRestore else { throw changed() }
             guard let store = host.state.persistence else { throw changed() }
+            let cleanup: RecycledProjectCleanup?
             do {
-                try store.verifyRecycledProject(item, in: host.state.archive, restoring: restore)
+                cleanup = try store.verifyRecycledProject(item, in: host.state.archive, restoring: restore)
             } catch {
                 throw HostError("recycleProjectChanged", HostWords(host).pick(
                     "無法核對專案的復原紀錄，或已有相同專案。已保留副本，請先檢查專案及復原清單。",
@@ -136,6 +147,12 @@ final class RecycleSettings {
                 }
             } else {
                 try bin.remove(item.id)
+            }
+            do { try cleanup?.finish() }
+            catch {
+                throw HostError("recycleRecordPending", HostWords(host).pick(
+                    "副本已處理，專案復原紀錄未能清除。請重新整理專案清單。",
+                    "The copy was processed but its recovery record could not be cleared. Refresh the project list."))
             }
         } catch { throw failure(error) }
     }
@@ -164,7 +181,7 @@ final class RecycleSettings {
             }
             return HostError("recycleDeskChanged", message)
         }
-        let reason = error as? WorkspaceRecycleBin.Failure ?? .unavailable
+        let reason = WindowsRecycleFiles.failure(error)
         let message = switch reason {
         case .unsafe:
             words.pick("無法確認這份副本的身分或位置，請檢查後重新讀取。", "Could not verify this copy or its location. Check the folder and refresh.")

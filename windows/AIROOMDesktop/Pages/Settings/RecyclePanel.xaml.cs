@@ -38,8 +38,8 @@ public sealed partial class RecyclePanel : UserControl
         AutomationProperties.SetName(Copies, T.Of("回收區項目", "Items in AI Room Trash"));
         OriginalTitle.Text = T.Of("原位置", "Original location");
         StoredTitle.Text = T.Of("回收區位置", "Location in AI Room Trash");
-        ProjectHint.Text = T.Of("若還原的是整份專案副本，請再到專案頁的復原清單，復原專案和會議室。",
-            "After restoring all copies of a project, use the recovery list on the Projects page to recover the project and its room.");
+        ProjectHint.Text = T.Of("還原整份專案副本後，若專案頁還沒有這個專案，請從該頁的復原清單復原專案和會議室。",
+            "After restoring all copies of a project, check the Projects page. If the project is missing, use the recovery list there to recover it and its room.");
         CannotRestore.Text = T.Of("這筆項目無法還原。請先檢查留下的內容，再決定是否永久刪除。",
             "This item cannot be restored. Check what remains before deciding whether to delete it permanently.");
         RestoreButton.Content = T.Of("還原到原位置…", "Restore to original location…");
@@ -90,6 +90,8 @@ public sealed partial class RecyclePanel : UserControl
         };
         if (copies.RetainedCount is > 0)
             StatusText.Text += T.Of($" · 其中 {copies.RetainedCount} 筆原地保留", $" · {copies.RetainedCount} kept in place");
+        if (copies.UnavailableCount is > 0)
+            StatusText.Text += T.Of($" · {copies.UnavailableCount} 筆無法核對", $" · {copies.UnavailableCount} unverified");
         CapacityWarning.Visibility = copies.Warn ? Visibility.Visible : Visibility.Collapsed;
         ShowSelection();
     }
@@ -100,23 +102,27 @@ public sealed partial class RecyclePanel : UserControl
         ShowSelection();
     }
 
-    static string When(Item item) => item.IsRetained ? T.Of("原地保留", "Kept in place") : SettingsWords.Moment(item.RecycledAt!.Value);
+    static string When(Item item) => item.IsUnavailable ? T.Of("無法核對", "Unverified")
+        : item.IsRetained ? T.Of("原地保留", "Kept in place") : SettingsWords.Moment(item.RecycledAt!.Value);
 
     void ShowSelection()
     {
         bool retained = copies.Selected is { IsRetained: true };
-        RecycledText.Text = copies.Selected is { } item ? (retained ? "" : T.Of("回收時間 ", "Moved on ")) + When(item) + " · " + item.Size : "";
+        bool unavailable = copies.Selected is { IsUnavailable: true };
+        RecycledText.Text = copies.Selected is { } item ? (retained || unavailable ? "" : T.Of("回收時間 ", "Moved on ")) + When(item) + " · " + item.Size : "";
+        OriginalTitle.Visibility = OriginalText.Visibility = unavailable ? Visibility.Collapsed : Visibility.Visible;
         OriginalText.Text = copies.Selected?.Path ?? "";
         StoredText.Text = copies.Selected?.Location ?? "";
         Details.Visibility = copies.Selected is null ? Visibility.Collapsed : Visibility.Visible;
         StoredTitle.Visibility = StoredText.Visibility = retained ? Visibility.Collapsed : Visibility.Visible;
-        RetainedNotice.Text = copies.Selected?.RetainedNotice ?? "";
-        RetainedNotice.Visibility = RetryButton.Visibility = retained ? Visibility.Visible : Visibility.Collapsed;
-        CannotRestore.Visibility = copies.Selected is { CanRestore: false, IsRetained: false } ? Visibility.Visible : Visibility.Collapsed;
+        RetainedNotice.Text = copies.Selected?.UnavailableNotice ?? copies.Selected?.RetainedNotice ?? "";
+        RetainedNotice.Visibility = retained || unavailable ? Visibility.Visible : Visibility.Collapsed;
+        RetryButton.Visibility = retained ? Visibility.Visible : Visibility.Collapsed;
+        CannotRestore.Visibility = copies.Selected is { CanRestore: false, IsRetained: false, IsUnavailable: false } ? Visibility.Visible : Visibility.Collapsed;
         ProjectHint.Visibility = copies.Selected is { CanRestore: true } ? Visibility.Visible : Visibility.Collapsed;
         RetryButton.IsEnabled = retained && copies.Available && !copies.Busy;
-        DeleteButton.Visibility = RestoreButton.Visibility = retained ? Visibility.Collapsed : Visibility.Visible;
-        DeleteButton.IsEnabled = !retained && copies.Selected is not null && copies.Available && !copies.Busy;
+        DeleteButton.Visibility = RestoreButton.Visibility = retained || unavailable ? Visibility.Collapsed : Visibility.Visible;
+        DeleteButton.IsEnabled = !retained && !unavailable && copies.Selected is not null && copies.Available && !copies.Busy;
         RestoreButton.IsEnabled = DeleteButton.IsEnabled && copies.Selected is { CanRestore: true };
     }
 
@@ -168,7 +174,7 @@ public sealed partial class RecyclePanel : UserControl
                 refresh = true;
             }
         }
-        catch (HostException error) { station.Refuse(Workstation.Words(error)); refresh = retry; }
+        catch (HostException error) { station.Refuse(Workstation.Words(error)); refresh = retry || error.Code == "recycleRecordPending"; }
         finally { Render(); }
         if (refresh) await Refresh();
     }

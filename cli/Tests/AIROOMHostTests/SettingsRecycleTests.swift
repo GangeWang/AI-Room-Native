@@ -12,6 +12,7 @@ final class SettingsRecycleTests: XCTestCase {
         let canRestore: Bool
         let sizeBytes: Int64?
         let retainedNotice: String?
+        let unavailableNotice: String?
         var answer: [String: String] { ["id": id.uuidString.lowercased()] }
     }
 
@@ -382,6 +383,33 @@ final class SettingsRecycleTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: owner), Data([9]))
         XCTAssertEqual(try WorkspaceRecycleBin(root: bench.root).contents().count, 2)
+    }
+
+    func testUnreadableEntryIsVisibleButNeverGetsAnActionTicket() async throws {
+        let bench = try await SettingsBench(SampleTestCase.empty())
+        defer { bench.remove() }
+        let good = try discard(bench)
+        let bin = WorkspaceRecycleBin(root: bench.root)
+        let bad = try move(bench)
+        let damaged = try XCTUnwrap(bin.contents().first { $0.original.path == bad.path })
+        let slot = damaged.location.deletingLastPathComponent()
+        let receipt = slot.appendingPathComponent("receipt.json")
+        try Data("not a receipt".utf8).write(to: receipt)
+        for call in ["settings.recycleDelete", "settings.recycleRestore", "settings.recycleRetry"] {
+            let rows = try await list(bench)
+            XCTAssertEqual(rows.count, 3)
+            let blocked = try XCTUnwrap(rows.first { $0.unavailableNotice != nil })
+            XCTAssertEqual(blocked.location, slot.path.replacingOccurrences(of: "/", with: "\\"))
+            XCTAssertFalse(blocked.canRestore)
+            XCTAssertNil(blocked.retainedNotice)
+            let reason = await bench.refusal(call, blocked.answer)
+            XCTAssertEqual(reason, "recycleChanged")
+        }
+        let active = try await selected(bench, good.stage)
+        try await bench.call("settings.recycleRestore", active.answer)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: good.stage.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: damaged.location.path))
+        XCTAssertEqual(try Data(contentsOf: receipt), Data("not a receipt".utf8))
     }
 
     func testInProgressDeletionInvalidatesBothOldButtonsAndNeverOffersPartialRestore() async throws {

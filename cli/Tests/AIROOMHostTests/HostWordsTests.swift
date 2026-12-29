@@ -215,6 +215,26 @@ final class HostWordsTests: SampleTestCase {
         }
     }
 
+    #if os(Windows)
+    func testWorkingCopyLengthExplainsCharactersWithoutTranslatingTheFileName() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-length-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let name = #"E:\this Mac\to Trash\茶🍵"#
+        for language in [InterfaceLanguage.zhTW, .english] {
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            for count in [1, 3] {
+                let text = HostWords(host).error(WindowsCopyBudget(file: name, excess: count))
+                let expected = language == .english ? (count == 1 ? "1 character too long" : "3 characters too long") : "\(count) 個字元"
+                XCTAssertTrue(text.contains(expected), text)
+                XCTAssertTrue(text.hasSuffix(name), text)
+                XCTAssertFalse(text.contains("UTF-16"), text)
+            }
+        }
+    }
+    #endif
+
     func testTheGitDirectoryWarningNamesThePathAndExplainsTheDeletionRisk() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-words-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }

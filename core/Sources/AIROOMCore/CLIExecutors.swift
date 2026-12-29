@@ -16,11 +16,11 @@ package struct CLIExecutors {
         self.init(codex: CodexAppServerRunner(renderer: pdfRenderer), zcode: ZCodeCLI(inspector: inspector))
     }
 
-    init(codex: CodexAppServerRunner, stream: CLIStream = .system, zcode: ZCodeCLI,
+    init(codex: CodexAppServerRunner, stream: CLIStream = .system, zcode: ZCodeCLI, deepSeekTemporary: URL? = nil,
          resolve: @escaping (Executor, NativeSettings) throws -> URL = { try CommandPlan.resolveExecutable(agent: $0, settings: $1) }) {
         self.codex = codex
         self.resolve = resolve
-        let deepSeek = DeepSeekCLI(stream: stream)
+        let deepSeek = DeepSeekCLI(stream: stream, temporary: deepSeekTemporary)
         select = { executor in
             switch executor {
             case .codex: return .appServer // Native asynchronous App Server, with its own staging.
@@ -49,7 +49,7 @@ package struct CLIExecutors {
 
 protocol StagedCLI: Sendable {
     var agent: Executor { get }
-    func copy(for attempt: CLIAttempt) -> CLICopy
+    func copy(for attempt: CLIAttempt) throws -> CLICopy
     func run(_ attempt: CLIAttempt, in folder: URL) throws -> CLIRunResult
 }
 
@@ -65,19 +65,25 @@ final class CLICopy {
     private let release: () -> Void
     #if os(Windows)
     private let compact: Bool
-    private let resuming: Bool
+    private let isDeepSeek: Bool
+    let rememberSession: (String) -> Bool
     private var owned: TransactionFiles.Entry?
     #endif
 
     init(temporary: URL = FileManager.default.temporaryDirectory, deepSeekKey: String? = nil,
-         resuming: Bool = false, release: @escaping () -> Void = {}) {
+         alternate: UInt8 = 0, rememberSession: @escaping (String) -> Bool = { _ in true },
+         release: @escaping () -> Void = {}) {
         let id = deepSeekKey == nil ? UUID() : DeepSeekHarness.stableCopyID
         let previous = deepSeekKey.map { "airoom-readonly-dsh-\($0)" }
         #if os(Windows)
         // dsh binds a saved session to its original directory. Keep the entire old path
         // whenever Windows could have started a session there, not just its hash.
-        self.resuming = resuming
-        if let previous, WindowsWorkingDirectoryLimit(temporary.appendingPathComponent(previous)
+        self.rememberSession = rememberSession
+        isDeepSeek = deepSeekKey != nil
+        if alternate > 0, let deepSeekKey {
+            compact = true
+            storage = temporary.appendingPathComponent("ad\(alternate)-\(deepSeekKey)", isDirectory: true)
+        } else if let previous, WindowsWorkingDirectoryLimit(temporary.appendingPathComponent(previous)
             .appendingPathComponent(id.uuidString).appendingPathComponent("work")) == nil {
             compact = false
             storage = temporary.appendingPathComponent(previous, isDirectory: true)
@@ -94,21 +100,38 @@ final class CLICopy {
         self.release = release
     }
 
-    func prepare(source: URL, cancellation: CLIRunCancellation) throws -> URL {
-        #if os(Windows)
+    #if os(Windows)
+    /// Never adopt a directory that another process or an interrupted request left behind.
+    func reserve(source: URL, cancellation: CLIRunCancellation) throws -> Bool {
         try cancellation.check()
+        let files = TransactionFiles()
+        guard try files.entry(at: storage) == nil else { return false }
         let copies = WorkspaceCopies()
         let staging = WorkspaceStaging(reading: storage, copies: copies, shortNames: compact)
         try WindowsCopyBudget.check(directory: staging.workingDirectory(id))
         guard !copies.overlaps(source, storage) else { throw WorkspaceError.unsafeFile(FailureNote.copyInsideProject.text()) }
-        let files = TransactionFiles()
-        guard try files.entry(at: storage) == nil else { throw WorkspaceError.unsafeFile(storage.path) }
-        try files.createPrivateDirectory(storage)
+        do { try files.createPrivateDirectory(storage) }
+        catch {
+            if try files.entry(at: storage) != nil { return false }
+            throw error
+        }
         guard let entry = try files.entry(at: storage), entry.kind == .directory else { throw WorkspaceError.unsafeFile(storage.path) }
         owned = entry
-        // Resuming a usable legacy dsh session must not reject its existing deep files.
+        return true
+    }
+    #endif
+
+    func prepare(source: URL, cancellation: CLIRunCancellation) throws -> URL {
+        #if os(Windows)
+        if owned == nil, try !reserve(source: source, cancellation: cancellation) {
+            throw WorkspaceError.unsafeFile(storage.path)
+        }
+        guard let owned, try TransactionFiles().entry(at: storage) == owned else { throw WorkspaceError.unsafeFile(storage.path) }
+        // dsh can read long children in both the original and alternate folders.
+        // reserve() always enforces the process working directory limit.
+        let staging = WorkspaceStaging(reading: storage, copies: WorkspaceCopies(), shortNames: compact)
         return try staging.prepareChecked(id: id, source: source, checkCancellation: cancellation.check,
-                                          checkChildPaths: compact || !resuming, beforeReplacing: {})
+                                          checkChildPaths: !isDeepSeek)
         #else
         return try WorkspaceStaging(storage: storage).prepare(id: id, source: source, checkCancellation: cancellation.check)
         #endif
@@ -132,17 +155,30 @@ private final class DeepSeekCLI: StagedCLI, @unchecked Sendable {
     let agent = Executor.deepseek
     private let stream: CLIStream
 
-    init(stream: CLIStream) { self.stream = stream }
-
+    #if os(Windows)
+    private let copies: WindowsDeepSeekCopies
+    #else
     private let lock = NSLock()
     private var active: Set<String> = []
+    #endif
 
-    func copy(for attempt: CLIAttempt) -> CLICopy {
+    init(stream: CLIStream, temporary: URL?) {
+        self.stream = stream
+        #if os(Windows)
+        copies = WindowsDeepSeekCopies(temporary: temporary ?? FileManager.default.temporaryDirectory)
+        #endif
+    }
+
+    func copy(for attempt: CLIAttempt) throws -> CLICopy {
+        #if os(Windows)
+        return try copies.reserve(for: attempt)
+        #else
         let key = DeepSeekHarness.copyKey(member: attempt.member, folder: attempt.cwd)
         guard lock.withLock({ active.insert(key).inserted }) else { return CLICopy() }
-        return CLICopy(deepSeekKey: key, resuming: attempt.options.session?.resumeID != nil) { [self] in
+        return CLICopy(deepSeekKey: key, release: { [self] in
             lock.withLock { _ = active.remove(key) }
-        }
+        })
+        #endif
     }
 
     func run(_ attempt: CLIAttempt, in folder: URL) throws -> CLIRunResult {

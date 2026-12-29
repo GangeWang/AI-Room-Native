@@ -70,6 +70,71 @@ final class WindowsCommandRetirementTests: XCTestCase {
         try await checkRoundTrip(300, legacy: true)
     }
 
+    func testCommandWorktreeBelowASelectedJunctionRetiresAndRestoresBothDirectories() async throws {
+        let f = try await fixture(262)
+        let alias = sandbox.appendingPathComponent("linked-project", isDirectory: true)
+        try WindowsFileFixture.junction(at: alias, to: repository)
+        let work = RoomWorkspace.workFolder(in: alias, branch: f.room.branch)
+        let workspace = RoomWorkspace(work: work, gitDirectory: f.workspace.gitDirectory)
+        let identity = try XCTUnwrap(files.entry(at: work))
+        try await tree.retireWorkspace(workspace, expectedHead: f.room.head)
+        let items = try catalog.contents()
+        XCTAssertEqual(Set(items.map(\.original.path)), Set([work.path, workspace.gitDirectory.path]))
+        XCTAssertNil(try files.entry(at: f.workspace.work))
+        for item in items { try catalog.restore(item.id) }
+        XCTAssertEqual(try files.entry(at: work), identity)
+        XCTAssertEqual(try WindowsRecycleFixture.read(f.workFile), WindowsRecycleFixture.payload)
+        XCTAssertEqual(try WindowsRecycleFixture.read(f.gitFile), WindowsRecycleFixture.payload)
+        try await tree.verifyLink(workspace)
+        try verifyOwner()
+    }
+
+    func testAValidExternalReceiptUnderAReplacementWIPParentCannotAuthorizeRemoval() async throws {
+        let f = try await fixture(262)
+        try await tree.retireWorkspace(f.workspace, expectedHead: f.room.head)
+        let work = try XCTUnwrap(catalog.contents().first { $0.original.path == f.workspace.work.path })
+        let payload = try XCTUnwrap(files.entry(at: work.location))
+        let area = f.workspace.work.deletingLastPathComponent()
+        let old = sandbox.appendingPathComponent("original-parent", isDirectory: true)
+        let bin = area.appendingPathComponent(".recycle", isDirectory: true)
+        let kept = old.appendingPathComponent(".recycle", isDirectory: true)
+        // Leave the exact on-disk receipt, slot and stored tree at the original
+        // path. Only the WIP parent differs. A restore also checks the parent in
+        // the bin receipt, but a purge relies on the catalog's registered link.
+        try fm.moveItem(at: area, to: old)
+        try fm.createDirectory(at: area, withIntermediateDirectories: false)
+        try fm.moveItem(at: kept, to: bin)
+        XCTAssertEqual(try files.entry(at: work.location), payload)
+        let direct = WorkspaceRecycleBin(commandArea: area, worktree: work.original)
+        XCTAssertEqual(try direct.contents().map(\.id), [work.id])
+        XCTAssertFalse(try catalog.contents().contains { $0.id == work.id })
+        XCTAssertThrowsError(try catalog.remove(work.id)) {
+            XCTAssertEqual($0 as? WindowsRecycleFiles.Failure, .unsafe)
+        }
+        XCTAssertEqual(try files.entry(at: work.location), payload)
+        try fm.moveItem(at: bin, to: kept)
+        try fm.moveItem(at: area, to: sandbox.appendingPathComponent("replacement-parent"))
+        try fm.moveItem(at: old, to: area)
+        try catalog.restore(work.id)
+        XCTAssertEqual(try files.entry(at: f.workspace.work), payload)
+        XCTAssertEqual(try WindowsRecycleFixture.read(f.workFile), WindowsRecycleFixture.payload)
+        try verifyOwner()
+    }
+
+    func testThePrivateWIPAreaItselfCannotBeAJunction() async throws {
+        let f = try await fixture(262)
+        let area = f.workspace.work.deletingLastPathComponent()
+        let old = sandbox.appendingPathComponent("private-moved", isDirectory: true)
+        try fm.moveItem(at: area, to: old)
+        try WindowsFileFixture.junction(at: area, to: old)
+        let bin = WorkspaceRecycleBin(commandArea: area, worktree: f.workspace.work)
+        XCTAssertThrowsError(try bin.checkMove(f.workspace.work))
+        XCTAssertThrowsError(try bin.move(f.workspace.work))
+        XCTAssertNil(try files.entry(at: old.appendingPathComponent(".recycle")))
+        XCTAssertEqual(try WindowsRecycleFixture.read(f.workFile), WindowsRecycleFixture.payload)
+        try verifyOwner()
+    }
+
     private func checkRoundTrip(_ length: Int, legacy: Bool) async throws {
         let fixture = try await fixture(length, legacy: legacy)
         let workspace = fixture.workspace

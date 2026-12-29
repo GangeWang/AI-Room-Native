@@ -69,6 +69,8 @@ final class WindowsCLIDirectoryTests: XCTestCase {
             }
             XCTAssertThrowsError(try child.runReadingOutput(timeout: 20) { _ in }) {
                 XCTAssertEqual(($0 as? WindowsWorkingDirectoryLimit)?.excess, 1)
+                XCTAssertTrue($0.localizedDescription.contains("1 character too long"), $0.localizedDescription)
+                XCTAssertFalse($0.localizedDescription.contains("UTF-16"))
             }
         }
     }
@@ -150,8 +152,8 @@ final class WindowsCLIDirectoryTests: XCTestCase {
         for temp in [root, try directory(182).work] {
             let old = temp.appendingPathComponent("airoom-readonly-dsh-\(key)/\(DeepSeekHarness.stableCopyID)/work")
             var paths: [String] = []
-            for resume in [false, true] {
-                let copy = CLICopy(temporary: temp, deepSeekKey: key, resuming: resume)
+            for _ in 0..<2 {
+                let copy = CLICopy(temporary: temp, deepSeekKey: key)
                 defer { copy.remove() }
                 let work = try copy.prepare(source: source, cancellation: CLIRunCancellation())
                 paths.append(work.path)
@@ -171,7 +173,7 @@ final class WindowsCLIDirectoryTests: XCTestCase {
         let key = DeepSeekHarness.copyKey(member: .claude, folder: source)
         let name = String(repeating: "a", count: 40) + ".txt"
         try Data("original".utf8).write(to: source.appendingPathComponent(name))
-        let copy = CLICopy(temporary: temp, deepSeekKey: key, resuming: true)
+        let copy = CLICopy(temporary: temp, deepSeekKey: key)
         defer { copy.remove() }
         let work = try copy.prepare(source: source, cancellation: CLIRunCancellation())
         XCTAssertEqual(work.path, temp.appendingPathComponent("airoom-readonly-dsh-\(key)/\(DeepSeekHarness.stableCopyID)/work").path)

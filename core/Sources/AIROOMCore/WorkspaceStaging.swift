@@ -229,7 +229,7 @@ public final class WorkspaceStaging {
     /// Retire a previous attempt only after the replacement has passed its
     /// inventory and path checks. Never copy a second unfiltered inventory.
     func prepareChecked(id: UUID, source: URL, checkCancellation: () throws -> Void = {},
-                        checkChildPaths: Bool = false, replacingAttempt: Bool = false,
+                        replacingAttempt: Bool = false, checkChildPaths: Bool = true,
                         beforeReplacing: () throws -> Void = {}) throws -> URL {
         let folder = source.standardizedFileURL
         if copies.overlaps(folder, storage) {
@@ -239,7 +239,7 @@ public final class WorkspaceStaging {
         let approved = try inventory(folder, ignoreSensitive: true, checkCancellation: checkCancellation)
         let stage = try checkedDirectory(id, reserve: true)
         #if os(Windows)
-        if shortNames || checkChildPaths { try WindowsCopyBudget.check(stage: stage, paths: approved.keys) }
+        if shortNames && checkChildPaths { try WindowsCopyBudget.check(stage: stage, paths: approved.keys) }
         #endif
         let replacing = copies.exists(stage)
         if replacing {

@@ -122,7 +122,7 @@ private struct FailurePresentation: BilingualPresentation {
         case .copyInsideProject: "The project and its work copies cannot contain each other"
         case .copyExists: "This workspace already exists and was not overwritten"
         case .copyTooLarge: "The project is over the safe copy limit: \(d[0])"
-        case .copyPathTooLong: "The Windows working copy path is too long. Shorten the path by at least \(d[0]) UTF-16 units and try again. File: \(d[1])"
+        case .copyPathTooLong: "The Windows working copy path is \(d[0]) \(d[0] == "1" ? "character" : "characters") too long. Shorten the path and try again. File: \(d[1])"
         case .copyMissing: "Couldn't find the workspace: \(d[0])"
         case .originalChanged: "The original folder has changed. Nothing was written: \(d[0])"
         case .copyUnreported: "This round's copy has changes its report does not list. Nothing was written. Return the round so the members can go over it: \(d[0])"

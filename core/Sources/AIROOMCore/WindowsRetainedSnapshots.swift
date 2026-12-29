@@ -31,14 +31,14 @@ package struct WindowsRetainedSnapshots {
     private func withFolder<T>(_ url: URL, _ body: (IO.Stamp) throws -> T) throws -> T? {
         guard let entry = try files.entry(at: url) else { return nil }
         guard entry.kind == .directory else { throw Failure.unsafe }
-        return try IO.withDirectory(url) { stamp in
+        return try IO.withDirectory(url, under: root) { stamp in
             guard stamp.matches(entry) else { throw Failure.unsafe }
             return try body(stamp)
         }
     }
 
     private func withRounds<T>(_ body: (IO.Stamp) throws -> T) throws -> T? {
-        try IO.withDirectory(root) { _ in
+        try IO.withDirectory(root, under: root) { _ in
             try withFolder(desk) { _ in try withFolder(rounds, body) } ?? nil
         }
     }
@@ -60,7 +60,7 @@ package struct WindowsRetainedSnapshots {
     }
 
     private func proof(_ folder: URL, parent: IO.Stamp) throws -> Proof? {
-        try IO.withDirectory(folder) { stamp in
+        try IO.withDirectory(folder, under: root) { stamp in
             let marker = folder.appendingPathComponent("retained")
             let mark: IO.Stamp?
             if let entry = try files.entry(at: marker) {
@@ -86,12 +86,12 @@ package struct WindowsRetainedSnapshots {
     /// Commit the migration marker before the first move. If we crash, any
     /// remaining snapshots stay selectable, with no second automatic attempt.
     func collectOnce() throws {
-        try IO.withDirectory(root) { _ in
+        try IO.withDirectory(root, under: root) { _ in
             let marker = root.appendingPathComponent(".retained-snapshots-v1", isDirectory: true)
             guard try files.entry(at: marker) == nil else { return }
             do { try files.createPrivateDirectory(marker) }
             catch { return } // No permission or another process won the race.
-            try IO.withDirectory(marker) { _ in
+            try IO.withDirectory(marker, under: root) { _ in
                 for item in try contents(includeSizes: false) where item.reason == nil {
                     try? retry(item)
                 }

@@ -18,7 +18,7 @@ package struct WindowsWorkingDirectoryLimit: LocalizedError, Equatable {
     }
 
     package var errorDescription: String? {
-        "Shorten the Windows working directory by at least \(excess) UTF-16 units. \(path)"
+        "The Windows working directory is \(excess) \(excess == 1 ? "character" : "characters") too long. \(path)"
     }
 }
 

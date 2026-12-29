@@ -24,14 +24,19 @@ struct CLIAttempt {
         if !backend.agent.acceptsFiles, let file = options.attachments.first {
             throw AttachmentError.filesNotSupported(file.attachment.fileName)
         }
-        let copy = access.editsInPlace ? nil : backend.copy(for: self)
+        let copy: CLICopy? = if access.editsInPlace { nil } else { try backend.copy(for: self) }
         defer { copy?.remove() }
         let folder = try copy?.prepare(source: cwd, cancellation: cancellation) ?? cwd
         try cancellation.check()
         #if os(Windows)
         try WindowsCopyBudget.check(directory: folder)
-        #endif
+        var result = try backend.run(self, in: folder)
+        // Keep a successful reply even when the next turn will need a full prompt.
+        if let copy, let id = result.sessionID, !copy.rememberSession(id) { result.sessionID = nil }
+        return result
+        #else
         return try backend.run(self, in: folder)
+        #endif
     }
 
     func submit(_ agent: Executor, in directory: URL, input: Data, environment: [String: String],

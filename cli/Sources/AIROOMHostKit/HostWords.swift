@@ -89,6 +89,10 @@ struct HostWords: BilingualPresentation {
         if case NativeCLIError.executableMissing(let name) = error {
             return pick("找不到 \(name)。請檢查 PATH，或在設定指定完整路徑。", "Could not find \(name). Check PATH or set its full path in Settings.")
         }
+        #if os(Windows)
+        // This notice already names Windows. Do not translate a supplied file name.
+        if error is WindowsCopyBudget { return failure(error) }
+        #endif
         return onWindows(failure(error))
     }
 
