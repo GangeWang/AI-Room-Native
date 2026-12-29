@@ -69,6 +69,7 @@ final class CommandBench {
     private(set) var host: WorkstationHost!
     private(set) var commanders: [QuietCommander] = []
     private var session: HostSession!
+    private lazy var output = HostOutput { [client] in try client.take($0) }
     private var lastID = 10
     var project: URL { root.appendingPathComponent("tea-shop-site", isDirectory: true) }
     var data: URL { root.appendingPathComponent("data", isDirectory: true) }
@@ -86,7 +87,6 @@ final class CommandBench {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         root = URL(fileURLWithPath: WorktreePath.resolve(folder.path, hops: 0) ?? folder.path, isDirectory: true)
         try HostBench.store(data).save(state ?? Self.team())
-        let output = HostOutput { [client] in try client.take($0) }
         session = HostSession(output: output, version: "test") { [self] _, outlets in
             var services = WorkstationServices(stage: { QuietStage() }, broadcast: QuietStage(), home: root, environment: [:])
             services.accountProbe = { _, _ in .authenticated }
@@ -127,6 +127,7 @@ final class CommandBench {
     func close() {
         host?.commands.stopAll()
         client.leave()
+        output.close()
         session = nil
         host = nil
         try? FileManager.default.removeItem(at: root)
@@ -153,20 +154,52 @@ final class CommandBench {
 
     // MARK: Calls
 
-    /// Sends a call and returns its number, for those that take a while.
-    func ask(_ name: String, _ with: [String: Any]) throws -> Int {
-        lastID += 1
-        _ = session.receive(try JSONSerialization.data(withJSONObject: ["id": lastID, "call": name, "with": with]))
-        return lastID
+    struct Request {
+        let id: Int
+        let name: String
+        let entered: ContinuousClock.Instant
+        let replies: AsyncStream<ContinuousClock.Instant>
     }
-    func answer(_ id: Int, _ name: String = "call") async throws -> [String: Any] {
-        try await wait("answer to \(name)") { client.answer(id) != nil }
-        let answer = client.answer(id)!
+
+    /// Subscribe before dispatch. The host can answer before the caller starts waiting.
+    func ask(_ name: String, _ with: [String: Any]) throws -> Request {
+        lastID += 1
+        let data = try JSONSerialization.data(withJSONObject: ["id": lastID, "call": name, "with": with])
+        let replies = client.observeReply(lastID)
+        let decision = with["approve"] as? Bool
+        let label = name + (decision.map { $0 ? " approve" : " reject" } ?? "")
+        let request = Request(id: lastID, name: label, entered: .now, replies: replies)
+        XCTAssertTrue(session.receive(data), "Session ended during \(label) id=\(lastID)")
+        return request
+    }
+
+    func answer(_ request: Request) async throws -> [String: Any] {
+        let id = request.id
+        let deadline = request.entered + .seconds(30)
+        let timer = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            client.finishObservingReply(id)
+        }
+        defer {
+            timer.cancel()
+            client.finishObservingReply(id)
+        }
+        var replies = request.replies.makeAsyncIterator()
+        let arrived = await replies.next()
+        let label = "\(request.name) id=\(id)"
+        guard let arrived, arrived <= deadline else {
+            XCTFail("No timely reply to \(label) host.receive=\(request.entered) after \(request.entered.duration(to: .now))")
+            throw CancellationError()
+        }
+        if request.name.hasPrefix("commandRooms.decide ") {
+            print("\(label) host.receive=\(request.entered) client.reply=\(arrived) elapsed=\(request.entered.duration(to: arrived))")
+        }
+        let answer = try XCTUnwrap(client.answer(id), "Missing reply to \(label)")
         if let error = answer["error"] as? [String: Any] { throw HostError(error["code"] as? String ?? "", error["message"] as? String ?? "") }
         return answer["ok"] as? [String: Any] ?? [:]
     }
     @discardableResult
-    func call(_ name: String, _ with: [String: Any] = [:]) async throws -> [String: Any] { try await answer(ask(name, with), name) }
+    func call(_ name: String, _ with: [String: Any] = [:]) async throws -> [String: Any] { try await answer(ask(name, with)) }
 
     /// A call about a room, which has to be refused.
     @discardableResult

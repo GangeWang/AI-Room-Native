@@ -13,11 +13,31 @@ final class HostClientDouble: @unchecked Sendable {
     private var received: [[String: Any]] = []
     private var isReading = true, isGone = false
 
+    // A command can take several Git calls. Signal its own reply from the output
+    // thread instead of rescanning every view on the main actor every 2 ms.
+    private var pending: [Int: AsyncStream<ContinuousClock.Instant>.Continuation] = [:]
+
+    func observeReply(_ id: Int) -> AsyncStream<ContinuousClock.Instant> {
+        let pair = AsyncStream<ContinuousClock.Instant>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        lock.withLock { pending[id] = pair.continuation }
+        return pair.stream
+    }
+
+    func finishObservingReply(_ id: Int) {
+        let observer = lock.withLock { pending.removeValue(forKey: id) }
+        observer?.finish()
+    }
+
     func take(_ data: Data) throws {
         try lock.withLock {
             while !isReading && !isGone { lock.wait() }
             if isGone { throw CocoaError(.fileWriteUnknown) }
-            received.append(try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:])
+            let line = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            received.append(line)
+            if let id = line["id"] as? Int, let observer = pending.removeValue(forKey: id) {
+                observer.yield(.now)
+                observer.finish()
+            }
         }
     }
     var lines: [[String: Any]] { lock.withLock { received } }

@@ -298,23 +298,58 @@ final class CommandRoomsPageTests: XCTestCase {
         try await bench.wait("history") { bench.list("decided").first?["decision"] as? String == "expired" }
     }
 
+    func testRepliesAreMatchedByIDAndBufferedBeforeTheWait() async throws {
+        let client = HostClientDouble()
+        let first = client.observeReply(16)
+        let second = client.observeReply(17)
+        let missing = client.observeReply(18)
+        try client.take(Data(#"{"id":17,"ok":{}}"#.utf8))
+        let between = ContinuousClock.now
+        try client.take(Data(#"{"view":"command-room"}"#.utf8))
+        try client.take(Data(#"{"id":16,"ok":{}}"#.utf8))
+        // End every stream before reading it, even if the reply was lost.
+        for id in 16...18 { client.finishObservingReply(id) }
+        var a = first.makeAsyncIterator(), b = second.makeAsyncIterator(), c = missing.makeAsyncIterator()
+        let rejected = await a.next(), approved = await b.next(), absent = await c.next()
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(rejected), between)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(approved), between)
+        XCTAssertNil(absent)
+    }
+
     func testAnApprovedDeletionIsCommittedAndARejectedOneStays() async throws {
         bench = try await CommandBench()
         try await bench.makeProject()
         let id = try await bench.startRoom()
         let (tools, _) = try await askToDelete(in: id)
+        let room = try XCTUnwrap(bench.host.commands.room(id))
+        let storage = bench.data.appendingPathComponent("command-rooms", isDirectory: true)
+        let workspace = try XCTUnwrap(RoomWorkspace(room: room, dataFolder: storage))
+        let tree = CommandWorktree()
+        let original = try await tree.head(of: workspace)
         var card = bench.list("approvals")[0]
         try await bench.call("commandRooms.decide", ["room": id.uuidString, "approval": card["id"]!, "content": card["content"]!, "approve": false])
         try await bench.wait("rejected") { bench.list("decided").first?["decision"] as? String == "rejected" }
         XCTAssertEqual(bench.host.commands.room(id)?.tasks.first?.commits, [])
+        let rejected = try await tree.head(of: workspace)
+        let remaining = try await tree.changes(in: workspace)
+        XCTAssertEqual(rejected, original)
+        XCTAssertEqual(remaining.map(\.path), ["old/menu-2019.html"])
 
-        _ = try await bench.tool("claim_files", ["paths": ["old/menu-2019.html"]], of: tools, as: .worktree)
+        let claim = try await bench.tool("claim_files", ["paths": ["old/menu-2019.html"]], of: tools, as: .worktree)
+        XCTAssertFalse(claim.hasPrefix("ERROR"), claim)
         _ = try await bench.tool("commit", ["path": "old/menu-2019.html", "message": "真的沒人用。"], of: tools, as: .worktree)
         try await bench.wait("second card") { bench.list("approvals").first?["message"] as? String == "真的沒人用。" }
         card = bench.list("approvals")[0]
         try await bench.call("commandRooms.decide", ["room": id.uuidString, "approval": card["id"]!, "content": card["content"]!, "approve": true])
         try await bench.wait("commit") { (bench.list("tasks").first?["commits"] as? [String])?.first?.count == 7 }
         XCTAssertEqual(bench.list("decided").map { $0["decision"] as? String }, ["approved", "rejected"])
+        let committed = try await tree.head(of: workspace)
+        XCTAssertNotEqual(committed, original)
+        XCTAssertEqual(bench.host.commands.room(id)?.head, committed)
+        let changes = try await tree.changes(in: workspace)
+        XCTAssertTrue(changes.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: workspace.work.appendingPathComponent("old/menu-2019.html").path))
+        XCTAssertEqual(try String(contentsOf: bench.project.appendingPathComponent("old/menu-2019.html"), encoding: .utf8), "舊菜單\n")
         bench.runner.answer(.success(CLIRunResult(text: "清好了。")))
         try await bench.wait("report") { bench.list("log").contains { $0["taskStatus"] as? String == "done" } }
         XCTAssertEqual(bench.list("tasks").first?["result"] as? String, "清好了。")
