@@ -1,0 +1,7 @@
+deepseek504 nonempty=true matches=true session=true
+deepseek504 occupied180=true retained=true
+deepseek504 didResume=true sameSession=true matches=true
+deepseek504 resumed=true sameSession=true previousCode=true
+Test Case 'LiveDeepSeek504Tests.testLiveSyntheticReadOnlyDeepSeek504' passed (10.146 seconds)
+
+log sha256 edc63dbf01493314177ebba116962d85aded0acafff848059996a0f7e7f90e41

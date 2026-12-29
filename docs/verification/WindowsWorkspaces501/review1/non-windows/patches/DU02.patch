@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/Settings.swift
++++ b/core/Sources/AIROOMCore/Settings.swift
+@@ -209,3 +209,3 @@
+             dsh += ["--json"]
+-            if let resume = options.session?.resumeID { dsh += ["--session-id", resume] }
++            if let resume = options.session?.resumeID { dsh += ["--old-session-id", resume] }
+             return dsh + ["-"]

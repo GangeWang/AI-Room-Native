@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/CLIProcessRunner.swift
++++ b/core/Sources/AIROOMCore/CLIProcessRunner.swift
+@@ -82,3 +82,3 @@
+                 options.session = SessionPlan(resumeID: nil, fallbackPrompt: plan.fallbackPrompt)
+-                return try await runObserved(cancellation: cancellation, agent: agent, prompt: plan.fallbackPrompt, settings: settings,
++                return try await runObserved(cancellation: cancellation, agent: agent, prompt: prompt, settings: settings,
+                                              fallbackWorkspace: fallbackWorkspace, access: access, options: options, onUpdate: onUpdate)
