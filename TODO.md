@@ -86,21 +86,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 綁在現在 .NET 版上，換核後逐張確認消失或補修：#207（含 #234 的 Windows 那半）、#208、#209、#210、#211、#239。這些 issue 都不關。
   - ［驗證 Codex 2026-12-29 14:09 +08:00］[#501 第 10–14 項 Windows 入口](https://github.com/GangeWang/AI-Room-Native/issues/501) 在 `aada2df` 上以測試樹 `e452a358` 驗證。Windows 11 x64 26300、NTFS，長路徑開關兩種狀態下，鎖檔 259、260、300 都能重開並拒絕第二個 Host，雙向搬遷通過，21 組合成外部工具結果一致。另在關閉時實測選檔和 Explorer。深層安裝、普通附件及 CLI 的共用問題交 Core，兩邊都確認後才關單。
   - ［更新 Codex 2026-12-29 16:33 +08:00］換核後已逐項核對，#386、#387、#388、#389、#208、#239 和另列的 #466 移至已完成。[七項驗收](docs/verification/Windows391/README.md)列明實測和限制。#207、#209、#210、#211 仍由本總表追蹤，#501 依兩線分工另行確認。
-
-- **附件收件缺口**（2026-12-13 查附件補齊時發現，擁有者決定 Windows 之後換成共用 core，這些先不修）［新增 Claude 2026-12-13 10:53 +08:00］（issue #207）
-  - 都是讀程式推論，沒有在 Windows 上跑過。
-  - Codex 附圖片可能沒送到：有附件時 `CliProcessRunner` 把 Claude 格式的 stream-json 從 stdin 餵給 `codex exec -`，沒有用 `-i`。Codex 官方 CLI 文件寫 `codex exec` 和 `exec resume` 用 `-i/--image` 附圖片，prompt 用 `-` 從 stdin 讀純文字。
-  - Codex 不收 PDF：官方 CLI 和 app-server 都沒有 PDF 的入口，要像 Mac #175 轉成頁圖。Windows 的 `AIROOMCore` 是 `net10.0`，沒有 WinRT，轉圖要放 App 端；`Windows.Data.Pdf` 只能轉圖、抽不出文字。
-  - 送出時悄悄丟附件：`WorkbenchModel.cs` 約 681 行丟掉給 Codex 的 PDF，682 行清掉不收檔執行器的附件，畫面沒有提示。`WorkbenchModel.cs` 1190 行，超過 800 行上限，改之前要先拆。
-  - Gemini 不收圖片和 PDF：`AcceptsFiles` 只有 Claude、Codex。照搬 Mac 的做法（附件放私有暫存資料夾、`--add-dir`、在題目列路徑）有風險：Windows 用 plan 模式加 allowlist，Mac 實測 plan 模式的模型會去跑指令、不回答，所以要在 Windows 實機驗。Gemini 預設介紹寫「圖片、PDF 都拿來」，目前不實。
-  - ZCode 只送文字：`session/send` 只帶 `content`，Mac 已改成帶 `attachments`（#176）。ZCode Start 方案暫停中，沒有帳號能驗真實模型；Windows 也還缺 `toolDenylist`（見下面資料安全那條）。
-  - DeepSeek：Windows 還沒有 DeepSeek 執行端。擁有者說 DeepSeek 讀圖片和 PDF 的能力不足，接上後也先只收文字檔。
-  - 不支援時的說明（`MemberDesk.cs` 的 `FilesNotSupported`）寫「或交給 Claude」，和實際收檔的程式不一致；工位畫面沒有附件說明。
-  - ［調整 Claude 2026-12-19 15:28 +08:00：依柑橘 2026-12-19 決定，原 #234（原段落：雜項 › 累積審查待修（#160，分項處理））併入 #207，原文如下，issue #234 先不關。］
-    - **P3 附件提示**。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。（issue #234）
-      - 補註（Claude 2026-12-13 10:53 +08:00）：Mac 這半已拆成「DeepSeek 暫不開放圖片和 PDF…」那條。Windows 這半等換成共用 core 再處理，見 Windows 端「附件收件缺口」。
-  - ［補充 Claude 2026-12-25 23:02 +08:00：#234 已在 2026-12-19 20:55 以重複關閉，後續在 #207 追蹤。］
-  - ［驗證 Codex 2026-12-29 01:12 +08:00：Windows 11 x64 實測 c639ed9。選檔途中切換話題不會誤附到新草稿，混合檔案與資料夾時保留可收檔案並提示。4 項 Host、8 項 .NET、11 項 WinRT、128 組隱藏 WinUI 通過。Codex、Antigravity 和 DeepSeek 以合成檔驗到本機執行端替身。真實模型回合及 ZCode 保留，#207 未結案。］
+  - ［更新 Codex 2026-12-29 20:04 +08:00］#207 與 #211 的本機驗收見下方紀錄。#209 和 #210 仍依安排暫緩。#501 維持兩線各自確認後手動結案。
 
 ### 累積審查待修
 
@@ -114,17 +100,12 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-29 17:18 +08:00］`55bc8708` 已驗工位手動取回、目錄符號連結、狀態備份後的專案提示及 Windows DeepSeek 真機續談。[三平台 6,973 通過、35 跳過、0 失敗，59 組反向驗證](docs/verification/WindowsWorkspaces501/review2/README.md)。實體殘留清理另追 #506，第 7–9 項和共用第 14 項仍待處理。
   - ［驗證 Codex 2026-12-29 18:45 +08:00］`b38454ff` 已補來源無法確認時的手動取回、磁碟根與 Volume GUID 掛載、兩筆回收副本和雙語提示。[三平台驗收](docs/verification/WindowsWorkspaces501/review3/README.md)最後一輪 6,985 通過、35 跳過、0 失敗，20 組反向驗證命中。首輪另追 #510。本次僅第 1–6 項，仍待兩端各自確認。
 
-- **Windows 工位把檔案改成同名資料夾，套用成功後無法撤銷**（來源為 #461 三審期間的額外驗證）［新增 Codex 2026-12-27 12:16 +08:00］（issue #465）
-  - 工作副本將檔案 `data` 改成 `data/sub/note.txt`，套用成功後立即撤銷，程式把自己建立的資料夾判成外部變更，拒絕還原。新增內容和 `applied-originals/data` 仍在。應能安全辨識這次寫回的項目，遇到使用者另加、修改的內容或無法證明歸屬時仍須保留並提示。
-
-
 ### 長期已知問題：資料安全
 
 - **ZCode 唯讀模式能讀任何檔案，也能連網**（Windows 待跟進）：`plan` 模式會放行 Read、Glob、Grep、WebFetch、WebSearch，而且讀檔不限工作區。（issue #209）
   - Windows：`session/send` 同樣加 `toolDenylist`。
 - **ZCode 權杖沒有檢查對象**（Windows 待跟進）：回答 `interaction/requestProviderRuntimeHeaders` 時沒有檢查 `providerId`。（issue #210）
   - Windows：同樣的檢查。
-- **直播的身體工具協議**：✅ Windows 已完成（2026-11-29）：`airoom-body.exe`（MCP stdio 陪伴程式，named pipe 連 AI Room 的發言權管理）＋ show-long agent session（claude stream-json／codex app-server）＋舞台頁開關。**未實機驗收**：真實 VTS 的連線（Start API＋按 Allow）、模型參數把 `AIROOM<成員>BrowAngle`／手臂輸入接到形變、整場直播跑起來——與 macOS #47 相同留給擁有者。（issue #211）
 
 ## core
 
@@ -289,6 +270,33 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - **還沒實跑**：真的推流到平台。Windows 版還沒有 OBS 接入。
 
 ## 已完成
+
+- **Windows 指揮室驗證偶發等不到核准或拒絕回覆**（issue #499）［新增 Codex 2026-12-29 11:07 +08:00］
+  - ［驗證 Codex 2026-12-29 20:04 +08:00］`94cea62a` 依編號接收回覆，保留 30 秒期限並核對 Git。拒絕和核准皆實際通過，刻意漏回與對調編號均被攔下。[五輪重跑與限制](docs/verification/WindowsWrap/decisions.md)。舊紀錄無法確定首次逾時的根因。
+
+- **直播的身體工具協議**：✅ Windows 已完成（2026-11-29）：`airoom-body.exe`（MCP stdio 陪伴程式，named pipe 連 AI Room 的發言權管理）＋ show-long agent session（claude stream-json／codex app-server）＋舞台頁開關。**未實機驗收**：真實 VTS 的連線（Start API＋按 Allow）、模型參數把 `AIROOM<成員>BrowAngle`／手臂輸入接到形變、整場直播跑起來——與 macOS #47 相同留給擁有者。（issue #211）
+  - ［驗證 Codex 2026-12-29 19:58 +08:00］[實機兩輪及回歸測試](docs/verification/WindowsWrap/stage.md)。擁有者授權隔離 VTube Studio 1.35.10，Tororo 的眉角與左右臂回讀及歸零均符合預期。使用真實身體程式、合成主持人和靜音場次。另以 OBS 本機錄影驗證，沒有對外推流。
+
+- **附件收件缺口**（2026-12-13 查附件補齊時發現，擁有者決定 Windows 之後換成共用 core，這些先不修）［新增 Claude 2026-12-13 10:53 +08:00］（issue #207）
+  - 都是讀程式推論，沒有在 Windows 上跑過。
+  - Codex 附圖片可能沒送到：有附件時 `CliProcessRunner` 把 Claude 格式的 stream-json 從 stdin 餵給 `codex exec -`，沒有用 `-i`。Codex 官方 CLI 文件寫 `codex exec` 和 `exec resume` 用 `-i/--image` 附圖片，prompt 用 `-` 從 stdin 讀純文字。
+  - Codex 不收 PDF：官方 CLI 和 app-server 都沒有 PDF 的入口，要像 Mac #175 轉成頁圖。Windows 的 `AIROOMCore` 是 `net10.0`，沒有 WinRT，轉圖要放 App 端；`Windows.Data.Pdf` 只能轉圖、抽不出文字。
+  - 送出時悄悄丟附件：`WorkbenchModel.cs` 約 681 行丟掉給 Codex 的 PDF，682 行清掉不收檔執行器的附件，畫面沒有提示。`WorkbenchModel.cs` 1190 行，超過 800 行上限，改之前要先拆。
+  - Gemini 不收圖片和 PDF：`AcceptsFiles` 只有 Claude、Codex。照搬 Mac 的做法（附件放私有暫存資料夾、`--add-dir`、在題目列路徑）有風險：Windows 用 plan 模式加 allowlist，Mac 實測 plan 模式的模型會去跑指令、不回答，所以要在 Windows 實機驗。Gemini 預設介紹寫「圖片、PDF 都拿來」，目前不實。
+  - ZCode 只送文字：`session/send` 只帶 `content`，Mac 已改成帶 `attachments`（#176）。ZCode Start 方案暫停中，沒有帳號能驗真實模型；Windows 也還缺 `toolDenylist`（見下面資料安全那條）。
+  - DeepSeek：Windows 還沒有 DeepSeek 執行端。擁有者說 DeepSeek 讀圖片和 PDF 的能力不足，接上後也先只收文字檔。
+  - 不支援時的說明（`MemberDesk.cs` 的 `FilesNotSupported`）寫「或交給 Claude」，和實際收檔的程式不一致；工位畫面沒有附件說明。
+  - ［調整 Claude 2026-12-19 15:28 +08:00：依柑橘 2026-12-19 決定，原 #234（原段落：雜項 › 累積審查待修（#160，分項處理））併入 #207，原文如下，issue #234 先不關。］
+    - **P3 附件提示**。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。（issue #234）
+      - 補註（Claude 2026-12-13 10:53 +08:00）：Mac 這半已拆成「DeepSeek 暫不開放圖片和 PDF…」那條。Windows 這半等換成共用 core 再處理，見 Windows 端「附件收件缺口」。
+  - ［補充 Claude 2026-12-25 23:02 +08:00：#234 已在 2026-12-19 20:55 以重複關閉，後續在 #207 追蹤。］
+  - ［驗證 Codex 2026-12-29 01:12 +08:00：Windows 11 x64 實測 c639ed9。選檔途中切換話題不會誤附到新草稿，混合檔案與資料夾時保留可收檔案並提示。4 項 Host、8 項 .NET、11 項 WinRT、128 組隱藏 WinUI 通過。Codex、Antigravity 和 DeepSeek 以合成檔驗到本機執行端替身。真實模型回合及 ZCode 保留，#207 未結案。］
+  - ［驗證 Codex 2026-12-29 19:51 +08:00］[Windows 真實附件盲測](docs/verification/WindowsWrap/attachments.md) 使用 Codex 和 Antigravity 工位與唯讀圓桌。四份回覆均讀對 PNG 與 PDF 兩頁。Codex 工位預設沙箱拒送，單次啟用官方 MXC 後通過。Claude、DeepSeek 和 ZCode 的真實帳號未測。
+  - ［解決 Codex 2026-12-29 20:04 +08:00］Windows 入口修正隨 [#494](https://github.com/GangeWang/AI-Room-Native/pull/494) 合併，真實收件驗收見 `968e2358`。本輪依指定只驗 Codex 與 Antigravity，未擴及暫緩的 ZCode 帳號。
+
+- **Windows 工位把檔案改成同名資料夾，套用成功後無法撤銷**（來源為 #461 三審期間的額外驗證）［新增 Codex 2026-12-27 12:16 +08:00］（issue #465）
+  - 工作副本將檔案 `data` 改成 `data/sub/note.txt`，套用成功後立即撤銷，程式把自己建立的資料夾判成外部變更，拒絕還原。新增內容和 `applied-originals/data` 仍在。應能安全辨識這次寫回的項目，遇到使用者另加、修改的內容或無法證明歸屬時仍須保留並提示。
+  - ［結案 Codex 2026-12-29 19:22 +08:00］依擁有者決定，換核前的 Windows .NET 版停止維護。[#465](https://github.com/GangeWang/AI-Room-Native/issues/465#issuecomment-8183819682) 以「不計畫處理」結案，舊版撤銷問題未修補。現行 `AIROOMDesktop` 與 `AIROOMClient` 繼續維護。共用 Core 在套用階段拒絕同名檔案與資料夾互換的問題由 #479 追蹤。
 
 - **Windows 工位副本同時有長路徑和被占用的檔案時，丟棄的提示可能說錯原因**（來源：#487 四審）［新增 Claude 2026-12-29 11:46 +08:00］（issue #500）
   - 有程式正在讀副本裡的檔案時，應該提示「檔案正被使用」。如果有過長的路徑排在那個檔案前面，會改說「路徑太長」。檔案沒有危險，關掉程式再按一次就正常。
