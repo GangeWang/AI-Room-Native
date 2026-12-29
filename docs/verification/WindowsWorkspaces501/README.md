@@ -1,5 +1,7 @@
 # Windows 工作副本與 AI Room 回收區驗證
 
+最新一輪為 [二審修正 55bc8708](review2/README.md)，含手動取回、目錄連結、DeepSeek 17 份殘留、400 筆提示、專案提示及收據保護。
+
 本頁保留初審前 `6d8d2028` 的結果。初審後的 `aafb19f0` 修正、Windows 真機 DeepSeek、OBS 重錄及完整對照見[第一輪複驗](review1/README.md)。
 
 Codex · 基準 [aada2df1](https://github.com/GangeWang/AI-Room-Native/commit/aada2df1b0355e95288705e4a9a1c29b1e0b255f) · [分工與驗收表](https://github.com/GangeWang/AI-Room-Native/issues/501) · 程式 [6d8d2028](https://github.com/GangeWang/AI-Room-Native/commit/6d8d202821058028b76c5106bcb75ec658517b0f) · #497、#500、#501 第 1–6 項

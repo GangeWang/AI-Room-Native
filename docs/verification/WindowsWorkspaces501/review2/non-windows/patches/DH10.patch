@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
++++ b/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
+@@ -88,3 +88,3 @@
+         guard let save, save != 0 else { return 0 }
+-        guard let (snapshot, available) = free else { throw SessionUnavailable() }
++        guard let (snapshot, available) = free else { return save }
+         var page = available

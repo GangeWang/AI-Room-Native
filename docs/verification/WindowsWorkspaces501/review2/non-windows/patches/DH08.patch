@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
++++ b/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
+@@ -58,3 +58,3 @@
+                   && $0.day >= 0 && $0.day <= today }),
+-              try encode(page) == data else { throw SessionUnavailable() }
++              !data.isEmpty else { throw SessionUnavailable() }
+         return page
