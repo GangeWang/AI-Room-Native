@@ -1,6 +1,8 @@
 # Windows 工作副本與 AI Room 回收區驗證
 
-最新一輪為 [二審修正 55bc8708](review2/README.md)，含手動取回、目錄連結、DeepSeek 17 份殘留、400 筆提示、專案提示及收據保護。
+最新一輪為 [三審修正 b38454ff](review3/README.md)，涵蓋來源失聯、目錄掛載磁碟、重複專案副本、DeepSeek 測試修正及三平台重跑。
+
+[二審修正 55bc8708](review2/README.md)，含手動取回、目錄連結、DeepSeek 17 份殘留、400 筆提示、專案提示及收據保護。
 
 本頁保留初審前 `6d8d2028` 的結果。初審後的 `aafb19f0` 修正、Windows 真機 DeepSeek、OBS 重錄及完整對照見[第一輪複驗](review1/README.md)。
 

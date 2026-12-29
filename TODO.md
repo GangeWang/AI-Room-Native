@@ -130,6 +130,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-29 14:03 +08:00：`6d8d2028`，僅第 1–6 項。三平台 6,910 通過、35 跳過、0 失敗。Windows NTFS 開關各 80 項通過並還原，見[驗收清單](docs/verification/WindowsWorkspaces501/README.md)。第 7–9 項與第 14 項的共用啟動仍待處理，兩條線尚未共同結案。］
   - ［複驗 Codex 2026-12-29 15:47 +08:00］`aafb19f0` 已補初審 5 個 P2 和 3 個 P3。[三平台清單與 63 組反向](docs/verification/WindowsWorkspaces501/review1/README.md)共 6,940 通過、35 跳過、0 失敗。Windows 官方 DeepSeek 經測試轉接器驗過深檔、殘留及續談。第 14 項須區分安裝僅有 `dsh.cmd` 和路徑過長。第 7–9 與共用第 14 項未結案，兩邊均待確認。
   - ［驗證 Codex 2026-12-29 17:18 +08:00］`55bc8708` 已驗工位手動取回、目錄符號連結、狀態備份後的專案提示及 Windows DeepSeek 真機續談。[三平台 6,973 通過、35 跳過、0 失敗，59 組反向驗證](docs/verification/WindowsWorkspaces501/review2/README.md)。實體殘留清理另追 #506，第 7–9 項和共用第 14 項仍待處理。
+  - ［驗證 Codex 2026-12-29 18:45 +08:00］`b38454ff` 已補來源無法確認時的手動取回、磁碟根與 Volume GUID 掛載、兩筆回收副本和雙語提示。[三平台驗收](docs/verification/WindowsWorkspaces501/review3/README.md)最後一輪 6,985 通過、35 跳過、0 失敗，20 組反向驗證命中。首輪另追 #510。本次僅第 1–6 項，仍待兩端各自確認。
 
 - **Windows 工位把檔案改成同名資料夾，套用成功後無法撤銷**（來源為 #461 三審期間的額外驗證）［新增 Codex 2026-12-27 12:16 +08:00］（issue #465）
   - 工作副本將檔案 `data` 改成 `data/sub/note.txt`，套用成功後立即撤銷，程式把自己建立的資料夾判成外部變更，拒絕還原。新增內容和 `applied-originals/data` 仍在。應能安全辨識這次寫回的項目，遇到使用者另加、修改的內容或無法證明歸屬時仍須保留並提示。
@@ -201,6 +202,9 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 - **升級落後的外部套件：swift-crypto、`actions/checkout` 和 Windows NuGet**（來源：2026-12-27 依賴盤點）［新增 Claude 2026-12-27 19:54 +08:00］（issue #474）
   - swift-crypto 3.15.1 落在數個安全公告的範圍內，`actions/checkout@v4` 使用已淘汰的 Node 20，Windows 專案指定的 BuildTools 版本在 NuGet 上不存在。
+
+- **Windows 的 DeepSeek 續談與 Git 雙輸出替身測試在全量驗證中偶發失敗**（來源為 #504 三審後的作者驗證）［新增 Codex 2026-12-29 18:27 +08:00］（issue #510）
+  - 兩項都透過 TestProgramLauncher 和 Git for Windows 啟動合成程式。分別記錄原始錯誤輸出、退出狀態與事件順序，保留拒絕不明重送及雙管線完整讀取的斷言。交給共用 Core 測試階段釐清。
 
 - **模擬 OBS 測試偶爾在場景重查後才發出停止或重連**（來源為 #468 初審後的作者驗證）［新增 Codex 2026-12-27 18:45 +08:00］（issue #472）
   - `OBSOpeningSafetyTests.testRecheckStopsBeforeAnotherLookupIfStoppedOrReconnected` 用輪詢等第一次查詢，測試有時太晚發出停止或重連。排入測試階段，讓測試能確定先後順序，保留停止後不得再查或啟動輸出的斷言。
