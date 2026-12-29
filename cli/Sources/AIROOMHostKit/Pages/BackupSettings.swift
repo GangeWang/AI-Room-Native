@@ -140,7 +140,10 @@ final class BackupSettings {
     /// Read when the owner looks and after each action, not each time something else changes.
     private var files: [BackupFile]?
     #if os(Windows)
-    private var listUnavailable = false
+    private enum ListStatus {
+        case ready, skipped(Int), redirected, unavailable
+    }
+    private var listStatus = ListStatus.ready
     #endif
     private var preview: (source: ReviewedBackup?, look: Preview)?
     private var awaitingConfirmation: ReviewedBackup?
@@ -162,7 +165,22 @@ final class BackupSettings {
     var values: [String: any Encodable & Equatable] {
         #if os(Windows)
         if files == nil { reload() }
-        return ["preview": preview?.look, "backupListUnavailable": listUnavailable]
+        let notice: String?, unavailable: Bool
+        switch listStatus {
+        case .ready:
+            (notice, unavailable) = (nil, false)
+        case .skipped(let count):
+            unavailable = false
+            notice = HostWords(host).pick(
+                "有 \(count) 份備份無法列出。請檢查檔案和權限後重新整理。",
+                "Could not list \(count) \(count == 1 ? "backup" : "backups"). Check the files and permissions, then refresh.")
+        case .redirected:
+            unavailable = true
+            notice = HostWords(host).error(LocalBackupError.redirectedBackupFolder)
+        case .unavailable:
+            (notice, unavailable) = (nil, true)
+        }
+        return ["preview": preview?.look, "backupListUnavailable": unavailable, "backupListNotice": notice]
         #else
         return ["preview": preview?.look]
         #endif
@@ -280,11 +298,15 @@ final class BackupSettings {
     private func reload() {
         #if os(Windows)
         do {
-            files = try host.desk.backups.listedBackups()
-            listUnavailable = false
+            let listing = try host.desk.backups.backupListing()
+            files = listing.files
+            listStatus = listing.skipped == 0 ? .ready : .skipped(listing.skipped)
+        } catch LocalBackupError.redirectedBackupFolder {
+            files = []
+            listStatus = .redirected
         } catch {
             files = []
-            listUnavailable = true
+            listStatus = .unavailable
         }
         #else
         files = host.desk.backups.backupFiles()

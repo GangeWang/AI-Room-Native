@@ -95,12 +95,78 @@ final class WindowsAttachmentPathTests: XCTestCase {
             let batch = try AttachmentPreparation.prepare(items, from: other, temporary: scratch)
             defer { AttachmentPreparation.removeScratch(batch.scratch) }
             XCTAssertTrue(batch.inline.contains("茶歇室+desk"))
-            XCTAssertEqual(try batch.files.map { try Data(contentsOf: $0.file) }, Array(sample.dropFirst()).map(\.1))
+            XCTAssertEqual(try batch.files.map { try disk.read($0.file) }, Array(sample.dropFirst()).map(\.1))
             AttachmentPreparation.removeScratch(batch.scratch)
             XCTAssertTrue(try disk.children(of: scratch).isEmpty)
             let missing = ChatAttachment(fileName: "missing.pdf", kind: .pdf, mediaType: "application/pdf", byteCount: 10)
             XCTAssertThrowsError(try AttachmentPreparation.prepare(items + [missing], from: other, temporary: scratch))
             XCTAssertTrue(try disk.children(of: scratch).isEmpty)
+        }
+    }
+
+    private func storeImageAndPDF(in store: LocalStateStore) throws -> [ChatAttachment] {
+        try ["chart.png", "two-pages.pdf"].map { name in
+            let data = try AttachmentFixtures.data(name)
+            let item = try AttachmentPolicy.classify(fileName: name, data: data)
+            try store.storeAttachment(data, id: item.id)
+            return item
+        }
+    }
+
+    func testAntigravityGetsOrdinaryFolderAndFileNamesAcrossLongTempBoundaries() throws {
+        let store = try LocalStateStore(root: root, protector: BackupTestProtector())
+        let items = try storeImageAndPDF(in: store)
+        let suffix = "/airoom-attachments-\(UUID())/0-\(UUID()).png"
+        for length in [247, 248, 259, 260, 300] {
+            let temp = try folder(units: length - suffix.utf16.count)
+            let batch = try AttachmentPreparation.prepare(items, from: store, temporary: temp)
+            defer { AttachmentPreparation.removeScratch(batch.scratch) }
+            let folder = try XCTUnwrap(batch.scratch)
+            XCTAssertEqual(folder.deletingLastPathComponent().path, temp.path)
+            let args = Antigravity.arguments(access: .readOnly, options: CLIRunOptions(attachments: batch.files))
+            let added = try XCTUnwrap(args.firstIndex(of: "--add-dir"))
+            XCTAssertEqual(args.filter { $0 == "--add-dir" }.count, 1)
+            XCTAssertEqual(args.dropFirst(added + 1).first, folder.path)
+
+            let line = try Antigravity.userMessage(prompt: "read", attachments: batch.files)
+            let request = try XCTUnwrap(JSONSerialization.jsonObject(with: line) as? [String: Any])
+            let message = try XCTUnwrap((request["message"] as? [String: Any])?["content"] as? String)
+            XCTAssertEqual(batch.files.map(\.attachment), items)
+            for item in batch.files {
+                XCTAssertEqual(item.file.path.utf16.count, length)
+                XCTAssertEqual(item.file.deletingLastPathComponent().path, folder.path)
+                let kind = item.attachment.kind == .pdf ? "PDF" : "image"
+                XCTAssertTrue(message.contains("- \"\(item.attachment.fileName)\" (\(kind)): \(item.file.path)"))
+                XCTAssertEqual(try disk.read(item.file), try AttachmentFixtures.data(item.attachment.fileName))
+            }
+        }
+    }
+
+    func testDeepTemporaryFilesStayReadableForClaudeCodexAndZCode() throws {
+        let store = try LocalStateStore(root: root, protector: BackupTestProtector())
+        let items = try storeImageAndPDF(in: store)
+        let temp = try folder(units: 300)
+        let batch = try AttachmentPreparation.prepare(items, from: store, temporary: FileAccessPath.url(temp))
+        defer { AttachmentPreparation.removeScratch(batch.scratch) }
+        let paths = batch.files.map(\.file.path)
+        XCTAssertEqual(paths.count, 2)
+        XCTAssertTrue(paths.allSatisfy { $0.hasPrefix(temp.path + "/airoom-attachments-") })
+
+        let line = try ClaudeStreamInput.userMessage(prompt: "read", attachments: batch.files)
+        let message = try XCTUnwrap(JSONSerialization.jsonObject(with: line) as? [String: Any])
+        let blocks = try XCTUnwrap((message["message"] as? [String: Any])?["content"] as? [[String: Any]])
+        XCTAssertEqual(blocks.compactMap { $0["type"] as? String }, ["image", "document", "text"])
+        XCTAssertEqual(blocks.compactMap { ($0["source"] as? [String: Any])?["data"] as? String },
+                       try items.map { try AttachmentFixtures.data($0.fileName).base64EncodedString() })
+
+        let zcode = try ZCodeTurnInput(attachments: batch.files, inspector: FixtureInspector(), check: {})
+        let params = zcode.parameters(sessionID: "test", prompt: "read")
+        let files = try XCTUnwrap(params["attachments"] as? [[String: Any]])
+        XCTAssertEqual(files.compactMap { $0["localPath"] as? String }, paths)
+
+        let image = try XCTUnwrap(batch.files.first)
+        try CodexTurnInput(renderer: UnexpectedPDFRenderer()).withInput(prompt: "read", attachments: [image], check: {}) { parts in
+            XCTAssertEqual(parts.compactMap { $0["path"] }, [image.file.path])
         }
     }
 
@@ -125,8 +191,8 @@ final class WindowsAttachmentPathTests: XCTestCase {
                 XCTAssertEqual(images.count, 2)
                 for path in images {
                     let page = URL(fileURLWithPath: path, isDirectory: false)
-                    XCTAssertTrue(path.hasPrefix("//?/"))
-                    XCTAssertTrue(try Data(contentsOf: page).starts(with: [0xff, 0xd8]))
+                    XCTAssertTrue(path.hasPrefix(temp.path + "/airoom-pdf-"))
+                    XCTAssertTrue(try disk.read(page).starts(with: [0xff, 0xd8]))
                 }
             }
             XCTAssertTrue(try disk.children(of: temp).isEmpty)

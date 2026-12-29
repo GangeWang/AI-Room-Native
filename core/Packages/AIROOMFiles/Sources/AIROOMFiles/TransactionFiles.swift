@@ -71,6 +71,17 @@ public struct TransactionFiles {
         #endif
     }
 
+    /// Never recursively clean a directory used to retain an owner's files.
+    public func removeEmptyDirectory(_ directory: URL) throws {
+        #if os(Windows)
+        try native(directory).withCString(encodedAs: UTF16.self) { name in
+            guard RemoveDirectoryW(name) else { throw failure(GetLastError()) }
+        }
+        #else
+        guard rmdir(try filePath(directory)) == 0 else { throw failure(errno) }
+        #endif
+    }
+
     public func read(_ file: URL) throws -> Data {
         _ = try filePath(file)
         return try Data(contentsOf: FileAccessPath.url(file))

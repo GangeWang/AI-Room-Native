@@ -4,6 +4,7 @@ import AIROOMFiles
 public enum LocalBackupError: LocalizedError {
     case externalBackupTooLarge(maximumMiB: Int)
     case invalidBackupFile(String)
+    case redirectedBackupFolder
     case couldNotPreserveCurrentState(String)
     case unreadableCurrentState(String)
     case unverifiedSafetyBackup(URL)
@@ -14,6 +15,8 @@ public enum LocalBackupError: LocalizedError {
             return "外部備份超過 \(maximumMiB) MiB。若為這台 Mac 建立的備份，請從本機備份清單開啟。"
         case .invalidBackupFile(let name):
             return "無法讀取備份檔案：\(name)"
+        case .redirectedBackupFolder:
+            return "備份資料夾「backups」是連結或特殊項目。請保留原檔，並將備份放回資料目錄內名為「backups」的一般資料夾。"
         case .couldNotPreserveCurrentState(let reason):
             return "無法建立還原前的保險備份，目前資料仍保留：\(reason)"
         case .unreadableCurrentState(let reason):
@@ -67,6 +70,13 @@ struct StateBackups {
     /// Turns a state from before encryption into the encrypted file, if that is all there is.
     let migrate: () throws -> Void
 
+    #if os(Windows)
+    private func requireBackupDirectory(_ entry: TransactionFiles.Entry?) throws {
+        if entry?.kind == .other { throw LocalBackupError.redirectedBackupFolder }
+        guard entry?.kind == .directory else { throw LocalBackupError.invalidBackupFile(directory.lastPathComponent) }
+    }
+    #endif
+
     func make(beforeRestore: Bool, drafts: BackupDrafts? = nil,
               currentAlreadyPreserved: Bool = false) throws -> URL {
         let fm = FileManager.default
@@ -76,9 +86,7 @@ struct StateBackups {
         if try disk.entry(at: directory) == nil {
             try fm.createDirectory(at: target, withIntermediateDirectories: false)
         }
-        guard try disk.entry(at: directory)?.kind == .directory else {
-            throw LocalBackupError.invalidBackupFile(directory.lastPathComponent)
-        }
+        try requireBackupDirectory(disk.entry(at: directory))
         #else
         try fm.createDirectory(at: target, withIntermediateDirectories: true)
         #endif
@@ -133,7 +141,7 @@ struct StateBackups {
         do {
             let current = state
             if let confirmedUnverifiedCopy,
-               let copy = try listed().first(where: {
+               let copy = try listed().files.first(where: {
                    $0.beforeRestore && $0.unverified
                        && $0.url.resolvingSymlinksInPath().path == confirmedUnverifiedCopy.resolvingSymlinksInPath().path
                }),
@@ -145,6 +153,7 @@ struct StateBackups {
             }
         }
         catch LocalBackupError.unverifiedSafetyBackup(let file) { throw LocalBackupError.unverifiedSafetyBackup(file) }
+        catch LocalBackupError.redirectedBackupFolder { throw LocalBackupError.redirectedBackupFolder }
         catch { throw LocalBackupError.couldNotPreserveCurrentState(error.localizedDescription) }
     }
 
@@ -153,12 +162,12 @@ struct StateBackups {
     }
 
     /// Backups in the backup folder, newest first.
-    func listed() throws -> [BackupFile] {
+    func listed() throws -> BackupListing {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
         #if os(Windows)
         let disk = TransactionFiles()
-        guard let folder = try disk.entry(at: directory) else { return [] }
-        guard folder.kind == .directory else { throw LocalBackupError.invalidBackupFile(directory.lastPathComponent) }
+        guard let folder = try disk.entry(at: directory) else { return BackupListing(files: [], skipped: 0) }
+        try requireBackupDirectory(folder)
         let files = try disk.children(of: directory)
         #else
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? []
@@ -167,7 +176,8 @@ struct StateBackups {
         func metadata(_ url: URL) throws -> BackupFile? {
             guard Self.hasBackupName(url) else { return nil }
             #if os(Windows)
-            guard try disk.entry(at: url)?.kind == .regular else { return nil }
+            guard let item = try disk.entry(at: url) else { return nil }
+            guard item.kind == .regular else { throw LocalBackupError.invalidBackupFile(url.lastPathComponent) }
             let values = try FileAccessPath.url(url).resourceValues(forKeys: keys)
             guard values.isRegularFile == true, values.isSymbolicLink != true, values.fileSize != nil else {
                 throw LocalBackupError.invalidBackupFile(url.lastPathComponent)
@@ -189,7 +199,14 @@ struct StateBackups {
                               bytes: values.fileSize ?? 0,
                               beforeRestore: baseName.hasSuffix(Self.beforeRestoreTag), unverified: unverified)
         }
-        return try files.compactMap(metadata).sorted { $0.createdAt > $1.createdAt }
+        // An unrelated entry must not prevent confirming a safety copy or deleting
+        // a readable backup. The directory itself must still have been enumerated.
+        var skipped = 0
+        let backups = files.compactMap { url -> BackupFile? in
+            do { return try metadata(url) }
+            catch { skipped += 1; return nil }
+        }
+        return BackupListing(files: backups.sorted { $0.createdAt > $1.createdAt }, skipped: skipped)
     }
 
     /// Only a plain file directly inside the backup folder can be deleted.
@@ -198,7 +215,7 @@ struct StateBackups {
         let values = try opened.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard file.deletingLastPathComponent().standardizedFileURL.path == directory.standardizedFileURL.path,
               values.isRegularFile == true, values.isSymbolicLink != true,
-              try listed().contains(where: { $0.url.standardizedFileURL == file.standardizedFileURL }) else {
+              try listed().files.contains(where: { $0.url.standardizedFileURL == file.standardizedFileURL }) else {
             throw WorkspaceError.unsafeFile(file.lastPathComponent)
         }
         try FileManager.default.removeItem(at: opened)
@@ -227,6 +244,11 @@ struct StateBackups {
         guard data.count == size else { throw LocalBackupError.invalidBackupFile(file.lastPathComponent) }
         return try files.openState(data)
     }
+}
+
+package struct BackupListing {
+    package let files: [BackupFile]
+    package let skipped: Int
 }
 
 public struct BackupFile: Identifiable, Equatable, Sendable {

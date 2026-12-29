@@ -13,6 +13,22 @@ final class HostWordsTests: SampleTestCase {
     private static let typed = ["柑橘", "首頁改版", "整理發版清單", "先跑測試", "都過了", "喜歡先看到結論", "喜歡短句", "做事俐落。",
                                 "先弄懂，再動手", "茶歇室", "橘色還是墨綠色？", "泡茶", "老搭檔", "寫到一半", "先看數字"]
 
+    func testRedirectedAttachmentFolderExplainsWhereToMoveTheFilesInBothLanguages() async throws {
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("attachment-words-\(UUID())", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            let words = HostWords(host)
+            let text = words.error(AttachmentError.redirectedFolder)
+            XCTAssertTrue(text.contains("attachments"))
+            XCTAssertTrue(text.contains(language == .english ? "link" : "連結"))
+            XCTAssertTrue(text.contains(language == .english ? "move" : "搬回"))
+            XCTAssertEqual(words.desk(.failure(AttachmentError.redirectedFolder)).text, text)
+        }
+    }
+
     private static func studio(_ language: InterfaceLanguage) -> SavedState {
         var state = empty()
         state.settings.language = language

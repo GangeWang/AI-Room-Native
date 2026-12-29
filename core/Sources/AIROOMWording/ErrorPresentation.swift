@@ -61,6 +61,7 @@ package struct ErrorPresentation: BilingualPresentation {
         return switch error {
         case .externalBackupTooLarge(let limit): "This external backup is over \(limit) MiB. If it was made on this Mac, open it from the local backup list."
         case .invalidBackupFile(let name): "Could not read the backup file: \(name)"
+        case .redirectedBackupFolder: "The backups folder is a link or a special item. Keep the originals and put the backups in a regular folder named “backups” inside the data folder."
         case .couldNotPreserveCurrentState(let reason): "Could not make a safety backup before restoring. The current data was kept: \(failure(reason))"
         case .unreadableCurrentState(let reason): "Could not read the current save, so no backup was made: \(failure(reason))"
         case .unverifiedSafetyBackup(let file): "Could not read the current save. An unverified copy was kept at \(file.path)"

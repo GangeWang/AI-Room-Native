@@ -121,8 +121,13 @@ final class AttachmentDeliveryPathTests: XCTestCase {
         next.settings.userName = "invalid target"
         let id = UUID(), bytes = Data("unrelated".utf8)
         let incoming = PortableExport(state: next, attachments: [id.uuidString: bytes])
-        XCTAssertThrowsError(try store.storeAttachment(bytes, id: id))
-        XCTAssertThrowsError(try store.importPortable(incoming))
+        func checkFolderError(_ error: Error) {
+            XCTAssertEqual(error as? AttachmentError, .redirectedFolder)
+            XCTAssertTrue(error.localizedDescription.contains("attachments"))
+        }
+        XCTAssertThrowsError(try store.storeAttachment(bytes, id: id)) { checkFolderError($0) }
+        XCTAssertThrowsError(try store.exportPortable(password: password, rounds: 10_000)) { checkFolderError($0) }
+        XCTAssertThrowsError(try store.importPortable(incoming)) { checkFolderError($0) }
         XCTAssertTrue(try disk.children(of: target).isEmpty)
         XCTAssertEqual(try store.load(), old)
         XCTAssertThrowsError(try store.attachmentIDs())

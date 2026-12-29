@@ -1,5 +1,6 @@
 import Foundation
 import AIROOMFiles
+import AIROOMCrypto
 
 public struct SavedState: Codable, Equatable, Sendable {
     public var settings: NativeSettings
@@ -137,8 +138,7 @@ public final class LocalStateStore {
     public func load() throws -> SavedState {
         let transaction = MaterialTransaction(root: root)
         return try transaction.locked {
-            // A file cleanup failure need not prevent opening a valid archive.
-            try? transaction.recover()
+            try transaction.recover(openingState: true)
             return try readState()
         }
     }
@@ -198,14 +198,21 @@ public final class LocalStateStore {
         let transaction = MaterialTransaction(root: root)
         try transaction.locked {
             try transaction.recover()
-            let added = try reuseIdentical ? attachments.newFiles(in: additions) : additions
-            let directory = try transaction.begin(ids: added.map(\.id), encrypted: true)
+            let plan = try reuseIdentical ? attachments.planImport(additions) : AttachmentVault.ImportPlan(additions: additions)
+            let added = plan.additions
+            let directory = try transaction.begin(ids: added.map(\.id), encrypted: true,
+                                                  replacing: plan.repairs.mapValues { $0.entry })
             do {
                 let staged = try LocalStateStore(root: directory, protector: files.protector, exportCrypto: exportCrypto,
                                                  publish: files.publish, setFilePermissions: files.setPermissions)
                 try staged.save(state)
                 for file in added { try staged.storeAttachment(file.data, id: file.id) }
                 if !added.isEmpty { try attachments.prepareDirectory() }
+                if !plan.repairs.isEmpty {
+                    try transaction.retainOriginals(in: directory) { id, bytes in
+                        PlatformSHA256().hash(bytes) == plan.repairs[id]?.digest
+                    }
+                }
                 for file in added { try transaction.install(file.id, from: directory) }
                 try files.publish(staged.protectedState, protectedState)
             } catch let failure {
@@ -244,7 +251,8 @@ public final class LocalStateStore {
 
     /// Backups in the backup folder, newest first.
     public func backups() -> [BackupFile] { (try? listedBackups()) ?? [] }
-    func listedBackups() throws -> [BackupFile] { try localBackups.listed() }
+    func listedBackups() throws -> [BackupFile] { try backupListing().files }
+    func backupListing() throws -> BackupListing { try localBackups.listed() }
 
     /// Opens a backup without changing anything.
     public func preview(_ file: URL) throws -> BackupSummary { BackupSummary(try localBackups.open(file)) }

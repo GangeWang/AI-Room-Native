@@ -1,3 +1,4 @@
+import AIROOMCrypto
 import AIROOMFiles
 import Foundation
 
@@ -8,7 +9,7 @@ struct AttachmentVault {
 
     private func hasDirectory() throws -> Bool {
         guard let entry = try TransactionFiles().entry(at: directory) else { return false }
-        guard entry.kind == .directory else { throw CocoaError(.fileReadCorruptFile) }
+        guard entry.kind == .directory else { throw AttachmentError.redirectedFolder }
         return true
     }
 
@@ -30,18 +31,41 @@ struct AttachmentVault {
 
     func load(id: UUID) throws -> Data { try files.open(Data(contentsOf: FileAccessPath.url(file(id)))) }
 
-    /// Reimporting a file may legitimately bring back the same attachment.
-    /// Never replace another payload still referenced by the pre-import state.
-    func newFiles(in incoming: [(id: UUID, data: Data)]) throws -> [(id: UUID, data: Data)] {
-        guard try hasDirectory() else { return incoming }
+    struct ImportPlan {
+        var additions: [(id: UUID, data: Data)]
+        var repairs: [UUID: (entry: TransactionFiles.Entry, digest: Data)] = [:]
+    }
+
+    /// Only portable import may repair a damaged local copy. In particular,
+    /// failing to read the bytes or to obtain the key is never evidence of damage.
+    func planImport(_ incoming: [(id: UUID, data: Data)]) throws -> ImportPlan {
+        guard try hasDirectory() else { return ImportPlan(additions: incoming) }
         let disk = TransactionFiles()
-        return try incoming.filter { item in
-            guard let entry = try disk.entry(at: file(item.id)) else { return true }
-            guard entry.kind == .regular, try load(id: item.id) == item.data else {
+        var plan = ImportPlan(additions: [])
+        for item in incoming {
+            let url = file(item.id)
+            guard let entry = try disk.entry(at: url) else {
+                plan.additions.append(item)
+                continue
+            }
+            guard entry.kind == .regular else { throw CocoaError(.fileWriteFileExists) }
+            let bytes = try disk.read(url)
+            let existing: Data?
+            do {
+                existing = try files.open(bytes)
+            } catch StateProtectionError.invalidCiphertext {
+                existing = nil
+            } catch where AuthenticatedCipher.rejectsBox(error) {
+                existing = nil
+            }
+            if existing == nil {
+                plan.repairs[item.id] = (entry, PlatformSHA256().hash(bytes))
+                plan.additions.append(item)
+            } else if existing != item.data {
                 throw CocoaError(.fileWriteFileExists)
             }
-            return false
         }
+        return plan
     }
 
     /// Ids of the attachments stored here (pictures, avatars, files).

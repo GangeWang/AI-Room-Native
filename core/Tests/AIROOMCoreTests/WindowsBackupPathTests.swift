@@ -142,6 +142,64 @@ final class WindowsBackupPathTests: XCTestCase {
         XCTAssertEqual(try store.listedBackups().map(\.url), [backup])
     }
 
+    func testOneInaccessibleBackupDoesNotBlockConfirmationOrDeletingAnother() throws {
+        let root = try root(manualLength: 300)
+        let store = try LocalStateStore(root: root, protector: BackupTestProtector())
+        try store.save(archive("其他帳號"))
+        let denied = try store.backup()
+        let bytes = try Data(contentsOf: FileAccessPath.url(denied))
+        let saved = archive("可以還原")
+        try store.save(saved)
+        let source = try store.backup()
+        let original = try WindowsFileFixture.rules(of: denied)
+        do {
+            // A foreign account owns the only grant. The test still owns the
+            // file itself and can therefore reset its DACL afterward.
+            try WindowsFileFixture.setRules("D:P(A;;FA;;;S-1-5-21-100-200-300-1001)", on: denied)
+            defer { XCTAssertNoThrow(try WindowsFileFixture.setRules(original, on: denied)) }
+            XCTAssertThrowsError(try store.preview(denied))
+            let listing = try store.backupListing()
+            XCTAssertEqual(listing.files.map(\.url), [source])
+            XCTAssertEqual(listing.skipped, 1)
+            XCTAssertThrowsError(try store.deleteBackup(denied))
+            let state = root.appendingPathComponent("state.aesgcm")
+            let damaged = Data("damaged".utf8)
+            try damaged.write(to: state)
+            let copy: URL
+            do {
+                _ = try store.restore(from: source)
+                return XCTFail("The unreadable save still needs a confirmed safety copy.")
+            } catch LocalBackupError.unverifiedSafetyBackup(let file) { copy = file }
+            XCTAssertEqual(try Data(contentsOf: FileAccessPath.url(copy)), damaged)
+            XCTAssertEqual(try store.restore(from: source, confirmedUnverifiedCopy: copy), saved)
+            XCTAssertEqual(try store.load(), saved)
+            try store.deleteBackup(source)
+            XCTAssertNil(try disk.entry(at: source))
+            XCTAssertEqual(try store.listedBackups().map(\.url), [copy])
+            XCTAssertEqual(try Data(contentsOf: FileAccessPath.url(copy)), damaged)
+        }
+        let retry = try store.backupListing()
+        XCTAssertEqual(retry.skipped, 0)
+        XCTAssertEqual(retry.files.count, 2)
+        XCTAssertEqual(try Data(contentsOf: FileAccessPath.url(denied)), bytes)
+    }
+
+    func testUnresolvableSaveIsNeverLoadedAsANewAccount() throws {
+        for name in ["state.aesgcm", "state.json"] {
+            let root = base.appendingPathComponent("test-" + name, isDirectory: true)
+            let store = try LocalStateStore(root: root, protector: BackupTestProtector())
+            XCTAssertTrue(try store.load().conversations.isEmpty)
+            let link = root.appendingPathComponent(name, isDirectory: true)
+            try WindowsFileFixture.junction(at: link, to: link)
+            let before = try XCTUnwrap(disk.entry(at: link))
+            XCTAssertEqual(before.kind, .other)
+            XCTAssertThrowsError(try store.load(), name)
+            XCTAssertEqual(try disk.entry(at: link), before)
+            let other = name == "state.aesgcm" ? "state.json" : "state.aesgcm"
+            XCTAssertNil(try disk.entry(at: root.appendingPathComponent(other)))
+        }
+    }
+
     func testInaccessibleStateCannotBecomeAnEmptySafetyCopy() throws {
         let root = try root(manualLength: 300)
         let store = try LocalStateStore(root: root, protector: BackupTestProtector())
@@ -187,8 +245,16 @@ final class WindowsBackupPathTests: XCTestCase {
         let store = try LocalStateStore(root: root, protector: BackupTestProtector())
         try store.save(archive("原件"))
         try WindowsFileFixture.junction(at: store.backupDirectory, to: outside)
-        XCTAssertThrowsError(try store.listedBackups())
-        XCTAssertThrowsError(try store.backup())
+        let source = try LocalStateStore(root: base.appendingPathComponent("source"), protector: BackupTestProtector())
+        try source.save(archive("不可還原"))
+        let backup = try source.backup()
+        func check(_ error: Error) {
+            guard case LocalBackupError.redirectedBackupFolder = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertThrowsError(try store.listedBackups()) { check($0) }
+        XCTAssertThrowsError(try store.backup()) { check($0) }
+        XCTAssertThrowsError(try store.restore(from: backup)) { check($0) }
+        XCTAssertEqual(try store.load().settings.userName, "原件")
         XCTAssertTrue(try disk.children(of: outside).isEmpty)
     }
 }

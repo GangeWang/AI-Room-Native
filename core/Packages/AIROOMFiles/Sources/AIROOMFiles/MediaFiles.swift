@@ -47,9 +47,9 @@ public struct LocalPDFPageFiles: Sendable {
 
     public func createDirectory() throws -> URL {
         let directory = try FileAccessPath.ordinary(root).appendingPathComponent("airoom-pdf-\(UUID())", isDirectory: true)
-        let output = try FileAccessPath.url(directory)
         try TransactionFiles().createPrivateDirectory(directory)
-        return output
+        // Codex receives paths rooted here. Only writePage needs the I/O spelling.
+        return directory
     }
 
     public func readSource(_ url: URL) throws -> Data {

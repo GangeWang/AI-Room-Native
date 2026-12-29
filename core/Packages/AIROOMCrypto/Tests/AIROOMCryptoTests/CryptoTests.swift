@@ -1,5 +1,10 @@
 import XCTest
 import AIROOMCrypto
+#if os(macOS)
+import CryptoKit
+#else
+import Crypto
+#endif
 
 final class CryptoTests: XCTestCase {
     func testKnownDigestsAndIndependentStreams() {
@@ -48,6 +53,20 @@ final class CryptoTests: XCTestCase {
         XCTAssertThrowsError(try AuthenticatedCipher.open(ciphertext, nonce: changed(nonce), tag: tag, key: key))
         XCTAssertThrowsError(try AuthenticatedCipher.open(ciphertext, nonce: nonce, tag: changed(tag), key: key))
         XCTAssertThrowsError(try AuthenticatedCipher.open(ciphertext, nonce: nonce, tag: tag, key: changed(key)))
+    }
+
+    func testOnlyInvalidBoxesAreEligibleForRecovery() throws {
+        let key = Data(repeating: 1, count: 32)
+        let box = try AuthenticatedCipher.sealCombined(Data("fixture".utf8), key: key)
+        let other = Data(repeating: 2, count: 32)
+        for invalid in [box, Data(box.prefix(2))] {
+            XCTAssertThrowsError(try AuthenticatedCipher.openCombined(invalid, key: other)) {
+                XCTAssertTrue(AuthenticatedCipher.rejectsBox($0), String(describing: $0))
+            }
+        }
+        XCTAssertFalse(AuthenticatedCipher.rejectsBox(CocoaError(.fileReadNoPermission)))
+        XCTAssertFalse(AuthenticatedCipher.rejectsBox(CryptoKitError.incorrectKeySize))
+        XCTAssertFalse(AuthenticatedCipher.rejectsBox(CryptoKitError.underlyingCoreCryptoError(error: -1)))
     }
 
     func testCombinedMessagesNeedTheirKeyAndHeader() throws {

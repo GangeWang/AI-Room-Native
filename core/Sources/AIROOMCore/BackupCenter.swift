@@ -107,7 +107,9 @@ import Foundation
     public func backupFiles() -> [BackupFile] { state.persistence?.backups() ?? [] }
 
     #if os(Windows)
-    package func listedBackups() throws -> [BackupFile] { try state.persistence?.listedBackups() ?? [] }
+    package func backupListing() throws -> BackupListing {
+        try state.persistence?.backupListing() ?? BackupListing(files: [], skipped: 0)
+    }
     #endif
 
     private func read<T>(_ file: URL, operation: (LocalStateStore) throws -> T) -> Result<T, Error> {
