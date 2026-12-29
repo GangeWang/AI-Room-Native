@@ -85,26 +85,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 換核前必須先處理：#388（接入前必須）、#386、#387、#389。
   - 綁在現在 .NET 版上，換核後逐張確認消失或補修：#207（含 #234 的 Windows 那半）、#208、#209、#210、#211、#239。這些 issue 都不關。
   - ［驗證 Codex 2026-12-29 14:09 +08:00］[#501 第 10–14 項 Windows 入口](https://github.com/GangeWang/AI-Room-Native/issues/501) 在 `aada2df` 上以測試樹 `e452a358` 驗證。Windows 11 x64 26300、NTFS，長路徑開關兩種狀態下，鎖檔 259、260、300 都能重開並拒絕第二個 Host，雙向搬遷通過，21 組合成外部工具結果一致。另在關閉時實測選檔和 Explorer。深層安裝、普通附件及 CLI 的共用問題交 Core，兩邊都確認後才關單。
-
-- **Windows 專案驗收寫回成功後若副本被鎖，仍停在等待驗收**（來源為 #461 四審補充觀察）［新增 Codex 2026-12-27 13:47 +08:00］（issue #466）
-  - Windows .NET 的 AcceptRound 先寫回原資料夾，再刪工作副本。鎖住副本時，寫回完成但清理拋錯，專案無法標記為已通過，解鎖再試會回報找不到工作區。納入 #391 換核後複驗，確認清理失敗不會導致重複寫入或卡住驗收。
-
-- **Windows 接入共用 Core 前，補齊 CLI、Git 與本機通訊的原生測試和宿主能力**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #386）
-  - Windows 11 原生 Swift 全量 70 個失敗案例歸在這組，包含 Unix 指令稿、程序與本機傳輸。另有 67 項固定找 /usr/bin/git 而跳過。實際已安裝 Git，需補宿主輸入、取消、限時和交付驗證。
-  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
-  - ［補充 Codex 2026-12-20 21:35 +08:00：開放 Windows 原生 CLI 前，先補 ProcessOutput.next 的原生讀取，避免啟動後才收到 featureUnsupported。須以原生替身驗證大量輸出、共用期限、關閉與回收，能力不足時在啟動前拒絕。[#386 驗收條件](https://github.com/GangeWang/AI-Room-Native/issues/386)］
-
-- **Windows 接入共用 Core 前，驗證桌面交接的磁碟機路徑**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #387）
-  - 現存磁碟機目錄交給 DesktopAppHandoff.newCodeSession 得到 invalidDirectory。需確認 Windows 交接能力和平台路徑規則，保留只傳所選資料夾的限制。
-  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
-
-- **Windows 接入前須確認工作樹路徑邊界、符號連結和檔案認領**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #388）
-  - 接入前必須處理。Windows 原生 Swift 有 6 個工作樹、連結與遮蔽案例失敗，其中包含對外連結拒絕檢查。先確認路徑識別、認領和實際邊界，無法確認時應拒絕使用。
-  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
-
-- **Windows 接入前，確認工作副本復原和登入指令檔的權限規則**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #389）
-  - 兩項工作副本復原和一項登入指令檔權限測試失敗。Unix 權限值未能驗證 Windows ACL，需以原生權限檢查為準。
-  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
+  - ［更新 Codex 2026-12-29 16:33 +08:00］換核後已逐項核對，#386、#387、#388、#389、#208、#239 和另列的 #466 移至已完成。[七項驗收](docs/verification/Windows391/README.md)列明實測和限制。#207、#209、#210、#211 仍由本總表追蹤，#501 依兩線分工另行確認。
 
 - **附件收件缺口**（2026-12-13 查附件補齊時發現，擁有者決定 Windows 之後換成共用 core，這些先不修）［新增 Claude 2026-12-13 10:53 +08:00］（issue #207）
   - 都是讀程式推論，沒有在 Windows 上跑過。
@@ -127,9 +108,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **Windows 工位把檔案改成同名資料夾，套用成功後無法撤銷**（來源為 #461 三審期間的額外驗證）［新增 Codex 2026-12-27 12:16 +08:00］（issue #465）
   - 工作副本將檔案 `data` 改成 `data/sub/note.txt`，套用成功後立即撤銷，程式把自己建立的資料夾判成外部變更，拒絕還原。新增內容和 `applied-originals/data` 仍在。應能安全辨識這次寫回的項目，遇到使用者另加、修改的內容或無法證明歸屬時仍須保留並提示。
 
-- **P2 茶歇室與排程（Windows 那半）**：房間沒有可接收訊息的成員時，手動發言仍會清空草稿，一次性排程也會記為已送到。［新增 Claude 2026-12-12 19:28 +08:00］（issue #208）
-  - 讀程式看到的（沒在 Windows 實測）：`WorkbenchModel.Lounge.cs` 的 `SendToRoom` 先清 `RoomDraft` 再呼叫 `DispatchRoomMessage`；`WorkbenchModel.Automation.cs` 先記 `Done` 再送，`DispatchRoomMessage` 沒有成員時只設狀態列就返回。
-  - macOS 那半已修（見已完成的「P2 茶歇室與排程」）。`WorkbenchModel.Lounge.cs` 超過 800 行，照規則要先拆再加東西。
 
 - **Windows 工位無法安全回收的舊快照會逐輪累積，缺少集中查看與重試清理的入口**（來源為 #487 三審第 3 項）［新增 Codex 2026-12-29 10:37 +08:00］（issue #497）
   - 快照可能含整份工作副本、基準及建置產物。回收長期受阻時，需讓使用者看見累積份數、原因和實際位置，並能在條件恢復後單獨重試。保持原名和復原位置，手動丟棄工位副本的確認不適用於快照。
@@ -288,11 +266,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 （目前沒有項目。#307、#308 已在 #430 完成，見「已完成」。）
 
-### 長期已知問題：資料安全
-
-- **匯出檔跨平台互通**：Windows 的密碼匯出已對齊 macOS 的檔案格式（PBKDF2＋AES-GCM＋Apple 日期編碼），macOS 讀 Windows 匯出檔理應可直接運作；尚未實測，建議各做一次往返。（issue #239）
-  - ［驗證 Codex 2026-12-29 01:49 +08:00：Windows 11 x64 實測原分支 e7724ec（送審版 `74d6774` 的樣本和測試相同）。以 5c54bc3 的 Mac 合成匯出檔匯入、增補訊息和附件，再以 Windows 匯出，於另一個隔離目錄驗回讀、備份和還原。保留固定 Windows 樣本供 macOS 回讀，該方向尚未實測，#239 保留。］
-
 ### 長期已知問題：功能缺口
 
 - **直播的延伸功能**：留言匯入還沒做。（issue #240）
@@ -312,6 +285,40 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-29 02:57 +08:00：在 `c3ebbf7b09d4` 完成 Mac、Linux 及 Windows 全量驗證，Windows 限四實體核心。共 6,734 項通過、0 失敗、35 項既有略過。Windows NTFS 實跑隔輪建置、17 組 Shell 邊界和 9 組長根目錄，6 份回收資料夾共 71 項原名原處還原。55 組反向均在指定測試失敗、還原後通過。Mac 三次 OBS 本機試錄和收播均通過，每次 12/12 份設定還原。逐項結果與未測範圍見 PR #487。］
   - ［解決 Codex 2026-12-29 11:28 +08:00：在 `467369404b08` 處理 PR #487 三審。已移除副本只剩快照時，核對身分和拒絕原因，回收筒不可用或拒絕存取可停用快照並回報位置。共享讀取者開著唯讀檔時能立即移除副本的檔名，保留讀取者和外部硬連結。只交回本機的清理重試不允許推送。快照長期累積另列 #497。］
   - ［驗證 Codex 2026-12-29 11:28 +08:00：在 `467369404b08` 完成三平台作者全量，6,748 過、0 失敗、35 既有略過。14 個新增案例在三審原版失敗 8 個，修正後全過。19 組反向驗證逐項抓到失敗並還原通過。Windows 依本日授權以 8 核 16 緒實測回收與還原，Mac 實錄 OBS 5.269 秒，12/12 份設定已復原。］
+
+- **Windows 接入共用 Core 前，補齊 CLI、Git 與本機通訊的原生測試和宿主能力**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #386）
+  - Windows 11 原生 Swift 全量 70 個失敗案例歸在這組，包含 Unix 指令稿、程序與本機傳輸。另有 67 項固定找 /usr/bin/git 而跳過。實際已安裝 Git，需補宿主輸入、取消、限時和交付驗證。
+  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
+  - ［補充 Codex 2026-12-20 21:35 +08:00：開放 Windows 原生 CLI 前，先補 ProcessOutput.next 的原生讀取，避免啟動後才收到 featureUnsupported。須以原生替身驗證大量輸出、共用期限、關閉與回收，能力不足時在啟動前拒絕。[#386 驗收條件](https://github.com/GangeWang/AI-Room-Native/issues/386)］
+  - ［解決 Codex 2026-12-29 16:33 +08:00］Windows 換核版 `ab6c940` 驗收。原本 70 項失敗、67 項略過的 CLI、Git、通訊案例和 25 項補充共 162 項通過。另以 Windows 原生替身驗帳號探測、管線、逾時與程序回收，16 項通過。[驗收證據](docs/verification/Windows391/README.md)
+
+- **Windows 接入共用 Core 前，驗證桌面交接的磁碟機路徑**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #387）
+  - 現存磁碟機目錄交給 DesktopAppHandoff.newCodeSession 得到 invalidDirectory。需確認 Windows 交接能力和平台路徑規則，保留只傳所選資料夾的限制。
+  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
+  - ［解決 Codex 2026-12-29 16:33 +08:00］Windows 換核版 `ab6c940` 驗收。驗證本機磁碟機路徑、拒絕無效目錄、連結不夾帶對話或權杖，共 3 項通過。未啟動外部桌面程式。[驗收證據](docs/verification/Windows391/README.md)
+
+- **Windows 接入前須確認工作樹路徑邊界、符號連結和檔案認領**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #388）
+  - 接入前必須處理。Windows 原生 Swift 有 6 個工作樹、連結與遮蔽案例失敗，其中包含對外連結拒絕檢查。先確認路徑識別、認領和實際邊界，無法確認時應拒絕使用。
+  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
+  - ［解決 Codex 2026-12-29 16:33 +08:00］Windows 換核版 `ab6c940` 驗收。工作樹邊界與認領共 58 項通過，涵蓋接合點、短檔名、跨磁碟與外部落點。ReFS 由 #382 另列。[驗收證據](docs/verification/Windows391/README.md)
+
+- **Windows 接入前，確認工作副本復原和登入指令檔的權限規則**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #389）
+  - 兩項工作副本復原和一項登入指令檔權限測試失敗。Unix 權限值未能驗證 Windows ACL，需以原生權限檢查為準。
+  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
+  - ［解決 Codex 2026-12-29 16:33 +08:00］Windows 換核版 `ab6c940` 驗收。復原與登入檔案保護共 17 項通過，實測 Windows ACL、權限變更及衝突。未以真實帳號登入。[驗收證據](docs/verification/Windows391/README.md)
+
+- **P2 茶歇室與排程（Windows 那半）**：房間沒有可接收訊息的成員時，手動發言仍會清空草稿，一次性排程也會記為已送到。［新增 Claude 2026-12-12 19:28 +08:00］（issue #208）
+  - 讀程式看到的（沒在 Windows 實測）：`WorkbenchModel.Lounge.cs` 的 `SendToRoom` 先清 `RoomDraft` 再呼叫 `DispatchRoomMessage`；`WorkbenchModel.Automation.cs` 先記 `Done` 再送，`DispatchRoomMessage` 沒有成員時只設狀態列就返回。
+  - macOS 那半已修（見已完成的「P2 茶歇室與排程」）。`WorkbenchModel.Lounge.cs` 超過 800 行，照規則要先拆再加東西。
+  - ［解決 Codex 2026-12-29 16:33 +08:00］Windows 換核版 `ab6c940` 驗收。茶歇室與排程共 18 項通過。空房發言保留原草稿，無人接收的一次性排程仍啟用。同時到期的提醒正常完成。[驗收證據](docs/verification/Windows391/README.md)
+
+- **Windows 專案驗收寫回成功後若副本被鎖，仍停在等待驗收**（來源為 #461 四審補充觀察）［新增 Codex 2026-12-27 13:47 +08:00］（issue #466）
+  - Windows .NET 的 AcceptRound 先寫回原資料夾，再刪工作副本。鎖住副本時，寫回完成但清理拋錯，專案無法標記為已通過，解鎖再試會回報找不到工作區。納入 #391 換核後複驗，確認清理失敗不會導致重複寫入或卡住驗收。
+  - ［解決 Codex 2026-12-29 16:33 +08:00］Windows 換核版 `ab6c940` 驗收。占用工作副本、基準副本與原件 3 項都通過。已完成的驗收重開後不會卡住或重寫，原件被鎖則拒寫，解鎖後可重試。範圍限換核版。[驗收證據](docs/verification/Windows391/README.md)
+
+- **匯出檔跨平台互通**：Windows 的密碼匯出已對齊 macOS 的檔案格式（PBKDF2＋AES-GCM＋Apple 日期編碼），macOS 讀 Windows 匯出檔理應可直接運作；尚未實測，建議各做一次往返。（issue #239）
+  - ［驗證 Codex 2026-12-29 01:49 +08:00：Windows 11 x64 實測原分支 e7724ec（送審版 `74d6774` 的樣本和測試相同）。以 5c54bc3 的 Mac 合成匯出檔匯入、增補訊息和附件，再以 Windows 匯出，於另一個隔離目錄驗回讀、備份和還原。保留固定 Windows 樣本供 macOS 回讀，該方向尚未實測，#239 保留。］
+  - ［解決 Codex 2026-12-29 16:33 +08:00］Windows 換核版 `ab6c940` 驗收。補齊 #502（1e91cc2）的回讀驗收。Mac 樣本經 Windows 匯入、增補及匯出，再由 macOS 讀回、匯入和還原。Windows 3 項及 macOS 回讀 2 項通過，使用合成資料。[驗收證據](docs/verification/Windows391/README.md)
 
 - **Windows 換核分支的 AIROOMCore 直接匯入 WinSDK，Mac 架構檢查會失敗**（來源：換核分支獨立驗收 CL-06）［新增 Claude 2026-12-27 18:04 +08:00］（issue #470）
   - `WindowsLoginScript.swift` 在 AIROOMCore 裡直接使用 Win32 權限和檔案 API。換核合併後，GitHub 的 Mac 檢查會因此失敗。
