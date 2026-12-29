@@ -18,6 +18,19 @@ internal sealed class Installation
     public static IReadOnlyDictionary<string, string?> HostEnvironment { get; } =
         new Dictionary<string, string?> { ["AIROOM_VERSION"] = typeof(Installation).Assembly.GetName().Version?.ToString(3) };
 
+    // A hint after a failed launch only. Process.Start and Swift's bundle lookup
+    // count different units. Never reject a working installation based on length.
+    internal static bool SuggestShorterFolder(string code, string? executable)
+    {
+        if (string.IsNullOrEmpty(executable)) return false;
+        return code switch
+        {
+            "launch" => executable.Length >= 260,
+            "crashing" => System.Text.Encoding.UTF8.GetByteCount(executable) >= 263,
+            _ => false
+        };
+    }
+
     public Installation(string[] args)
     {
         static bool DataOption(string arg) => arg.Equals("--data", StringComparison.OrdinalIgnoreCase)

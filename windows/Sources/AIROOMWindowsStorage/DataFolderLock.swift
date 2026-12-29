@@ -27,7 +27,10 @@ public final class DataFolderLock {
             throw DataFolderError.unavailable(DWORD(ERROR_DIRECTORY))
         }
         self.directory = directory
-        let path = PathRules.windows.native(root.appendingPathComponent(".airoom-host.lock").path)
+        // The folder may fit MAX_PATH while the lock file itself does not.
+        guard let path = try WindowsLandingPath.extended(root.appendingPathComponent(".airoom-host.lock")) else {
+            throw DataFolderError.unavailable(DWORD(ERROR_INVALID_NAME))
+        }
         let opened = path.withCString(encodedAs: UTF16.self) {
             CreateFileW($0, DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE), 0, nil, DWORD(OPEN_ALWAYS), DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
         }

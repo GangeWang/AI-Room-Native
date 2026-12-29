@@ -1,6 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.Storage.Pickers;
 
@@ -10,11 +7,8 @@ namespace AIROOM.Desktop.Backend;
 internal static class SystemFiles
 {
     /// <summary>Without extensions any file can be chosen. An extension starts with a dot.</summary>
-    public static async Task<IReadOnlyList<string>> PickFiles(XamlRoot root, params string[] extensions)
-    {
-        try { return await PickFilesOrThrow(root, extensions); }
-        catch (COMException error) { Log.Write($"file picker 0x{error.HResult:X8}"); return []; }
-    }
+    public static Task<IReadOnlyList<string>> PickFiles(XamlRoot root, Action<string> warn, params string[] extensions) =>
+        PickerSelection.Multiple(async () => await PickFilesOrThrow(root, extensions), warn);
 
     /// <summary>The desk reports a failed read separately from a cancelled picker.</summary>
     public static async Task<IReadOnlyList<string>> PickFilesOrThrow(XamlRoot root, params string[] extensions)
@@ -25,29 +19,21 @@ internal static class SystemFiles
         return picked is null ? [] : [.. picked.Select(file => file.Path)];
     }
 
-    public static async Task<string?> PickFolder(XamlRoot root)
-    {
-        try
+    public static Task<string?> PickFolder(XamlRoot root, Action<string> warn) =>
+        PickerSelection.Single(async () =>
         {
             var picker = new FolderPicker(root.ContentIslandEnvironment.AppWindowId) { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
             return (await picker.PickSingleFolderAsync())?.Path;
-        }
-        catch (COMException error) { Log.Write($"folder picker 0x{error.HResult:X8}"); return null; }
-    }
+        }, warn);
 
     public static string ToHost(string path) => path.Replace('\\', '/');
 
-    /// <summary>Opens File Explorer with this file or folder selected. False when it is not there.</summary>
-    public static bool Reveal(string path)
-    {
-        path = path.Replace('/', '\\');
-        // A name cannot contain a quote, so nothing can leave the quotes here.
-        if (path.Contains('"') || !Path.Exists(path)) return false;
-        try
-        {
-            using var explorer = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = false });
-            return explorer is not null;
-        }
-        catch (Win32Exception) { return false; }
-    }
+    public static bool Reveal(string path) => ExplorerSelection.Reveal(path);
+
+    /// <summary>Shell path resolution can block, especially on a network share.</summary>
+    public static Task<bool> RevealAsync(string path) => Task.Run(() => Reveal(path));
+
+    public static string RevealProblem(string path) => T.Of(
+        $"無法確認檔案總管是否已選取這個位置。請檢查路徑及權限。\n{path.Replace('/', '\\')}",
+        $"Could not confirm the selection in File Explorer. Check the path and permissions.\n{path.Replace('/', '\\')}");
 }

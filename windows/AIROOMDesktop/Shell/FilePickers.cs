@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using AIROOM.Desktop.Backend;
 using Microsoft.UI.Xaml;
 using Windows.Storage.Pickers;
@@ -21,15 +20,14 @@ internal static class FilePickers
     /// <summary>Several files at once, of any kind; empty when cancelled.</summary>
     public static async Task<IReadOnlyList<string>> Files(UIElement from)
     {
-        var paths = new List<string>();
-        await Choose(from, async window =>
+        if (MainWindow.Of(from) is not { } window) return [];
+        return await PickerSelection.Multiple(async () =>
         {
             var picker = Owned(new FileOpenPicker(), window);
             picker.FileTypeFilter.Add("*");
-            paths.AddRange((await picker.PickMultipleFilesAsync()).Select(file => file.Path.Replace('\\', '/')));
-            return null;
-        });
-        return paths;
+            var files = await picker.PickMultipleFilesAsync();
+            return files is null ? [] : files.Select(file => SystemFiles.ToHost(file.Path));
+        }, window.Warn);
     }
 
     public static Task<string?> Folder(UIElement from) => Choose(from, async window =>
@@ -50,13 +48,8 @@ internal static class FilePickers
     static async Task<string?> Choose(UIElement from, Func<MainWindow, Task<string?>> choose)
     {
         if (MainWindow.Of(from) is not { } window) return null;
-        try { return (await choose(window))?.Replace('\\', '/'); }
-        catch (COMException error)
-        {
-            Log.Write($"picker {error.Message}");
-            window.Warn(T.Of("Windows 沒有打開選擇視窗。", "Windows did not open the dialog for choosing."));
-            return null;
-        }
+        var path = await PickerSelection.Single(() => choose(window), window.Warn);
+        return path is null ? null : SystemFiles.ToHost(path);
     }
 
     static TPicker Owned<TPicker>(TPicker picker, MainWindow window) where TPicker : class

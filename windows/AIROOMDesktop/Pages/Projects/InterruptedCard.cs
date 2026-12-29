@@ -36,7 +36,13 @@ internal sealed partial class InterruptedCard : UserControl
         dismiss.Content = T.Of("不復原，移除這筆紀錄…", "Discard recovery record…");
         // A small one like the others.
         (dismiss.Style, dismiss.FontSize, dismiss.MinHeight, dismiss.Padding) = ((Style)Application.Current.Resources["StudioDangerButton"], 12, 24, new Thickness(9, 2, 9, 3));
-        show.Click += (_, _) => { if (item?.Copies is { } copies && !SystemFiles.Reveal(copies)) _ = station.Do("projects.lookForInterrupted"); };
+        show.Click += async (_, _) =>
+        {
+            if (item is not { Copies: { } copies } known || await SystemFiles.RevealAsync(copies)) return;
+            if (!IsLoaded || item != known) return;
+            station.Refuse(SystemFiles.RevealProblem(copies));
+            await station.Do("projects.lookForInterrupted");
+        };
         recover.Click += async (_, _) => { if (item is { } known && await station.Do("projects.recover", new { project = known.Id })) this.OpenProject(known.Id); };
         again.Click += (_, _) => _ = station.Do("projects.lookForInterrupted");
         dismiss.Click += (_, _) => Dismiss();

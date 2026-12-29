@@ -84,6 +84,79 @@ import XCTest
         try fm.createDirectory(at: base, withIntermediateDirectories: true)
     }
 
+    func testLongSourceMovesToAShortRootWithoutLosingUnappliedEdits() throws {
+        try checkMove(longSource: true)
+    }
+
+    func testShortSourceMovesToALongRootWithoutLosingUnappliedEdits() throws {
+        try checkMove(longSource: false)
+    }
+
+    private func checkMove(longSource: Bool) throws {
+        try write("main")
+        let component = String(repeating: "資料", count: 50)
+        let deep = (0..<3).reduce(base!) { url, _ in url.appendingPathComponent(component, isDirectory: true) }
+        XCTAssertGreaterThanOrEqual(deep.path.utf16.count, 300)
+        try fm.createDirectory(at: deep, withIntermediateDirectories: true)
+        let source = longSource ? deep : base!
+        let target = longSource ? root : deep.appendingPathComponent("new", isDirectory: true)
+        let roaming = source.appendingPathComponent("roaming")
+        let local = source.appendingPathComponent("local")
+        if longSource {
+            try WorkspaceCopies().copy(data.deletingLastPathComponent(), to: roaming)
+            try WorkspaceCopies().copy(desk.deletingLastPathComponent().deletingLastPathComponent(), to: local)
+        }
+        let app = try XCTUnwrap(OldWindowsData.ofThisAccount(["APPDATA": roaming.path, "LOCALAPPDATA": local.path]))
+        XCTAssertTrue(app.exists)
+        let destination = try OldWindowsData.destination(target.path, outside: app)
+        let id = try XCTUnwrap(UUID(uuidString: topic))
+        func sourceFiles() throws -> [String: Data] {
+            var snapshot: [String: Data] = [:]
+            func collect(_ folder: URL) throws {
+                for file in try TransactionFiles().children(of: folder) {
+                    if try TransactionFiles().entry(at: file)?.kind == .directory { try collect(file) }
+                    else { snapshot[file.path] = try WorkspaceRoot.readRegularFile(file).data }
+                }
+            }
+            try collect(roaming)
+            try collect(local)
+            return snapshot
+        }
+        let before = try sourceFiles()
+        XCTAssertEqual(before.count, 9)
+        if longSource {
+            // A sharing failure on a deep attachment must stop publication, even when
+            // the old app's other files are readable. The retry uses the same root.
+            let file = roaming.appendingPathComponent("AIROOMNative/attachments/\(topic).aesgcm")
+            let path = "\\\\?\\" + PathRules.windows.native(file.path)
+            let handle = path.withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(GENERIC_READ), 0, nil, DWORD(OPEN_EXISTING), 0, nil)
+            }
+            guard let handle, handle != INVALID_HANDLE_VALUE else { return XCTFail("Could not lock the test attachment") }
+            defer { CloseHandle(handle) }
+            XCTAssertThrowsError(try app.bring(trash: MoveTestBin.keep, into: destination)) {
+                XCTAssertEqual($0 as? OldWindowsDataError, .unreadable("attachments"))
+            }
+            XCTAssertNil(try TransactionFiles().entry(at: destination.appendingPathComponent("state.aesgcm")))
+        }
+        XCTAssertEqual(try sourceFiles(), before)
+        let result = try app.bring(trash: MoveTestBin.keep, into: destination)
+        XCTAssertEqual([result.attachments, result.unreadableAttachments, result.memberFolders, result.deskCopies,
+                        result.projectCopies, result.backupsLeftBehind], [1, 1, 1, 1, 1, 1])
+        XCTAssertFalse(OldWindowsData.isUnfinished(in: destination))
+        let reopened = try LocalStateStore(root: destination, protector: DeviceKeyProtector(root: destination), exportCrypto: nil)
+        XCTAssertEqual(try reopened.load().conversations.first?.id, id)
+        XCTAssertEqual(try reopened.loadAttachment(id: id), Data("附件".utf8))
+        func check(_ name: String, _ expected: String) throws {
+            XCTAssertEqual(try WorkspaceRoot.readRegularFile(destination.appendingPathComponent(name)).data, Data(expected.utf8))
+        }
+        try check("desk/copies/\(id)/work/a.txt", "改到一半")
+        try check("desk/copies/\(id)/baseline/a.txt", "原本")
+        try check("desk/members/claude/home/筆記.md", "筆記")
+        try check("flows/\(project.uppercased())/tasks/\(id)/work/b.txt", "專案")
+        XCTAssertEqual(try sourceFiles(), before)
+    }
+
     func testExistingStateAndRecoveryDataPrecludeMigration() throws {
         try put(Data("{}".utf8), data.appendingPathComponent("state.json"))
         XCTAssertTrue(try OldWindowsData.isNew(root))

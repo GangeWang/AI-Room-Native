@@ -18,6 +18,24 @@ public sealed class InstallationTests
     }
 
     [Fact]
+    public void TheInstallationHintIsLimitedToTheFailedStageAndItsOwnLengthUnit()
+    {
+        var directory = @"C:\" + new string('a', 120) + @"\";
+        const string host = @"\host\airoom-host.exe";
+        var path = directory + new string('b', 259 - directory.Length - host.Length) + host;
+        Assert.False(Installation.SuggestShorterFolder("launch", path));
+        Assert.True(Installation.SuggestShorterFolder("launch", "C:\\x" + path[3..]));
+        var unicode = directory + new string('測', 80) + host;
+        var at262 = directory + new string('測', 39) + host;
+        Assert.Equal(262, System.Text.Encoding.UTF8.GetByteCount(at262));
+        Assert.False(Installation.SuggestShorterFolder("crashing", at262));
+        Assert.True(Installation.SuggestShorterFolder("crashing", "C:\\x" + at262[3..]));
+        Assert.False(Installation.SuggestShorterFolder("launch", unicode));
+        Assert.False(Installation.SuggestShorterFolder("folderInUse", path + "x"));
+        Assert.False(Installation.SuggestShorterFolder("crashing", null));
+    }
+
+    [Fact]
     public void TheTrialUsesOnlyTheRequestedFolder()
     {
         var installation = new Installation(["--data", "餅乾 測試"]);

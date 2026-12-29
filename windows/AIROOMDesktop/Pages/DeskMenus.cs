@@ -1,4 +1,5 @@
 using AIROOM.Desktop.Backend;
+using AIROOM.Desktop.Shell;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -43,7 +44,7 @@ internal sealed class DeskMenus
 
     async void ChooseFolder()
     {
-        if (await SystemFiles.PickFolder(page.XamlRoot) is not { } folder) return;
+        if (MainWindow.Of(page) is not { } window || await SystemFiles.PickFolder(page.XamlRoot, window.Warn) is not { } folder) return;
         var path = SystemFiles.ToHost(folder);
         if (string.Equals(path, page.OpenTopic?.WorkFolder, StringComparison.OrdinalIgnoreCase)) return;
         await page.Tell("desk.setFolder", new { agent = page.MemberId, path });

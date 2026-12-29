@@ -426,14 +426,17 @@ public sealed partial class DeskPage : HostPage
 
     internal async Task ShowFolder()
     {
-        if (await Station.Ask<Place>("desk.folder", Agent) is { Path: { } path }) Reveal(path);
+        if (await Station.Ask<Place>("desk.folder", Agent) is { Path: { } path }) await Reveal(path);
     }
 
-    void OnShowRecord(object sender, RoutedEventArgs args) { if (recovery is { } state) Reveal(state.Record); }
+    async void OnShowRecord(object sender, RoutedEventArgs args) { if (recovery is { } state) await Reveal(state.Record); }
 
-    void Reveal(string path)
+    async Task Reveal(string path)
     {
-        if (!SystemFiles.Reveal(path)) Station.Refuse(T.Of("檔案總管找不到這個位置。", "File Explorer cannot find this place."));
+        var view = View;
+        var original = topic?.Id;
+        if (!await SystemFiles.RevealAsync(path) && IsLoaded && View == view && view.IsCurrent && topic?.Id == original)
+            Station.Refuse(SystemFiles.RevealProblem(path));
     }
 
     // Changed files
@@ -444,9 +447,9 @@ public sealed partial class DeskPage : HostPage
             await ChangeDialogs.ShowSides(XamlRoot, file.Path, sides.Before, sides.After);
     }
 
-    void OnShowCopy(object sender, RoutedEventArgs args)
+    async void OnShowCopy(object sender, RoutedEventArgs args)
     {
-        if (comparison is { } current) Reveal(current.Copy);
+        if (comparison is { } current) await Reveal(current.Copy);
     }
 
     async void OnCompareAgain(object sender, RoutedEventArgs args) => await Station.Do("desk.look", Agent);

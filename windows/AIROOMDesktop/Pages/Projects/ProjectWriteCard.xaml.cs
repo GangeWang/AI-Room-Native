@@ -103,8 +103,9 @@ public sealed partial class ProjectWriteCard : UserControl
     async void OnReveal(object sender, RoutedEventArgs args)
     {
         if (pending || shown is not { Journal: { } journal } prompt || prompt.Project != state.Project?.Id
-            || !ReferenceEquals(prompt, state.WriteRecovery) || SystemFiles.Reveal(journal)) return;
-        state.Station.Refuse(T.Of("無法顯示紀錄，請檢查檔案位置及權限。", "Cannot show the record. Check its location and permissions."));
+            || !ReferenceEquals(prompt, state.WriteRecovery) || await SystemFiles.RevealAsync(journal)) return;
+        if (!IsLoaded || !ReferenceEquals(prompt, state.WriteRecovery) || prompt.Project != state.Project?.Id) return;
+        state.Station.Refuse(SystemFiles.RevealProblem(journal));
         await Recheck();
     }
 
