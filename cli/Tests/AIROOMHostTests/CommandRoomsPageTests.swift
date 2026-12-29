@@ -314,6 +314,17 @@ final class CommandRoomsPageTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(rejected), between)
         XCTAssertLessThanOrEqual(try XCTUnwrap(approved), between)
         XCTAssertNil(absent)
+
+        // Even if both timestamps share a clock tick, a reply cannot wake a different caller.
+        let single = HostClientDouble()
+        var waiting = single.observeReply(16).makeAsyncIterator()
+        var matched = single.observeReply(17).makeAsyncIterator()
+        try single.take(Data(#"{"id":17,"ok":{}}"#.utf8))
+        single.finishObservingReply(16)
+        single.finishObservingReply(17)
+        let unexpected = await waiting.next(), expected = await matched.next()
+        XCTAssertNil(unexpected)
+        XCTAssertNotNil(expected)
     }
 
     func testAnApprovedDeletionIsCommittedAndARejectedOneStays() async throws {

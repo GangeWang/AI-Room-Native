@@ -111,10 +111,15 @@ final class CommandBench {
             host = WorkstationHost(store: try HostBench.store(data), runner: runner, services: services, startsBackgroundWork: false, outlets: outlets)
             return host
         }
-        try await call("start", ["protocol": 1, "root": data.path])
-        try await wait("loaded") { host.isLoaded }
-        try await call("open", ["view": "command-rooms", "key": ""])
-        try await wait("list") { !client.views("command-rooms").isEmpty }
+        do {
+            try await call("start", ["protocol": 1, "root": data.path])
+            try await wait("loaded") { host.isLoaded }
+            try await call("open", ["view": "command-rooms", "key": ""])
+            try await wait("list") { !client.views("command-rooms").isEmpty }
+        } catch {
+            close()
+            throw error
+        }
     }
 
     /// Both members run on Claude Code: the core lets no Codex worker into a temporary folder, where tests are.
