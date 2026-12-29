@@ -24,6 +24,10 @@ package struct WindowsDeskRecycleContext: Codable, Equatable, Sendable {
 
     private let owner: Owner?
     private let retainedMarker: IO.Stamp?
+    package enum ManualReason: String, Codable, Sendable { case missingSource, incompleteCopy }
+    // Absent in older receipts. A manual recovery must never become an
+    // automatic restore just because the old path has since reappeared.
+    package private(set) var manualReason: ManualReason?
 
     private static func source(_ agent: MemberID, folder: String, root: URL) throws -> URL {
         if folder.isEmpty {
@@ -57,7 +61,7 @@ package struct WindowsDeskRecycleContext: Codable, Equatable, Sendable {
         return try IO.withDirectory(location, under: root) { $0 }
     }
 
-    static func capture(_ topic: DeskWorkspace.RecycleOwner, root: URL) throws -> Self {
+    static func capture(_ topic: DeskWorkspace.RecycleOwner, root: URL, explicitDiscard: Bool = false) throws -> Self {
         let source = try source(topic.agent, folder: topic.workFolder, root: root)
         let sourceRoot = topic.workFolder.isEmpty ? root : source.deletingLastPathComponent()
         let directory = root.appendingPathComponent("desk", isDirectory: true)
@@ -66,9 +70,20 @@ package struct WindowsDeskRecycleContext: Codable, Equatable, Sendable {
                 (stamp, try child("work", in: folder, under: root), try child("baseline", in: folder, under: root))
             }
             let round = try withSlot(directory.appendingPathComponent("rounds"), under: root, topic: topic.id) { _, stamp in stamp }
+            let selected: IO.Stamp
+            do { selected = try IO.withDirectory(source, under: sourceRoot) { $0 } }
+            catch {
+                // Missing owner data is not permission to ignore a failed
+                // private-path check, denial, busy handle or unsafe link.
+                guard explicitDiscard, !topic.workFolder.isEmpty, IO.failure(error) == .missing else { throw error }
+                return Self(owner: nil, retainedMarker: nil, manualReason: .missingSource)
+            }
+            if explicitDiscard, !topic.workFolder.isEmpty, stage.0 != nil, stage.1 == nil || stage.2 == nil {
+                return Self(owner: nil, retainedMarker: nil, manualReason: .incompleteCopy)
+            }
             let owner = Owner(topic: topic.id, agent: topic.agent.rawValue, lastMessage: topic.lastMessage,
                               personal: topic.workFolder.isEmpty, pathHash: ContentHash.sha256Hex(Data(source.path.utf8)),
-                              source: try IO.withDirectory(source, under: sourceRoot) { $0 }, stage: stage.0, work: stage.1,
+                              source: selected, stage: stage.0, work: stage.1,
                               baseline: stage.2, round: round)
             return Self(owner: owner, retainedMarker: nil)
         }
@@ -105,7 +120,7 @@ package struct WindowsDeskRecycleContext: Codable, Equatable, Sendable {
         }
         let parts = rules.names(in: relative)
         guard (2...3).contains(parts.count), ["copies", "rounds"].contains(parts[0]),
-              let context = item.deskContext else { throw Failure.noRecord }
+              let context = item.deskContext, context.manualReason == nil else { throw Failure.noRecord }
         let snapshot = parts[0] == "rounds"
         guard let owner = context.owner else {
             guard snapshot, parts.count == 2 else { throw Failure.noRecord }

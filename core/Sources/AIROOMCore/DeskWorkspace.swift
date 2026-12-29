@@ -19,14 +19,14 @@ public final class DeskWorkspace {
     private let trashSnapshot: (URL) throws -> URL
     #if os(Windows)
     /// Resolve once, before the first of a copy and its undo point moves.
-    var prepareRecycle: ((RecycleOwner) -> (URL) throws -> URL)?
+    var prepareRecycle: ((RecycleOwner, Bool) -> (URL) throws -> URL)?
     #endif
     private let checkTrash: ((URL) throws -> Void)?
     private var runningPersonalRounds: Set<UUID> = []
 
-    private func moveFor(_ owner: RecycleOwner?) -> (URL) throws -> URL {
+    private func moveFor(_ owner: RecycleOwner?, explicitDiscard: Bool = false) -> (URL) throws -> URL {
         #if os(Windows)
-        if let owner, let prepareRecycle { return prepareRecycle(owner) }
+        if let owner, let prepareRecycle { return prepareRecycle(owner, explicitDiscard) }
         #endif
         return trashSnapshot
     }
@@ -529,7 +529,7 @@ public final class DeskWorkspace {
     func leaveFolder(topic: UUID, changesListed: Bool, owner: RecycleOwner? = nil) throws -> FolderExit {
         try checkJournal(topic)
         let stage = staging.stageDirectory(topic)
-        guard exists(stage) else { return .cleared(try discard(topic: topic, owner: owner)) }
+        guard exists(stage) else { return .cleared(try discard(topic: topic, owner: owner, explicitDiscard: false)) }
         if hasCompleteCopy(topic: topic), let changes = try? changes(topic: topic) {
             guard changes.isEmpty else { return .unappliedChanges }
             #if os(Windows)
@@ -565,10 +565,10 @@ public final class DeskWorkspace {
         try discard(topic: topic, owner: nil)
     }
 
-    func discard(topic: UUID, owner: RecycleOwner?) throws -> DiscardResult {
+    func discard(topic: UUID, owner: RecycleOwner?, explicitDiscard: Bool = true) throws -> DiscardResult {
         try checkJournal(topic)
         let retained = try retainedSnapshots(topic)
-        let move = moveFor(owner)
+        let move = moveFor(owner, explicitDiscard: explicitDiscard)
         #if os(Windows)
         // A shell refusal can occur even after preflight. Keep undo intact
         // until the copy has actually been moved.

@@ -77,7 +77,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     private func canChangeRound(_ id: UUID) -> Bool {
         do {
             #if os(Windows)
-            try state.persistence?.projectJournal.requireRestoredCopies(id)
+            try state.persistence?.projectJournal.requireRestoredCopies(id, in: archive)
             #endif
             try writeRecovery(id)?.requireClear()
             return true

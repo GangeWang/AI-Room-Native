@@ -8,7 +8,8 @@ internal sealed class RecycledCopies
 {
     // This endpoint returns ISO 8601 text. The usual HostWire DateTimeOffset converter expects milliseconds.
     internal sealed record Item(Guid Id, string Path, string Location, string Date, bool CanRestore,
-                                long? SizeBytes = null, string? RetainedNotice = null, string? UnavailableNotice = null)
+                                long? SizeBytes = null, string? RetainedNotice = null, string? UnavailableNotice = null,
+                                string? ManualNotice = null)
     {
         public bool IsRetained => RetainedNotice is not null;
         public bool IsUnavailable => UnavailableNotice is not null;
@@ -83,6 +84,8 @@ internal sealed class RecycledCopies
             {
                 if (row is null || row.Id == Guid.Empty || !ids.Add(row.Id) || row.SizeBytes is < 0
                     || string.IsNullOrWhiteSpace(row.Path) || string.IsNullOrWhiteSpace(row.Location)) return;
+                if (row.ManualNotice is { } reason && (row.CanRestore || row.IsRetained || row.IsUnavailable
+                    || row.Path == row.Location || string.IsNullOrWhiteSpace(reason))) return;
                 if (row.IsUnavailable)
                 {
                     if (row.CanRestore || row.IsRetained || row.SizeBytes != null || row.Path != row.Location

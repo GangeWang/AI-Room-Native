@@ -115,13 +115,15 @@ public sealed partial class RecyclePanel : UserControl
         StoredText.Text = copies.Selected?.Location ?? "";
         Details.Visibility = copies.Selected is null ? Visibility.Collapsed : Visibility.Visible;
         StoredTitle.Visibility = StoredText.Visibility = retained ? Visibility.Collapsed : Visibility.Visible;
-        RetainedNotice.Text = copies.Selected?.UnavailableNotice ?? copies.Selected?.RetainedNotice ?? "";
-        RetainedNotice.Visibility = retained || unavailable ? Visibility.Visible : Visibility.Collapsed;
+        var manual = copies.Selected?.ManualNotice;
+        RetainedNotice.Text = copies.Selected?.UnavailableNotice ?? copies.Selected?.RetainedNotice ?? manual ?? "";
+        RetainedNotice.Visibility = retained || unavailable || manual is not null ? Visibility.Visible : Visibility.Collapsed;
         RetryButton.Visibility = retained ? Visibility.Visible : Visibility.Collapsed;
-        CannotRestore.Visibility = copies.Selected is { CanRestore: false, IsRetained: false, IsUnavailable: false } ? Visibility.Visible : Visibility.Collapsed;
+        CannotRestore.Visibility = copies.Selected is { CanRestore: false, IsRetained: false, IsUnavailable: false, ManualNotice: null } ? Visibility.Visible : Visibility.Collapsed;
         ProjectHint.Visibility = copies.Selected is { CanRestore: true } ? Visibility.Visible : Visibility.Collapsed;
         RetryButton.IsEnabled = retained && copies.Available && !copies.Busy;
-        DeleteButton.Visibility = RestoreButton.Visibility = retained || unavailable ? Visibility.Collapsed : Visibility.Visible;
+        DeleteButton.Visibility = retained || unavailable ? Visibility.Collapsed : Visibility.Visible;
+        RestoreButton.Visibility = manual is null ? DeleteButton.Visibility : Visibility.Collapsed;
         DeleteButton.IsEnabled = !retained && !unavailable && copies.Selected is not null && copies.Available && !copies.Busy;
         RestoreButton.IsEnabled = DeleteButton.IsEnabled && copies.Selected is { CanRestore: true };
     }

@@ -13,6 +13,7 @@ final class SettingsRecycleTests: XCTestCase {
         let sizeBytes: Int64?
         let retainedNotice: String?
         let unavailableNotice: String?
+        let manualNotice: String?
         var answer: [String: String] { ["id": id.uuidString.lowercased()] }
     }
 
@@ -60,6 +61,50 @@ final class SettingsRecycleTests: XCTestCase {
         XCTAssertEqual(saved.count, 2)
         XCTAssertFalse(FileManager.default.fileExists(atPath: stage.path))
         return Discarded(topic: topic.id, source: source, stage: stage, snapshot: snapshot.original)
+    }
+
+    func testConfirmedDiscardUnlocksTheFolderButNeverRestoresAnUnboundCopy() async throws {
+        for missingSource in [true, false] {
+            let bench = try await SettingsBench(SampleTestCase.empty())
+            defer { bench.remove() }
+            let engine = bench.host.desk.engine
+            let fm = FileManager.default
+            let source = bench.root.appendingPathComponent("project", isDirectory: true)
+            let next = bench.root.appendingPathComponent("new", isDirectory: true)
+            for folder in [source, next] { try fm.createDirectory(at: folder, withIntermediateDirectories: false) }
+            engine.setTopicFolder(.claude, to: source)
+            let topic = try XCTUnwrap(engine.activeTopic(for: .claude))
+            let desk = try DeskWorkspace(root: bench.root.appendingPathComponent("desk", isDirectory: true))
+            try desk.beginRound(topic: topic.id, agent: .claude, original: topic.workFolder)
+            let stage = desk.staging.stageDirectory(topic.id)
+            let note = Data("never overwrite this edit".utf8)
+            try note.write(to: stage.appendingPathComponent("work/only.txt"))
+            engine.refresh(topic.id)
+            let moved = missingSource ? source : desk.staging.baselineDirectory(topic.id)
+            try fm.moveItem(at: moved, to: bench.root.appendingPathComponent("moved"))
+            engine.setTopicFolder(.claude, to: next)
+            XCTAssertEqual(engine.activeTopic(for: .claude)?.workFolder, topic.workFolder)
+            engine.discardCopy(.claude)
+            engine.setTopicFolder(.claude, to: next)
+            XCTAssertEqual(engine.activeTopic(for: .claude)?.workFolder, next.path)
+            let rows = try await list(bench)
+            XCTAssertEqual(rows.count, 2)
+            let word = missingSource ? ["找不到原工作資料夾", "original working folder"] : ["副本不完整", "task copy was incomplete"]
+            for row in rows {
+                XCTAssertFalse(row.canRestore)
+                let reason = try XCTUnwrap(row.manualNotice)
+                XCTAssertTrue(word.contains { reason.contains($0) })
+                XCTAssertNil(row.unavailableNotice)
+                XCTAssertNil(row.retainedNotice)
+            }
+            let saved = try await selected(bench, stage)
+            let stored = URL(fileURLWithPath: saved.location.replacingOccurrences(of: "\\", with: "/"), isDirectory: true)
+            let rejected = await bench.refusal("settings.recycleRestore", saved.answer)
+            XCTAssertEqual(rejected, "recycleManual")
+            XCTAssertEqual(try Data(contentsOf: stored.appendingPathComponent("work/only.txt")), note)
+            XCTAssertFalse(fm.fileExists(atPath: stage.path))
+            XCTAssertTrue(try fm.contentsOfDirectory(atPath: next.path).isEmpty)
+        }
     }
 
     func testRestoreReturnsTheExactCopyAndPermanentlyRemovingAnotherLeavesItAlone() async throws {

@@ -70,6 +70,32 @@ final class WindowsCommandRetirementTests: XCTestCase {
         try await checkRoundTrip(300, legacy: true)
     }
 
+    func testCommandHandBackBelowADirectorySymlinkRecyclesBothRootsAndRestores() async throws {
+        let f = try await fixture(262)
+        let alias = sandbox.appendingPathComponent("project-link", isDirectory: true)
+        try RecycleLinkFixture.link(alias, to: repository.path)
+        var room = f.room
+        room.folder = alias.path
+        let work = RoomWorkspace.workFolder(in: alias, branch: room.branch)
+        let workspace = RoomWorkspace(work: work, gitDirectory: f.workspace.gitDirectory)
+        let prior = try XCTUnwrap(files.entry(at: work))
+        let sender = CommandRoomDelivery(worktree: tree, pullRequests: CommandRoomDeliveryTests.StandInPullRequests())
+        let plan = try await sender.plan(for: room, workspace: workspace)
+        let outcome = try await sender.deliver(room, workspace: workspace, approved: plan, push: false,
+                                               openPullRequest: false, title: "", body: "")
+        XCTAssertTrue(outcome.retired && outcome.problems.isEmpty, "\(outcome.problems)")
+        XCTAssertNil(try files.entry(at: f.workspace.work))
+        XCTAssertNil(try files.entry(at: workspace.gitDirectory))
+        let items = try catalog.contents()
+        XCTAssertEqual(Set(items.map(\.original.path)), Set([work.path, workspace.gitDirectory.path]))
+        for item in items { try catalog.restore(item.id) }
+        XCTAssertEqual(try files.entry(at: work), prior)
+        XCTAssertEqual(try WindowsRecycleFixture.read(f.workFile), WindowsRecycleFixture.payload)
+        XCTAssertEqual(try WindowsRecycleFixture.read(f.gitFile), WindowsRecycleFixture.payload)
+        try await tree.verifyLink(workspace)
+        try verifyOwner()
+    }
+
     func testCommandWorktreeBelowASelectedJunctionRetiresAndRestoresBothDirectories() async throws {
         let f = try await fixture(262)
         let alias = sandbox.appendingPathComponent("linked-project", isDirectory: true)

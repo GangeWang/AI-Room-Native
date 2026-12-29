@@ -193,6 +193,67 @@ final class WindowsProjectRecycleTests: XCTestCase {
         XCTAssertTrue(try journal.pending(in: saved).isEmpty)
     }
 
+    func testATargetedDamagedReceiptThrowsInsteadOfAuthorizingProjectCleanup() throws {
+        for legacy in [false, true] {
+            let f = try deleted(legacy: legacy)
+            let archive = try f.store.restore(from: f.backup)
+            let sealed = try Data(contentsOf: record(f.flow.id))
+            let cleanup = try XCTUnwrap(f.store.verifyRecycledProject(f.held, in: archive, restoring: false))
+            let slot = f.held.location.deletingLastPathComponent()
+            let ticket = slot.appendingPathComponent("receipt.json")
+            let original = try Data(contentsOf: ticket)
+            try Data([0]).write(to: ticket)
+            // A UI listing can omit a broken entry. Only a targeted lookup
+            // can prove the selected copy has actually gone away.
+            XCTAssertTrue(try bin.listing().unavailable.contains { $0.path == slot.path })
+            XCTAssertThrowsError(try bin.listing(ids: [f.held.id], includeSizes: false)) {
+                XCTAssertEqual($0 as? WorkspaceRecycleBin.Failure, .unsafe)
+            }
+            XCTAssertThrowsError(try bin.contents(ids: [f.held.id], includeSizes: false))
+            XCTAssertThrowsError(try cleanup.finish())
+            XCTAssertThrowsError(try f.store.projectJournal.requireRestoredCopies(f.flow.id, in: archive)) {
+                XCTAssertFalse($0 is ProjectCopiesInTrash, "The damaged receipt is not a restore offer.")
+            }
+            XCTAssertEqual(try Data(contentsOf: record(f.flow.id)), sealed)
+            XCTAssertEqual(try Data(contentsOf: f.held.location.appendingPathComponent("draft.txt")), draft)
+            try original.write(to: ticket)
+            XCTAssertEqual(try bin.listing(ids: [f.held.id]).items.map(\.id), [f.held.id])
+            XCTAssertThrowsError(try f.store.projectJournal.requireRestoredCopies(f.flow.id, in: archive)) {
+                XCTAssertTrue($0 is ProjectCopiesInTrash)
+            }
+            try bin.remove(f.held.id)
+            try cleanup.finish()
+            XCTAssertTrue(try bin.listing(ids: [f.held.id]).items.isEmpty)
+            XCTAssertNoThrow(try f.store.projectJournal.requireRestoredCopies(f.flow.id, in: archive))
+        }
+    }
+
+    func testOnlyMatchingRestorableCopiesOfferTheSettingsRecoveryPath() throws {
+        let f = try deleted()
+        let archive = try f.store.restore(from: f.backup)
+        let journal = f.store.projectJournal
+        func blocked(_ state: SavedState, restorable: Bool, line: UInt = #line) {
+            XCTAssertThrowsError(try journal.requireRestoredCopies(f.flow.id, in: state), line: line) {
+                XCTAssertEqual($0 is ProjectCopiesInTrash, restorable, line: line)
+            }
+            XCTAssertThrowsError(try journal.begin(f.flow, room: f.room, in: state), line: line) {
+                XCTAssertEqual($0 is ProjectCopiesInTrash, restorable, line: line)
+            }
+        }
+        blocked(archive, restorable: true)
+        var different = archive
+        different.projectFlows[0].folder += "-changed"
+        blocked(different, restorable: false)
+        try fm.createDirectory(at: f.original, withIntermediateDirectories: false)
+        blocked(archive, restorable: false)
+        try fm.removeItem(at: f.original)
+        let partial = f.held.location.deletingLastPathComponent().appendingPathComponent("removing", isDirectory: true)
+        try fm.moveItem(at: f.held.location, to: partial)
+        blocked(archive, restorable: false)
+        XCTAssertEqual(try Data(contentsOf: partial.appendingPathComponent("draft.txt")), draft)
+        XCTAssertTrue(fm.fileExists(atPath: record(f.flow.id).path))
+    }
+
     func testSuccessfulEraseDoesNotRetireANewerSealedReceiptForTheSameProject() throws {
         let f = try deleted()
         let file = record(f.flow.id)

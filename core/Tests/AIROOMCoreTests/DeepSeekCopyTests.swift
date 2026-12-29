@@ -151,12 +151,88 @@ final class DeepSeekCopyTests: XCTestCase {
         XCTAssertTrue(answers.allSatisfy { $0.folder == resumed.folder })
         XCTAssertEqual(try Data(contentsOf: foreign), Data("unrelated".utf8))
         let markers = try fm.contentsOfDirectory(at: temporary, includingPropertiesForKeys: nil)
-            .filter { $0.lastPathComponent.hasPrefix("airoom-dsh-slot-") }
+            .filter { $0.lastPathComponent.hasPrefix(".airoom-dsh-v2-") }
         XCTAssertEqual(markers.count, 1)
         let hint = try Data(contentsOf: XCTUnwrap(markers.first))
-        XCTAssertEqual(hint.count, 41)
+        XCTAssertTrue((1...4096).contains(hint.count))
         XCTAssertNil(hint.range(of: Data(session.utf8)))
         XCTAssertNil(hint.range(of: Data(source.path.utf8)))
+    }
+
+    func testSeventeenLeftoversDoNotBlockANewSessionOrItsResume() async throws {
+        try install()
+        let names = ["airoom-readonly-dsh-\(key)"] + (1...16).map { "ad\($0)-\(key)" }
+        let occupied = names.map { temporary.appendingPathComponent($0, isDirectory: true) }
+        for (number, folder) in occupied.enumerated() {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+            try Data("foreign-\(number)".utf8).write(to: folder.appendingPathComponent("held"))
+        }
+        let answer: Answer
+        do {
+            let close = try WindowsFileFixture.denyDeletion(of: occupied[0].appendingPathComponent("held"))
+            defer { close() }
+            answer = try await ask()
+            XCTAssertEqual(answer.payload, "fresh")
+            XCTAssertTrue(answer.folder.contains("/ax-"))
+            XCTAssertEqual(answer.result.sessionID, session)
+        }
+        for (number, folder) in occupied.enumerated() {
+            XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("held")), Data("foreign-\(number)".utf8))
+        }
+        // The owner has since moved the original. Reopening must still use the alternate.
+        try fm.moveItem(at: occupied[0], to: root.appendingPathComponent("kept"))
+        let next = try await ask(resume: true)
+        XCTAssertTrue(next.result.resumed)
+        XCTAssertEqual(next.folder, answer.folder)
+        XCTAssertEqual(next.token, session)
+        XCTAssertFalse(fm.fileExists(atPath: next.folder))
+    }
+
+    func testFourHundredAlternateSessionsPersistAcrossNewReadersOnDisk() throws {
+        let scope = member.rawValue + "\0" + source.standardizedFileURL.path
+        let writer = routes
+        for number in 1...400 {
+            let slot = UInt32.max - UInt32(number)
+            XCTAssertEqual(try writer.route("s-\(number)", scope: scope, save: slot), slot)
+        }
+        let reader = routes
+        for number in 1...400 {
+            XCTAssertEqual(try reader.route("s-\(number)", scope: scope), UInt32.max - UInt32(number))
+        }
+        let pages = try fm.contentsOfDirectory(at: temporary, includingPropertiesForKeys: nil)
+        XCTAssertTrue((1...64).contains(pages.count))
+        for file in pages {
+            XCTAssertTrue(file.lastPathComponent.hasPrefix(".airoom-dsh-v2-"))
+            XCTAssertLessThanOrEqual(try Data(contentsOf: file).count, 4096)
+        }
+    }
+
+    func testLegacyHintStillResumesWithoutRewritingItsBytes() async throws {
+        try install()
+        let marker = try XCTUnwrap(routes.hints(for: session).first)
+        let scope = member.rawValue + "\0" + source.standardizedFileURL.path
+        let binding = Data((scope + "\0" + session + "\0" + "16").utf8)
+        let bytes = ContentHash.sha256(Data(session.utf8)).prefix(8) + Data([16]) + ContentHash.sha256(binding)
+        try bytes.write(to: marker, options: .withoutOverwriting)
+        let answer = try await ask(resume: true)
+        XCTAssertTrue(answer.result.resumed)
+        XCTAssertEqual(answer.token, session)
+        XCTAssertTrue(answer.folder.contains("/ad16-\(key)/"))
+        XCTAssertEqual(try Data(contentsOf: marker), bytes)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: temporary.path), [marker.lastPathComponent])
+    }
+
+    func testHardLinkedHintPageIsNeitherAcceptedNorReplaced() throws {
+        let scope = member.rawValue + "\0" + source.standardizedFileURL.path
+        XCTAssertEqual(try routes.route(session, scope: scope, save: 17), 17)
+        let page = try XCTUnwrap(fm.contentsOfDirectory(at: temporary, includingPropertiesForKeys: nil).first)
+        let before = try Data(contentsOf: page)
+        let outside = root.appendingPathComponent("other")
+        try TransactionFiles().linkExclusive(from: page, to: outside)
+        XCTAssertThrowsError(try routes.route(session, scope: scope))
+        XCTAssertThrowsError(try routes.route(session, scope: scope, save: 17))
+        XCTAssertEqual(try Data(contentsOf: page), before)
+        XCTAssertEqual(try Data(contentsOf: outside), before)
     }
 
     func testOccupiedSessionUsesTheWholePromptWithoutPassingTheOldToken() async throws {

@@ -1,6 +1,12 @@
 import AIROOMFiles
 import Foundation
 
+#if os(Windows)
+/// The current archive already owns the project. The matching, restorable
+/// copies are still in the application bin, not in a pending write.
+package struct ProjectCopiesInTrash: Error {}
+#endif
+
 /// The owner can put the original folder back from the Trash. A folder at
 /// the same path, a symlink, or an unrelated copy cannot authorize a restore.
 public struct InterruptedProject: Identifiable, Equatable {
@@ -70,11 +76,11 @@ struct ProjectDeletionJournal {
                         birthSeconds: value.birthSeconds, birthNanoseconds: value.birthNanoseconds)
     }
 
-    func begin(_ flow: ProjectFlow, room: TeamRoom?) throws -> Bool {
+    func begin(_ flow: ProjectFlow, room: TeamRoom?, in archive: SavedState? = nil) throws -> Bool {
         if try receiptExists(flow.id) {
             let previous = try read(flow.id).receipt // Never overwrite an unreadable receipt.
             #if os(Windows)
-            guard try !isRecycled(previous) else { throw CocoaError(.fileWriteFileExists) }
+            try requireRestoredCopies(previous, in: archive)
             #else
             _ = previous
             #endif
@@ -203,20 +209,35 @@ struct ProjectDeletionJournal {
         item.original.lastPathComponent == (receipt.originalName ?? receipt.flow.id.uuidString)
     }
 
-    private func isRecycled(_ receipt: Receipt) throws -> Bool {
+    private func recycledCopies(_ receipt: Receipt) throws -> [WorkspaceRecycleBin.Item] {
         let list = try WorkspaceRecycleBin(root: root).listing(includeSizes: false)
-        if list.items.contains(where: { isProject($0) && matchesName($0, receipt) }) { return true }
-        guard list.unavailable.isEmpty else { throw CocoaError(.fileReadUnknown) }
-        return false
+        let matches = list.items.filter { isProject($0) && matchesName($0, receipt) }
+        guard !matches.isEmpty || list.unavailable.isEmpty else { throw CocoaError(.fileReadUnknown) }
+        return matches
+    }
+
+    private func isRecycled(_ receipt: Receipt) throws -> Bool {
+        try !recycledCopies(receipt).isEmpty
     }
 
     /// A restored archive may already show this project. Keep its physical
     /// location free until the owner retrieves or explicitly removes the copy.
-    func requireRestoredCopies(_ id: UUID) throws {
+    func requireRestoredCopies(_ id: UUID, in archive: SavedState) throws {
         guard try receiptExists(id) else { return }
-        if try isRecycled(read(id).receipt) {
-            throw WorkspaceError.recoveryRequired(copies(id).path)
+        try requireRestoredCopies(read(id).receipt, in: archive)
+    }
+
+    private func requireRestoredCopies(_ receipt: Receipt, in archive: SavedState?) throws {
+        let copies = try recycledCopies(receipt)
+        guard !copies.isEmpty else { return }
+        // Only suggest a restore that could actually reunite this project
+        // with its own directory. Keep other failures distinct and blocked.
+        guard let archive, copies.count == 1, let item = copies.first, item.canRestore,
+              try identity(receipt.flow.id) == nil,
+              try verify(item, in: archive, restoring: true, expectedID: receipt.flow.id) != nil else {
+            throw CocoaError(.fileReadUnknown)
         }
+        throw ProjectCopiesInTrash()
     }
 
     /// A backup may already have restored the project and its room, without
@@ -245,10 +266,11 @@ struct ProjectDeletionJournal {
     }
 
     fileprivate func verify(_ item: WorkspaceRecycleBin.Item, in archive: SavedState,
-                            restoring: Bool) throws -> RecycledProjectCleanup? {
+                            restoring: Bool, expectedID: UUID? = nil) throws -> RecycledProjectCleanup? {
         guard isProject(item) else { return nil }
         return try WindowsRecycleFiles.withDirectory(item.original.deletingLastPathComponent(), under: root) { _ in
-            guard let id = try WorkspacePaths.identifier(of: item.original) else { throw CocoaError(.fileReadUnknown) }
+            guard let id = try WorkspacePaths.identifier(of: item.original),
+                  expectedID == nil || expectedID == id else { throw CocoaError(.fileReadUnknown) }
             let record = path(id)
             let stamp = try WindowsRecycleFiles.identity(of: record)
             guard !stamp.directory else { throw CocoaError(.fileReadUnknown) }

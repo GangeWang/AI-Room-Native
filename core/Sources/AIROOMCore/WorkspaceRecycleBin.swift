@@ -15,6 +15,12 @@ package struct WorkspaceRecycleBin {
         package let canRestore: Bool
         package let sizeBytes: Int64?
         package let deskContext: WindowsDeskRecycleContext?
+        // A whole, manually recoverable copy still needs the first rename
+        // before a confirmed removal. A partial deletion already has it.
+        var isWhole: Bool { location.lastPathComponent == "item" }
+        package var manualReason: WindowsDeskRecycleContext.ManualReason? {
+            isWhole ? deskContext?.manualReason : nil
+        }
     }
 
     private struct Receipt: Codable {
@@ -355,7 +361,7 @@ package struct WorkspaceRecycleBin {
                     let location = slot.appendingPathComponent(complete ? "item" : "removing", isDirectory: receipt.source.directory)
                     guard try files.identity(of: location) == receipt.source else { throw Failure.unsafe }
                     let item = Item(id: id, original: try original(receipt), location: location,
-                                    date: receipt.date, canRestore: complete,
+                                    date: receipt.date, canRestore: complete && receipt.deskContext?.manualReason == nil,
                                     sizeBytes: includeSizes ? files.size(location, matching: receipt.source) : nil,
                                     deskContext: receipt.deskContext)
                     return (try perform(item, receipt), consume)
@@ -422,7 +428,7 @@ package struct WorkspaceRecycleBin {
                 let target = item.location.deletingLastPathComponent()
                     .appendingPathComponent("removing", isDirectory: receipt.source.directory)
                 try files.checkReaders(item.location)
-                if item.canRestore { try files.move(item.location, to: target, matching: receipt.source) }
+                if item.isWhole { try files.move(item.location, to: target, matching: receipt.source) }
                 do { try files.erase(target, matching: receipt.source) }
                 catch { throw Failure.incomplete }
             }

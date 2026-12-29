@@ -71,7 +71,7 @@ final class CLICopy {
     #endif
 
     init(temporary: URL = FileManager.default.temporaryDirectory, deepSeekKey: String? = nil,
-         alternate: UInt8 = 0, rememberSession: @escaping (String) -> Bool = { _ in true },
+         alternate: UInt32 = 0, rememberSession: @escaping (String) -> Bool = { _ in true },
          release: @escaping () -> Void = {}) {
         let id = deepSeekKey == nil ? UUID() : DeepSeekHarness.stableCopyID
         let previous = deepSeekKey.map { "airoom-readonly-dsh-\($0)" }
@@ -82,7 +82,11 @@ final class CLICopy {
         isDeepSeek = deepSeekKey != nil
         if alternate > 0, let deepSeekKey {
             compact = true
-            storage = temporary.appendingPathComponent("ad\(alternate)-\(deepSeekKey)", isDirectory: true)
+            // Old names are part of dsh's session identity. Keep extra slots
+            // short even when their random numeric key has ten digits.
+            let name = alternate <= 16 ? "ad\(alternate)-\(deepSeekKey)"
+                : "ax-" + ContentHash.hex(ContentHash.sha256(Data("\(alternate):\(deepSeekKey)".utf8)).prefix(8))
+            storage = temporary.appendingPathComponent(name, isDirectory: true)
         } else if let previous, WindowsWorkingDirectoryLimit(temporary.appendingPathComponent(previous)
             .appendingPathComponent(id.uuidString).appendingPathComponent("work")) == nil {
             compact = false

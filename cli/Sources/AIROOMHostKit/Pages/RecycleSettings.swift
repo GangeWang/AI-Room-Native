@@ -14,6 +14,7 @@ final class RecycleSettings {
         let sizeBytes: Int64?
         let retainedNotice: String?
         var unavailableNotice: String?
+        var manualNotice: String?
     }
 
     private let host: WorkstationHost
@@ -79,6 +80,20 @@ final class RecycleSettings {
         return WorkspaceRecycleCatalog(root: root)
     }
 
+    private func manualNotice(_ reason: WindowsDeskRecycleContext.ManualReason) -> String {
+        let words = HostWords(host)
+        switch reason {
+        case .missingSource:
+            return words.pick(
+                "丟棄時找不到原工作資料夾，無法自動還原。請到設定的 AI Room 回收區，從這筆項目的「回收區位置」複製需要的檔案。",
+                "The original working folder was missing when you discarded this copy. Open AI Room Trash in Settings and copy the files you need from this item's listed location.")
+        case .incompleteCopy:
+            return words.pick(
+                "丟棄時工作副本不完整，無法自動還原。請到設定的 AI Room 回收區，從這筆項目的「回收區位置」複製需要的檔案。",
+                "The task copy was incomplete when you discarded it. Open AI Room Trash in Settings and copy the files you need from this item's listed location.")
+        }
+    }
+
     private func list() throws -> [Row] {
         let bin = try checkedBin()
         let formatter = ISO8601DateFormatter()
@@ -92,7 +107,7 @@ final class RecycleSettings {
                 return Row(id: key, path: PathRules.windows.native(item.original.path),
                            location: PathRules.windows.native(item.location.path),
                            date: formatter.string(from: item.date), canRestore: item.canRestore, sizeBytes: item.sizeBytes,
-                           retainedNotice: nil)
+                           retainedNotice: nil, manualNotice: item.manualReason.map { manualNotice($0) })
             }
             displayed = offered
             for location in listing.unavailable {
@@ -140,6 +155,7 @@ final class RecycleSettings {
                     "The project recovery record could not be verified or a project conflicts. The copy was kept. Check Projects and its recovery list."))
             }
             if restore {
+                if let reason = item.manualReason { throw HostError("recycleManual", manualNotice(reason)) }
                 guard item.canRestore else { throw WorkspaceRecycleBin.Failure.incomplete }
                 if let topic = try WindowsDeskRecycleContext.restoring(item, root: store.root, archive: host.state.archive,
                                                                        perform: { try bin.restore(item.id) }) {

@@ -1,5 +1,7 @@
 #if os(Windows)
 @testable import AIROOMCore
+@testable import AIROOMHostKit
+import AIROOMIdentity
 import Foundation
 import XCTest
 
@@ -99,10 +101,11 @@ final class WindowsProjectTrashPageTests: XCTestCase {
             let backup = try XCTUnwrap(store.backups().first { !$0.beforeRestore })
             let selected = ["id": backup.url.lastPathComponent]
             let record = bench.data.appendingPathComponent(".pending-project-\(id)")
-            for _ in 0..<2 {
+            for language in [InterfaceLanguage.zhTW, .english] {
                 try await bench.call("projects.delete", ["project": id.uuidString])
                 try await bench.call("settings.previewBackup", selected)
                 try await bench.call("settings.restoreBackup", selected)
+                try await bench.call("settings.setLanguage", ["value": language.rawValue])
                 XCTAssertTrue(fm.fileExists(atPath: record.path))
                 XCTAssertFalse(fm.fileExists(atPath: directory.path))
                 let before = try store.load()
@@ -117,12 +120,20 @@ final class WindowsProjectTrashPageTests: XCTestCase {
 
                 // Even an explicit decision must not start a replacement
                 // round while a sealed record still owns the original copy.
-                try await bench.refused("accept", ["files": files], code: "failed")
+                let expected = language == .english
+                    ? "The project copy is still in AI Room Trash. Restore it in Settings → Data & Backup, then try again."
+                    : "專案副本仍在 AI Room 回收區。請先到「設定」→「資料與備份」還原副本，再重試。"
+                let acceptance = try await bench.refused("accept", ["files": files], code: "failed")
+                XCTAssertEqual(acceptance, expected)
                 let destination = try WorkspacePaths.project(bench.data, id)
                 guard !fm.fileExists(atPath: destination.path) else {
                     return XCTFail("A blocked acceptance created a replacement project directory.")
                 }
-                try await bench.refused("return", ["note": "Revise this draft"], code: "failed")
+                let revision = try await bench.refused("return", ["note": "Revise this draft"], code: "failed")
+                let deletion = try await bench.refused("delete", ["project": id.uuidString], code: "failed")
+                XCTAssertEqual(revision, expected)
+                XCTAssertEqual(deletion, expected)
+                XCTAssertTrue(fm.fileExists(atPath: record.path))
                 XCTAssertFalse(fm.fileExists(atPath: directory.path))
                 XCTAssertFalse(fm.fileExists(atPath: try WorkspacePaths.project(bench.data, id).path))
                 XCTAssertTrue(bench.runner.calls.isEmpty)
@@ -139,6 +150,23 @@ final class WindowsProjectTrashPageTests: XCTestCase {
                 XCTAssertEqual(try store.load().projectFlows, before.projectFlows)
                 XCTAssertEqual(try store.load().rooms, before.rooms)
                 XCTAssertTrue(try WorkspaceRecycleBin(root: bench.data).contents().isEmpty)
+            }
+        }
+    }
+
+    func testAnUnrelatedConflictOrPendingWriteNeverSuggestsRestoringTrash() async throws {
+        let bench = try await ProjectBench(ProjectStates.state(.discussion), key: id.uuidString)
+        defer { bench.close() }
+        for language in [InterfaceLanguage.zhTW, .english] {
+            try await bench.call("settings.setLanguage", ["value": language.rawValue])
+            let words = HostWords(bench.host)
+            let writes = words.project(.applyFailed(WorkspaceError.recoveryRequired("pending/undo.json")))
+            let conflict = words.project(.locatingCopiesFailed(CocoaError(.fileWriteFileExists)))
+            XCTAssertTrue(writes.contains("pending/undo.json"), writes)
+            for message in [writes, conflict] {
+                XCTAssertFalse(message.isEmpty)
+                XCTAssertFalse(message.contains("AI Room Trash"), message)
+                XCTAssertFalse(message.contains("AI Room 回收區"), message)
             }
         }
     }

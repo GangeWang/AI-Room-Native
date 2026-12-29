@@ -54,7 +54,7 @@ public enum WindowsRecycleFiles {
     }
 
     private final class Pin {
-        enum LinkUse { case refuse, rootJunction, unlinkLeaf }
+        enum LinkUse { case refuse, rootDirectory, unlinkLeaf }
         let handle: HANDLE
         let stamp: Stamp
         let reparse: Bool
@@ -76,7 +76,8 @@ public enum WindowsRecycleFiles {
                     var tag = FILE_ATTRIBUTE_TAG_INFO()
                     guard linkUse != .refuse,
                           GetFileInformationByHandleEx(raw, FileAttributeTagInfo, &tag, DWORD(MemoryLayout<FILE_ATTRIBUTE_TAG_INFO>.size)),
-                          tag.ReparseTag == 0xA000_0003 || (linkUse == .unlinkLeaf && tag.ReparseTag == 0xA000_000C)
+                          tag.ReparseTag == 0xA000_0003 || tag.ReparseTag == 0xA000_000C,
+                          linkUse == .unlinkLeaf || flags & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
                     else { throw Failure.unsafe }
                 }
                 stamp = try Stamp(raw, attributes: flags)
@@ -92,53 +93,140 @@ public enum WindowsRecycleFiles {
         deinit { CloseHandle(handle) }
     }
 
+    /// Read the substitute name, not the display name. Following the link to
+    /// ask Windows where it landed could already contact a network server.
+    /// Offsets and lengths in REPARSE_DATA_BUFFER are byte counts.
+    private static func destination(_ pin: Pin, parent: String) throws -> (root: String, names: [String]) {
+        var record = [WCHAR](repeating: 0, count: 8192)
+        let capacity = DWORD(record.count * MemoryLayout<WCHAR>.size)
+        var count: DWORD = 0
+        guard DeviceIoControl(pin.handle, 0x0009_00A8, nil, 0, &record, capacity, &count, nil) else {
+            throw WindowsFileCalls.failure()
+        }
+        return try localDestination(record, byteCount: Int(count), parent: parent)
+    }
+
+    static func localDestination(_ record: [UInt16], byteCount: Int, parent: String) throws -> (root: String, names: [String]) {
+        guard byteCount >= 16, byteCount <= record.count * 2,
+              Int(record[2]) + 8 == byteCount else { throw Failure.unsafe }
+        let tag = DWORD(record[0]) | (DWORD(record[1]) << 16)
+        let header: Int
+        let relative: Bool
+        switch tag {
+        case 0xA000_0003: // IO_REPARSE_TAG_MOUNT_POINT
+            header = 16
+            relative = false
+        case 0xA000_000C: // IO_REPARSE_TAG_SYMLINK
+            guard byteCount >= 20, record[8] <= 1, record[9] == 0 else { throw Failure.unsafe }
+            header = 20
+            relative = record[8] == 1
+        default: throw Failure.unsafe
+        }
+        let start = header + Int(record[4]), end = start + Int(record[5])
+        guard start.isMultiple(of: 2), end.isMultiple(of: 2), end > start, end <= byteCount else { throw Failure.unsafe }
+        let units = record[(start / 2)..<(end / 2)]
+        let target = String(decoding: units, as: UTF16.self)
+        guard target.utf16.elementsEqual(units) else { throw Failure.unsafe }
+        return try localDestination(target, relative: relative, parent: parent)
+    }
+
+    private static func localDestination(_ target: String, relative: Bool, parent: String) throws -> (root: String, names: [String]) {
+        let rules = PathRules.windows
+        let path: String
+        if relative {
+            guard !target.isEmpty, !rules.startsWithSeparator(target) else { throw Failure.unsafe }
+            path = rules.join(parent, target)
+        } else {
+            guard target.hasPrefix("\\??\\") else { throw Failure.unsafe }
+            path = String(target.dropFirst(4))
+        }
+        guard let (drive, parts) = rules.rooted(path), !drive.hasPrefix("//") else { throw Failure.unsafe }
+        var names: [String] = []
+        for part in parts {
+            if relative, part == "." { continue }
+            if relative, part == ".." {
+                guard !names.isEmpty else { throw Failure.unsafe }
+                names.removeLast()
+            } else {
+                guard rules.isPlainName(part) else { throw Failure.unsafe }
+                names.append(part)
+            }
+        }
+        return (drive, names)
+    }
+
     /// OPEN_REPARSE_POINT only guards the last component of CreateFile.
     /// Open every ancestor in order without sharing delete, keeping all of
     /// them alive until the operation on the child has completed.
     public static func withDirectory<T>(_ folder: URL, _ action: (Stamp) throws -> T) throws -> T {
-        try pinned(folder, rootJunctions: false) { pins in try action(pins[pins.count - 1].stamp) }
+        try pinned(folder, allowRootLinks: false) { pins in try action(pins[pins.count - 1].stamp) }
     }
 
-    private static func pinned<T>(_ folder: URL, rootJunctions: Bool, _ action: ([Pin]) throws -> T) throws -> T {
+    private static func pinned<T>(_ folder: URL, allowRootLinks: Bool, _ action: ([Pin]) throws -> T) throws -> T {
         let rules = PathRules.windows
         guard folder.isFileURL, !folder.absoluteURL.path(percentEncoded: true).contains("%00"),
               let (drive, parts) = rules.rooted(folder.path), !drive.hasPrefix("//"),
-              (rootJunctions || !parts.isEmpty), parts.allSatisfy(rules.isPlainName) else { throw Failure.unsafe }
+              (allowRootLinks || !parts.isEmpty), parts.allSatisfy(rules.isPlainName) else { throw Failure.unsafe }
         var pins: [Pin] = []
-        func lock(_ path: String) throws {
+        func lock(_ path: String) throws -> Pin {
             let access = DWORD(FILE_LIST_DIRECTORY) | DWORD(FILE_READ_ATTRIBUTES)
             let pin = try Pin(Name(path.utf16), access: access, share: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE),
-                              linkUse: rootJunctions ? .rootJunction : .refuse)
+                              linkUse: allowRootLinks ? .rootDirectory : .refuse)
             guard pin.stamp.directory else { throw Failure.unsafe }
             pins.append(pin)
             if pin.reparse {
-                // Prevent changing the mount point in place as well as renaming it.
-                let frozen = try Pin(Name(path.utf16), access: access, share: DWORD(FILE_SHARE_READ), linkUse: .rootJunction)
+                // Block both renaming the link and changing its target in place.
+                let frozen = try Pin(Name(path.utf16), access: access, share: DWORD(FILE_SHARE_READ), linkUse: .rootDirectory)
                 guard frozen.reparse, frozen.stamp == pin.stamp else { throw Failure.unsafe }
                 pins.append(frozen)
+                return frozen
             }
+            return pin
         }
-        var path = "\\\\?\\" + rules.native(drive)
-        try lock(path)
-        for part in parts {
-            path += part
-            try lock(path)
-            path += "\\"
+        // Walk the target as well. An intervening link need not be visible
+        // in either the selected name or the final normalized spelling.
+        var hops = 0
+        func walk(_ drive: String, _ names: [String]) throws -> String {
+            var path = rules.native(drive)
+            let kind = path.withCString(encodedAs: UTF16.self) { GetDriveTypeW($0) }
+            guard kind == DWORD(DRIVE_FIXED) || kind == DWORD(DRIVE_REMOVABLE) || kind == DWORD(DRIVE_RAMDISK),
+                  try !lock("\\\\?\\" + path).reparse else { throw Failure.unsafe }
+            for name in names {
+                let link = try lock("\\\\?\\" + path + name)
+                if link.reparse {
+                    hops += 1
+                    guard hops <= 31 else { throw Failure.unsafe }
+                    let target = try destination(link, parent: path)
+                    do { path = try walk(target.root, target.names) }
+                    catch where failure(error) == .missing {
+                        // A dangling link is not evidence that the user removed
+                        // the original source. Never use missing-source recovery.
+                        throw Failure.unsafe
+                    }
+                } else {
+                    path += name + "\\"
+                }
+            }
+            return path
         }
+        _ = try walk(drive, parts)
         return try withExtendedLifetime(pins) { try action(pins) }
     }
 
-    /// A selected data root or an external project's ancestor may be a local
-    /// junction. Resolve *only* that prefix. Hold both the spelling selected
-    /// by the user and the physical target through the operation.
+    /// Only the selected root prefix may use local directory symlinks and
+    /// junctions. Keep every link and its physical target pinned.
     public static func withResolvedRoot<T>(_ root: URL, _ action: (URL) throws -> T) throws -> T {
-        try pinned(root, rootJunctions: true) { pins in
+        try withResolvedRoot(root, landing: WindowsLandingPath.of, action)
+    }
+
+    static func withResolvedRoot<T>(_ root: URL, landing: (String) -> String?, _ action: (URL) throws -> T) throws -> T {
+        try pinned(root, allowRootLinks: true) { pins in
             guard pins.contains(where: \.reparse) else { return try action(root) }
-            guard let path = WindowsLandingPath.of(root.path), !path.hasPrefix("//") else { throw Failure.unsafe }
+            guard let path = landing(root.path), !path.hasPrefix("//") else { throw Failure.unsafe }
             let actual = URL(fileURLWithPath: path, isDirectory: true)
             return try withDirectory(actual) { current in
-                guard let last = pins.last, last.reparse || last.stamp == current,
-                      WindowsLandingPath.of(root.path)?.utf16.elementsEqual(path.utf16) == true else { throw Failure.unsafe }
+                guard let last = pins.last, last.stamp == current,
+                      landing(root.path)?.utf16.elementsEqual(path.utf16) == true else { throw Failure.unsafe }
                 return try action(actual)
             }
         }

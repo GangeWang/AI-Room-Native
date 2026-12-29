@@ -60,6 +60,11 @@ package struct ProjectPresentation: BilingualPresentation {
 
     package func report(_ result: ProjectReport) -> String {
         switch result {
+        #if os(Windows)
+        case .applyFailed(is ProjectCopiesInTrash), .locatingCopiesFailed(is ProjectCopiesInTrash):
+            return pick("專案副本仍在 AI Room 回收區。請先到「設定」→「資料與備份」還原副本，再重試。",
+                        "The project copy is still in AI Room Trash. Restore it in Settings → Data & Backup, then try again.")
+        #endif
         case .missingFolder: return pick("請選擇存在的專案資料夾。", "Choose an existing project folder.")
         case .tooFewMembers: return pick("專案至少需要兩位已啟用的成員。", "A project requires at least two enabled members.")
         case .invalidMessage(let limit):

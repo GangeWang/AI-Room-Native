@@ -182,6 +182,33 @@ final class WindowsCLIDirectoryTests: XCTestCase {
         XCTAssertEqual(try WorkspaceRoot.readRegularFile(file).data, Data("original".utf8))
     }
 
+    func testFreshDeepSeekCanUseAShortSlotWhenNumberedSlotsExceedTheCwdLimit() throws {
+        let key = DeepSeekHarness.copyKey(member: .claude, folder: source)
+        for length in [223, 224] {
+            let temp = try directory(length).work
+            let builder = WindowsDeepSeekCopies(temporary: temp, extra: { 17 })
+            let blocked = ["ad-"] + (length == 223 ? (1...9).map { "ad\($0)-" } : [])
+            var occupied: [URL: TransactionFiles.Entry] = [:]
+            for prefix in blocked {
+                let directory = temp.appendingPathComponent(prefix + key, isDirectory: true)
+                try files.createPrivateDirectory(directory)
+                occupied[directory] = try XCTUnwrap(files.entry(at: directory))
+            }
+            let request = attempt(source, .readFiles)
+            let slot = try builder.reserve(for: request)
+            defer { slot.remove() }
+            let work = try slot.prepare(source: source, cancellation: request.cancellation)
+            XCTAssertTrue(work.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent.hasPrefix("ax-"))
+            XCTAssertEqual(work.path.utf16.count, length + 34)
+            XCTAssertEqual(try WorkspaceRoot.readRegularFile(work.appendingPathComponent("note.txt")).data, Data("fixture".utf8))
+            for (folder, original) in occupied { XCTAssertEqual(try files.entry(at: folder), original) }
+        }
+        let over = WindowsDeepSeekCopies(temporary: try directory(225).work, extra: { 17 })
+        XCTAssertThrowsError(try over.reserve(for: attempt(source, .readFiles))) { error in
+            XCTAssertEqual((error as? WindowsCopyBudget)?.excess, 1)
+        }
+    }
+
     func testCancelledOrCompetingCopyCannotRemoveAnotherRequestsRoot() throws {
         let key = DeepSeekHarness.copyKey(member: .claude, folder: source)
         let first = CLICopy(temporary: root, deepSeekKey: key)

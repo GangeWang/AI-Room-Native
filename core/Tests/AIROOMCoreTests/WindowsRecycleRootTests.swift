@@ -88,7 +88,7 @@ final class WindowsRecycleRootTests: XCTestCase {
         }
     }
 
-    func testMissingSourceCannotMakeAnUnrestorableReceiptForAnEditedCopy() throws {
+    func testExplicitDiscardOfAnEditedCopyWithMissingSourcePermitsOnlyManualRecovery() throws {
         let topic = Conversation(agent: .claude, workFolder: source.path)
         let desk = try WorkspaceRecyclePolicy.desk(in: data)
         try desk.beginRound(topic: topic.id, agent: topic.agent, original: source.path)
@@ -97,15 +97,69 @@ final class WindowsRecycleRootTests: XCTestCase {
         try edit.write(to: pending)
         let previous = base.appendingPathComponent("away", isDirectory: true)
         try fm.moveItem(at: source, to: previous)
-        XCTAssertThrowsError(try desk.discard(topic: topic.id, owner: owner(topic)))
+        guard case .unappliedChanges = try desk.leaveFolder(topic: topic.id, changesListed: true, owner: owner(topic)) else {
+            return XCTFail("Changing folders must not discard edits")
+        }
         XCTAssertEqual(try Data(contentsOf: pending), edit)
         XCTAssertTrue(desk.canUndo(topic: topic.id))
         XCTAssertTrue(try WorkspaceRecycleCatalog(root: data).contents().isEmpty)
-        try fm.moveItem(at: previous, to: source)
         _ = try desk.discard(topic: topic.id, owner: owner(topic))
-        let both = try WorkspaceRecycleCatalog(root: data).contents()
+        XCTAssertFalse(desk.hasCopy(topic: topic.id))
+        XCTAssertFalse(desk.canUndo(topic: topic.id))
+        XCTAssertNil(try files.entry(at: source))
+        try fm.moveItem(at: previous, to: source)
+        let bin = WorkspaceRecycleCatalog(root: data)
+        let both = try bin.contents()
         XCTAssertEqual(both.count, 2)
-        XCTAssertTrue(both.allSatisfy { $0.deskContext != nil })
+        for item in both {
+            XCTAssertEqual(item.manualReason, .missingSource)
+            XCTAssertFalse(item.canRestore)
+            XCTAssertThrowsError(try bin.restore(item.id))
+            XCTAssertNil(try files.entry(at: item.original))
+        }
+        let saved = try XCTUnwrap(both.first { $0.original.path == work.deletingLastPathComponent().path })
+        XCTAssertEqual(try Data(contentsOf: saved.location.appendingPathComponent("work/pending.txt")), edit)
+        try bin.remove(saved.id)
+        XCTAssertEqual(try bin.contents().count, 1)
+        XCTAssertTrue(try files.children(of: source).isEmpty)
+    }
+
+    func testMissingBaselineIsNotAnImplicitDiscardOrARestorablePair() throws {
+        let topic = Conversation(agent: .claude, workFolder: source.path)
+        let desk = try WorkspaceRecyclePolicy.desk(in: data)
+        try desk.beginRound(topic: topic.id, agent: .claude, original: source.path)
+        let stage = desk.staging.stageDirectory(topic.id)
+        let file = stage.appendingPathComponent("work/private.txt")
+        try edit.write(to: file)
+        try fm.moveItem(at: desk.staging.baselineDirectory(topic.id), to: base.appendingPathComponent("saved-baseline"))
+        guard case .unappliedChanges = try desk.leaveFolder(topic: topic.id, changesListed: true, owner: owner(topic)) else {
+            return XCTFail("A displayed change still requires an explicit decision")
+        }
+        XCTAssertEqual(try Data(contentsOf: file), edit)
+        _ = try desk.discard(topic: topic.id, owner: owner(topic))
+        let bin = WorkspaceRecycleCatalog(root: data)
+        let both = try bin.contents()
+        XCTAssertEqual(both.count, 2)
+        XCTAssertTrue(both.allSatisfy { !$0.canRestore && $0.manualReason == .incompleteCopy })
+        let saved = try XCTUnwrap(both.first { $0.original.path == stage.path })
+        XCTAssertEqual(try Data(contentsOf: saved.location.appendingPathComponent("work/private.txt")), edit)
+        XCTAssertThrowsError(try bin.restore(saved.id))
+    }
+
+    func testMissingSourceDoesNotAllowAutomaticRetirementOrBypassAJournal() throws {
+        let topic = Conversation(agent: .claude, workFolder: source.path)
+        let desk = try WorkspaceRecyclePolicy.desk(in: data)
+        try desk.beginRound(topic: topic.id, agent: .claude, original: source.path)
+        let stage = desk.staging.stageDirectory(topic.id)
+        let file = stage.appendingPathComponent("work/only-copy.txt")
+        try edit.write(to: file)
+        try fm.removeItem(at: source)
+        try fm.moveItem(at: desk.staging.baselineDirectory(topic.id), to: base.appendingPathComponent("baseline"))
+        XCTAssertThrowsError(try desk.leaveFolder(topic: topic.id, changesListed: false, owner: owner(topic)))
+        try edit.write(to: stage.appendingPathComponent("write-back.json"))
+        XCTAssertThrowsError(try desk.discard(topic: topic.id, owner: owner(topic)))
+        XCTAssertEqual(try Data(contentsOf: file), edit)
+        XCTAssertTrue(try WorkspaceRecycleCatalog(root: data).contents().isEmpty)
     }
 
     func testMissingSourceDoesNotBlockLeavingAVerifiedCleanOrEmptyTopic() throws {

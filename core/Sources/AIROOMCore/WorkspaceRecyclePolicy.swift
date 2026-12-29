@@ -23,11 +23,13 @@ enum WorkspaceRecyclePolicy: Equatable {
             let bin = WorkspaceRecycleBin(root: root)
             let desk = try DeskWorkspace(root: directory, copies: WorkspaceCopies(),
                                          checkTrash: checkReaders, trashSnapshot: { try move($0, to: bin) })
-            desk.prepareRecycle = { topic in
+            desk.prepareRecycle = { topic, explicitDiscard in
                 // Capture before either half moves. Only an actual, active move
                 // needs this evidence. Empty topics and detached snapshots may
                 // still be cleaned up if the original is no longer available.
-                let captured = Result { try WindowsDeskRecycleContext.capture(topic, root: root) }
+                let captured = Result {
+                    try WindowsDeskRecycleContext.capture(topic, root: root, explicitDiscard: explicitDiscard)
+                }
                 return { item in
                     if let inactive = try WindowsDeskRecycleContext.inactiveSnapshot(item, root: root) {
                         return try move(item, to: bin, context: inactive)

@@ -26,6 +26,40 @@ public sealed class RecycledCopiesTests
     static Task<bool> UnexpectedDialog(Item _) => throw new InvalidOperationException("No question expected");
 
     [Fact]
+    public async Task ManualRecoveryShowsAPathAndRequiresSeparateRemovalConfirmation()
+    {
+        var copies = await Ready();
+        var row = Second with { CanRestore = false, ManualNotice = "Copy these files manually." };
+        await copies.Refresh(() => Task.FromResult<Item[]?>([First, row]));
+        copies.Select(1);
+        Assert.Same(row, copies.Selected);
+        Assert.Null(await copies.Decide(false, () => true, UnexpectedDialog, UnexpectedSend));
+        Assert.Null(await copies.Decide(false, () => true, UnexpectedDialog, UnexpectedSend, retry: true));
+        Assert.Null(await copies.Decide(true, () => true, _ => Task.FromResult(false), UnexpectedSend));
+        Assert.True(await copies.Decide(true, () => true, _ => Task.FromResult(true), (name, ticket) =>
+        {
+            Assert.Equal("settings.recycleDelete", name);
+            Assert.Equal(row.Id, ticket.Id);
+            return Task.FromResult(true);
+        }));
+    }
+
+    [Fact]
+    public async Task ManualRecoveryRejectsConflictingOrEmptyInformation()
+    {
+        var row = Second with { CanRestore = false, ManualNotice = "Read the remaining copy." };
+        var retained = row with { RetainedNotice = "Kept", Date = "", Path = row.Location };
+        var invalid = row with { UnavailableNotice = "Offline", Date = "", Path = row.Location };
+        foreach (var bad in new[] { row with { CanRestore = true }, row with { ManualNotice = "  " },
+                     row with { Path = row.Location }, retained, invalid })
+        {
+            var copies = await Ready();
+            await copies.Refresh(() => Task.FromResult<Item[]?>([First, bad]));
+            Assert.Null(copies.Items);
+        }
+    }
+
+    [Fact]
     public async Task AnUnverifiedEntryIsVisibleButCannotBeRestoredDeletedOrRetried()
     {
         var copies = await Ready();
