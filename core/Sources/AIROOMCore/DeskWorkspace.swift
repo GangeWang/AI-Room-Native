@@ -569,7 +569,7 @@ public final class DeskWorkspace {
         let round = roundDirectory(topic)
         guard try TransactionFiles().entry(at: round) != nil, try isActive(round) else { return }
         do { try checkTrash(round) }
-        catch let failure as RecycleFailure where failure.reason == .pathTooLong || failure.reason == .unsafeName {
+        catch let failure as RecycleFailure where failure.canRetainSnapshot(at: round) {
             // Keep this undo point intact until the copy has actually gone.
         }
     }
@@ -595,8 +595,11 @@ public final class DeskWorkspace {
             do { _ = try trashSnapshot(round) }
             catch let failure as RecycleFailure {
                 guard identity.kind == .directory, try files.entry(at: round) == identity else { throw failure }
-                if try isActive(round), failure.reason != .pathTooLong, failure.reason != .unsafeName { throw failure }
-                try retainRound(round)
+                if try isActive(round) {
+                    guard failure.canRetainSnapshot(at: round),
+                          try files.entry(at: staging.stageDirectory(topic)) == nil else { throw failure }
+                    try retainRound(round)
+                }
                 refusals[round] = failure
                 if failure.reason != .unconfirmed { remaining.append(round) }
             }

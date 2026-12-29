@@ -470,6 +470,43 @@ final class CommandRoomDeliveryTests: XCTestCase {
         try await checkMovedWorktree(push: true)
     }
 
+    func testAnInUseLocalDeliveryCanRetryCleanupWithoutAuthorizingAPush() async throws {
+        try git(["remote", "add", "origin", origin.path], in: repository)
+        let (initial, workspace) = try await makeRoom()
+        var room = initial
+        let pulls = StandInPullRequests()
+        let sender = CommandRoomDelivery(pullRequests: pulls)
+        let note = workspace.work.appendingPathComponent("notes.md")
+        let release = try WindowsFileFixture.denyDeletion(of: note)
+        let result: CommandDeliveryOutcome
+        do {
+            defer { release() }
+            result = try await sender.deliver(room, workspace: workspace, push: false, openPullRequest: false, title: "", body: "")
+        }
+        XCTAssertFalse(result.pushed || result.retired)
+        XCTAssertEqual(result.pushRequested, false)
+        XCTAssertTrue(fm.fileExists(atPath: note.path))
+        room.delivery = try JSONDecoder().decode(CommandDeliveryOutcome.self, from: JSONEncoder().encode(result))
+        room.status = .finished
+        let reviewed = try await sender.plan(for: room, workspace: workspace)
+        XCTAssertTrue(reviewed.cleanupOnly)
+        XCTAssertTrue(reviewed.pushDestinations.isEmpty)
+        XCTAssertFalse(reviewed.canOpenPullRequest)
+        let moved = Moved()
+        do {
+            _ = try await sender.deliver(room, workspace: workspace, approved: reviewed, push: true, openPullRequest: true,
+                                         title: "", body: "", moveAside: { moved.urls.append($0) })
+            XCTFail("An approved cleanup cannot authorize a new push.")
+        } catch CommandDeliveryError.planChanged {}
+        XCTAssertTrue(moved.urls.isEmpty)
+        let done = try await sender.deliver(room, workspace: workspace, approved: reviewed, push: false, openPullRequest: false,
+                                            title: "", body: "", moveAside: { moved.urls.append($0) })
+        XCTAssertTrue(done.retired)
+        XCTAssertFalse(done.pushed)
+        XCTAssertTrue(pulls.opened.isEmpty)
+        XCTAssertEqual(moved.urls.count, 2)
+    }
+
     func testLocalHandBackAlsoAllowsMovingTheWholeTrackedWorktree() async throws {
         try await checkMovedWorktree(push: false)
     }

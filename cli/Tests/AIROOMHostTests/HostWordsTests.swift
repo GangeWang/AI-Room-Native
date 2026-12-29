@@ -3,6 +3,9 @@
 import AIROOMIdentity
 import Foundation
 import XCTest
+#if os(Windows)
+@testable import AIROOMFiles
+#endif
 
 @MainActor
 final class HostWordsTests: SampleTestCase {
@@ -83,6 +86,40 @@ final class HostWordsTests: SampleTestCase {
         XCTAssertEqual(found.sorted(), [])
         client.leave()
     }
+
+    #if os(Windows)
+    func testRetainedSnapshotExplainsTheReasonAndLocationWithoutAskingToRepeatTheAction() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-words-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let round = root.appendingPathComponent("快照 %s tea 🍵", isDirectory: true)
+        let path = PathRules.windows.native(round.path)
+        for language in [InterfaceLanguage.zhTW, .english] {
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            let words = HostWords(host)
+            let english = language == .english
+            let reasons: [(RecycleFailure.Reason, String, String)] = [
+                (.pathTooLong, "路徑太長", "too long"),
+                (.unsafeName, "原名", "original name"),
+                (.unavailable, "無法回收", "could not be recycled"),
+                (.accessDenied, "拒絕存取", "denied access")
+            ]
+            for (reason, zh, en) in reasons {
+                let refusal = RecycleFailure(reason: reason, path: path)
+                var result = DeskWorkspace.DiscardResult(trashedSnapshots: [], remainingSnapshots: [round])
+                result.refusals[round] = refusal
+                let notice = words.desk(.snapshots(after: nil, result: result))
+                XCTAssertFalse(notice.isProblem)
+                XCTAssertTrue(notice.text.contains(english ? en : zh), notice.text)
+                XCTAssertTrue(notice.text.contains(english ? "no longer used for undo" : "不再用於撤銷"), notice.text)
+                XCTAssertEqual(notice.text.components(separatedBy: path).count, 2, notice.text)
+                XCTAssertFalse(notice.text.contains(english ? "try again" : "重試"), notice.text)
+                XCTAssertTrue(words.desk(.failure(refusal)).isProblem, "A refused copy is still a real failure.")
+            }
+        }
+    }
+    #endif
 
     func testDeskRecyclingTranslatesLabelsWithoutChangingAnyLocation() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-words-\(UUID())", isDirectory: true)

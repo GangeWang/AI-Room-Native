@@ -22,6 +22,12 @@ enum WindowsFileFixture {
         return { CloseHandle(handle) }
     }
 
+    /// A reader such as an indexer can stay open while a name is removed.
+    static func sharingReader(of url: URL) throws -> () -> Void {
+        let handle = try open(url, share: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE))
+        return { CloseHandle(handle) }
+    }
+
     static func denyReading(of url: URL) throws -> () -> Void {
         // Deny byte reads, including from other handles in this process.
         let handle = try open(url, share: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE))

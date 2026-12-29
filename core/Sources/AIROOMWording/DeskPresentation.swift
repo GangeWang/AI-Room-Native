@@ -91,8 +91,21 @@ package struct DeskPresentation: BilingualPresentation {
         #if os(Windows)
         if !result.refusals.isEmpty {
             lines.append(pick("舊快照的回收結果", "Previous snapshot cleanup"))
-            for refusal in result.refusals.values.sorted(by: { $0.path < $1.path }) {
-                lines.append(refusal.message(english: language == .english))
+            let kept = Set(remaining)
+            var locations = [String: [String]]()
+            for (url, refusal) in result.refusals.sorted(by: { $0.value.path < $1.value.path }) {
+                if kept.contains(url), let reason = snapshotReason(refusal) {
+                    locations[reason, default: []].append(refusal.path)
+                } else {
+                    lines.append(refusal.message(english: language == .english))
+                }
+            }
+            if !locations.isEmpty {
+                lines.append(pick("以下舊快照已保留，不再用於撤銷。", "These snapshots were kept and are no longer used for undo."))
+                for reason in locations.keys.sorted() {
+                    lines.append(reason)
+                    lines.append(contentsOf: locations[reason] ?? [])
+                }
             }
             remaining.removeAll { result.refusals[$0] != nil }
         }
@@ -103,6 +116,19 @@ package struct DeskPresentation: BilingualPresentation {
         }
         return lines
     }
+
+    #if os(Windows)
+    /// The main action has succeeded. Do not ask the owner to repeat it.
+    private func snapshotReason(_ refusal: RecycleFailure) -> String? {
+        switch refusal.reason {
+        case .pathTooLong: pick("路徑太長，無法回收。", "The path is too long for the Recycle Bin.")
+        case .unsafeName: pick("資源回收筒可能無法還原檔案原名。", "The Recycle Bin may not restore the original name.")
+        case .unavailable: pick("Windows 無法回收這些快照。", "These snapshots could not be recycled by Windows.")
+        case .accessDenied: pick("Windows 拒絕存取。", "Windows denied access.")
+        case .inUse, .unconfirmed: nil
+        }
+    }
+    #endif
 
     private static func recovery(_ summary: DeskRecoveryResult) -> String {
         let pick = DeskPresentation(language: summary.language).pick

@@ -43,6 +43,16 @@ func retirementNotices(_ error: any Error, english: Bool) -> [String]? {
 }
 
 extension RecycleFailure {
+    /// Only a snapshot of a copy that has already gone may be retired in
+    /// place. A busy or unverified item must not be assumed safe to mark.
+    func canRetainSnapshot(at round: URL) -> Bool {
+        guard path.utf16.elementsEqual(PathRules.windows.native(round.path).utf16) else { return false }
+        switch reason {
+        case .pathTooLong, .unsafeName, .unavailable, .accessDenied: return true
+        case .inUse, .unconfirmed: return false
+        }
+    }
+
     /// Command rooms save this line. The desk and projects use the same wording
     /// for immediate feedback, preserving the path as a single verbatim field.
     package func message(english: Bool) -> String {

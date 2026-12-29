@@ -202,6 +202,40 @@ final class WindowsRecycleCheckTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: sibling), bytes)
     }
 
+    func testReadOnlyNameDisappearsImmediatelyButTheReaderAndOutsideHardLinkSurvive() throws {
+        let folder = root.appendingPathComponent("work", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        let link = folder.appendingPathComponent("pack")
+        let original = PathRules.windows.native(seed.path)
+        let name = PathRules.windows.native(link.path)
+        guard name.withCString(encodedAs: UTF16.self, { to in
+            original.withCString(encodedAs: UTF16.self) { CreateHardLinkW(to, $0, nil) }
+        }) else { throw WindowsFileCalls.failure() }
+        let flags = DWORD(FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN)
+        guard original.withCString(encodedAs: UTF16.self, { SetFileAttributesW($0, flags) }) else { throw WindowsFileCalls.failure() }
+        defer { _ = original.withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_NORMAL)) } }
+        let reader = name.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE),
+                        nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+        }
+        guard let reader, reader != INVALID_HANDLE_VALUE else { throw WindowsFileCalls.failure() }
+        defer { CloseHandle(reader) }
+        let earlier = try XCTUnwrap(files.entry(at: seed))
+        try WorkspaceCopies().remove(folder)
+        XCTAssertNil(try files.entry(at: folder), "Must not wait for the reader to close")
+        var count: DWORD = 0
+        var read = Data(count: bytes.count)
+        let length = DWORD(bytes.count)
+        guard read.withUnsafeMutableBytes({ buffer in ReadFile(reader, buffer.baseAddress, length, &count, nil) }) else {
+            throw WindowsFileCalls.failure()
+        }
+        XCTAssertEqual(count, length)
+        XCTAssertEqual(read, bytes)
+        XCTAssertEqual(try files.entry(at: seed), earlier)
+        XCTAssertEqual(try Data(contentsOf: seed), bytes)
+        XCTAssertEqual(original.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } & flags, flags)
+    }
+
     func testReadOnlyFileInACopyIsNotMadeWritableForPermanentDiscard() throws {
         let copy = root.appendingPathComponent("task", isDirectory: true)
         try fm.createDirectory(at: copy, withIntermediateDirectories: true)
