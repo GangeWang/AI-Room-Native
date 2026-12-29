@@ -61,9 +61,10 @@ package struct WindowsDeskRecycleContext: Codable, Equatable, Sendable {
         return try IO.withDirectory(location, under: root) { $0 }
     }
 
-    static func capture(_ topic: DeskWorkspace.RecycleOwner, root: URL, explicitDiscard: Bool = false) throws -> Self {
-        let source = try source(topic.agent, folder: topic.workFolder, root: root)
-        let sourceRoot = topic.workFolder.isEmpty ? root : source.deletingLastPathComponent()
+    static func capture(_ topic: DeskWorkspace.RecycleOwner, root: URL, explicitDiscard: Bool = false,
+                        identify: (URL, URL) throws -> WindowsRecycleFiles.Stamp = { folder, parent in
+                            try WindowsRecycleFiles.withDirectory(folder, under: parent) { $0 }
+                        }) throws -> Self {
         let directory = root.appendingPathComponent("desk", isDirectory: true)
         return try IO.withDirectory(directory, under: root) { _ in
             let stage = try withSlot(directory.appendingPathComponent("copies"), under: root, topic: topic.id) { folder, stamp in
@@ -71,11 +72,15 @@ package struct WindowsDeskRecycleContext: Codable, Equatable, Sendable {
             }
             let round = try withSlot(directory.appendingPathComponent("rounds"), under: root, topic: topic.id) { _, stamp in stamp }
             let selected: IO.Stamp
-            do { selected = try IO.withDirectory(source, under: sourceRoot) { $0 } }
+            let source: URL
+            do {
+                source = try Self.source(topic.agent, folder: topic.workFolder, root: root)
+                selected = try identify(source, topic.workFolder.isEmpty ? root : source.deletingLastPathComponent())
+            }
             catch {
-                // Missing owner data is not permission to ignore a failed
-                // private-path check, denial, busy handle or unsafe link.
-                guard explicitDiscard, !topic.workFolder.isEmpty, IO.failure(error) == .missing else { throw error }
+                // Only the external source determines eligibility for automatic
+                // restore. All private slots above still have to be trustworthy.
+                guard explicitDiscard, !topic.workFolder.isEmpty, IO.failure(error) != .busy else { throw error }
                 return Self(owner: nil, retainedMarker: nil, manualReason: .missingSource)
             }
             if explicitDiscard, !topic.workFolder.isEmpty, stage.0 != nil, stage.1 == nil || stage.2 == nil {

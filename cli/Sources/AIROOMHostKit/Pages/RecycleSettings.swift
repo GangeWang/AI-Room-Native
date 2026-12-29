@@ -85,8 +85,8 @@ final class RecycleSettings {
         switch reason {
         case .missingSource:
             return words.pick(
-                "丟棄時找不到原工作資料夾，無法自動還原。請到設定的 AI Room 回收區，從這筆項目的「回收區位置」複製需要的檔案。",
-                "The original working folder was missing when you discarded this copy. Open AI Room Trash in Settings and copy the files you need from this item's listed location.")
+                "丟棄時無法確認原工作資料夾，無法自動還原。請到設定的 AI Room 回收區，從這筆項目的「回收區位置」複製需要的檔案。",
+                "The original working folder could not be verified when you discarded this copy. Open AI Room Trash in Settings and copy the files you need from this item's listed location.")
         case .incompleteCopy:
             return words.pick(
                 "丟棄時工作副本不完整，無法自動還原。請到設定的 AI Room 回收區，從這筆項目的「回收區位置」複製需要的檔案。",

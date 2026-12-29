@@ -146,7 +146,7 @@ final class WindowsRecycleSymbolicLinkTests: XCTestCase {
         try RecycleLinkFixture.link(alias, to: owner.path)
         try fm.moveItem(at: owner, to: root.appendingPathComponent("previous", isDirectory: true))
         XCTAssertThrowsError(try IO.withResolvedRoot(alias) { _ in XCTFail("dangling link") }) {
-            XCTAssertEqual(IO.failure($0), .unsafe, "A broken link must not trigger missing-source fallback.")
+            XCTAssertEqual(IO.failure($0), .unsafe, "A broken link cannot authorize automatic restoration.")
         }
     }
 
@@ -188,6 +188,56 @@ final class WindowsRecycleSymbolicLinkTests: XCTestCase {
             for (url, access) in controls { XCTAssertEqual(attempt(url, access), DWORD(ERROR_SHARING_VIOLATION), url.path) }
         }
         for (url, access) in controls { XCTAssertEqual(attempt(url, access), 0, url.path) }
+    }
+
+    func testOnlyCanonicalVolumeTargetsMayNameTheMountedRoot() throws {
+        let guid = "01234567-89ab-cdef-8123-456789abcdef"
+        let name = "Volume{\(guid)}"
+        func parse(_ target: String) throws -> (root: String, names: [String]) {
+            let size = UInt16(target.utf16.count * 2)
+            var record: [UInt16] = [3, 0xA000, size + 12, 0, 0, size, size + 2, 0]
+            record.append(contentsOf: target.utf16)
+            record.append(contentsOf: [0, 0])
+            return try IO.localDestination(record, byteCount: record.count * 2, parent: "C:\\selected\\")
+        }
+        let prefix = "\\??\\" + name
+        let mounted = try parse(prefix + "\\")
+        XCTAssertTrue(mounted.names.isEmpty)
+        XCTAssertEqual(mounted.root.lowercased(), name.lowercased() + "\\")
+        XCTAssertEqual(try parse(prefix + "\\folder\\檔案").names, ["folder", "檔案"])
+        for bad in [prefix, prefix + "wrong\\", prefix + "\\..\\escape", prefix + "\\file:other",
+                    "\\??\\Volume{bad}\\", "\\??\\Volume{\(guid.dropLast())x}\\",
+                    "\\??\\GLOBALROOT\\" + name + "\\", "\\\\?\\" + name + "\\"] {
+            XCTAssertThrowsError(try parse(bad), bad)
+        }
+    }
+
+    func testRemoteDrivePermitsManualRecoveryButNeverBecomesAPrivateRoot() throws {
+        let topic = Conversation(agent: .claude, workFolder: owner.path)
+        let desk = try WorkspaceRecyclePolicy.desk(in: data)
+        try desk.beginRound(topic: topic.id, agent: topic.agent, original: owner.path)
+        let who = DeskWorkspace.RecycleOwner(id: topic.id, agent: topic.agent, workFolder: owner.path, lastMessage: nil)
+        // Simulate the drive kind only. No connection to an actual share.
+        var queries = 0
+        func classify(_ url: URL) throws {
+            try IO.withResolvedRoot(url, landing: { _ in XCTFail("No lookup on a remote drive"); return nil },
+                                    kindOf: { _ in queries += 1; return DWORD(DRIVE_REMOTE) }) { _ in
+                XCTFail("An unchecked drive reached the private operation")
+            }
+        }
+        XCTAssertThrowsError(try classify(data))
+        let recovery = try WindowsDeskRecycleContext.capture(who, root: data, explicitDiscard: true) { source, _ in
+            try classify(source)
+            return try IO.identity(of: source)
+        }
+        XCTAssertEqual(recovery.manualReason, .missingSource)
+        XCTAssertThrowsError(try WindowsDeskRecycleContext.capture(who, root: data) { source, _ in
+            try classify(source)
+            return try IO.identity(of: source)
+        })
+        XCTAssertEqual(queries, 3)
+        XCTAssertTrue(try WorkspaceRecycleBin(root: data).contents().isEmpty)
+        XCTAssertTrue(desk.hasCopy(topic: topic.id))
     }
 
     func testRemoteUnknownAndMalformedDirectoryLinksAreRejectedBeforeAnyLookup() throws {

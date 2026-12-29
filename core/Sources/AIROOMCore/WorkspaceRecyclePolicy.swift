@@ -34,11 +34,11 @@ enum WorkspaceRecyclePolicy: Equatable {
                     if let inactive = try WindowsDeskRecycleContext.inactiveSnapshot(item, root: root) {
                         return try move(item, to: bin, context: inactive)
                     }
-                    guard case let .success(context) = captured else {
-                        // clearSnapshots may mark an old snapshot inactive when
-                        // a verified clean copy has already left. Never issue a
-                        // successful move without a restorable source record.
-                        throw WindowsRecycleFailure(reason: .unavailable, path: PathRules.windows.native(item.path))
+                    let context: WindowsDeskRecycleContext
+                    do { context = try captured.get() }
+                    catch {
+                        let busy = WindowsRecycleFiles.failure(error) == .busy
+                        throw WindowsRecycleFailure(reason: busy ? .inUse : .unavailable, path: PathRules.windows.native(item.path))
                     }
                     return try move(item, to: bin, context: context)
                 }

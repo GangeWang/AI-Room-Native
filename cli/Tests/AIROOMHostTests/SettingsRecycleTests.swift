@@ -87,15 +87,20 @@ final class SettingsRecycleTests: XCTestCase {
             engine.discardCopy(.claude)
             engine.setTopicFolder(.claude, to: next)
             XCTAssertEqual(engine.activeTopic(for: .claude)?.workFolder, next.path)
-            let rows = try await list(bench)
-            XCTAssertEqual(rows.count, 2)
-            let word = missingSource ? ["找不到原工作資料夾", "original working folder"] : ["副本不完整", "task copy was incomplete"]
-            for row in rows {
-                XCTAssertFalse(row.canRestore)
-                let reason = try XCTUnwrap(row.manualNotice)
-                XCTAssertTrue(word.contains { reason.contains($0) })
-                XCTAssertNil(row.unavailableNotice)
-                XCTAssertNil(row.retainedNotice)
+            for english in [false, true] {
+                bench.host.state.archive.settings.language = english ? .english : .zhTW
+                let rows = try await list(bench)
+                XCTAssertEqual(rows.count, 2)
+                let word = missingSource
+                    ? (english ? "original working folder could not be verified" : "無法確認原工作資料夾")
+                    : (english ? "task copy was incomplete" : "副本不完整")
+                for row in rows {
+                    XCTAssertFalse(row.canRestore)
+                    let reason = try XCTUnwrap(row.manualNotice)
+                    XCTAssertTrue(reason.contains(word))
+                    XCTAssertNil(row.unavailableNotice)
+                    XCTAssertNil(row.retainedNotice)
+                }
             }
             let saved = try await selected(bench, stage)
             let stored = URL(fileURLWithPath: saved.location.replacingOccurrences(of: "\\", with: "/"), isDirectory: true)

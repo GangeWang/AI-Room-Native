@@ -74,6 +74,17 @@ final class WindowsCommandRetirementTests: XCTestCase {
         let f = try await fixture(262)
         let alias = sandbox.appendingPathComponent("project-link", isDirectory: true)
         try RecycleLinkFixture.link(alias, to: repository.path)
+        try await verifyHandBack(f, through: alias)
+    }
+
+    func testCommandHandBackBelowAVolumeGUIDJunctionRestoresWorkAndGitData() async throws {
+        let f = try await fixture(262)
+        let alias = sandbox.appendingPathComponent("project-volume", isDirectory: true)
+        try RecycleVolumeFixture.junction(alias, to: repository)
+        try await verifyHandBack(f, through: alias)
+    }
+
+    private func verifyHandBack(_ f: Fixture, through alias: URL) async throws {
         var room = f.room
         room.folder = alias.path
         let work = RoomWorkspace.workFolder(in: alias, branch: room.branch)

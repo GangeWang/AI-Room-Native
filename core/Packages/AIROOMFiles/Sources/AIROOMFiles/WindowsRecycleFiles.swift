@@ -60,10 +60,12 @@ public enum WindowsRecycleFiles {
         let reparse: Bool
         let info: BY_HANDLE_FILE_INFORMATION
 
-        init(_ path: Name, access: DWORD, share: DWORD, linkUse: LinkUse = .refuse) throws {
+        init(_ path: Name, access: DWORD, share: DWORD, linkUse: LinkUse = .refuse,
+             verifyLanding: Bool = false) throws {
+            let flags = DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_NO_RECALL)
+                | (verifyLanding ? 0 : DWORD(FILE_FLAG_OPEN_REPARSE_POINT))
             let raw = (path + [0]).withUnsafeBufferPointer {
-                CreateFileW($0.baseAddress!, access, share, nil, DWORD(OPEN_EXISTING),
-                            DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL), nil)
+                CreateFileW($0.baseAddress!, access, share, nil, DWORD(OPEN_EXISTING), flags, nil)
             }
             guard let raw, raw != INVALID_HANDLE_VALUE else { throw WindowsFileCalls.failure() }
             do {
@@ -140,7 +142,7 @@ public enum WindowsRecycleFiles {
             guard target.hasPrefix("\\??\\") else { throw Failure.unsafe }
             path = String(target.dropFirst(4))
         }
-        guard let (drive, parts) = rules.rooted(path), !drive.hasPrefix("//") else { throw Failure.unsafe }
+        let (drive, parts) = try localParts(path)
         var names: [String] = []
         for part in parts {
             if relative, part == "." { continue }
@@ -155,18 +157,47 @@ public enum WindowsRecycleFiles {
         return (drive, names)
     }
 
+    /// Accept a volume name only inside a local reparse record. Device
+    /// namespaces in user URLs remain invalid. A mount may have no drive letter.
+    private static func localParts(_ path: String) throws -> (String, [String]) {
+        let rules = PathRules.windows
+        if let (drive, names) = rules.rooted(path), !drive.hasPrefix("//") { return (drive, names) }
+        let parts = rules.names(in: path)
+        guard let first = parts.first, first.utf8.count == 44,
+              first.lowercased().hasPrefix("volume{"), first.hasSuffix("}"),
+              let id = Foundation.UUID(uuidString: String(first.dropFirst(7).dropLast())),
+              first.lowercased() == "volume{\(id.uuidString.lowercased())}",
+              path.hasPrefix(first + "\\") else { throw Failure.unsafe }
+        return ("Volume{\(id.uuidString)}\\", Array(parts.dropFirst()))
+    }
+
+    /// Available only inside the scope of a fully pinned path traversal.
+    struct MountedRoot {
+        let path: String
+        let identity: Stamp
+        fileprivate init(_ path: String, _ identity: Stamp) {
+            self.path = "\\\\?\\" + path
+            self.identity = identity
+        }
+    }
+
+    private static func driveKind(_ root: String) -> DWORD {
+        root.withCString(encodedAs: UTF16.self) { GetDriveTypeW($0) }
+    }
+
     /// OPEN_REPARSE_POINT only guards the last component of CreateFile.
     /// Open every ancestor in order without sharing delete, keeping all of
     /// them alive until the operation on the child has completed.
     public static func withDirectory<T>(_ folder: URL, _ action: (Stamp) throws -> T) throws -> T {
-        try pinned(folder, allowRootLinks: false) { pins in try action(pins[pins.count - 1].stamp) }
+        try pinned(folder, allowRootLinks: false) { pins, _ in try action(pins[pins.count - 1].stamp) }
     }
 
-    private static func pinned<T>(_ folder: URL, allowRootLinks: Bool, _ action: ([Pin]) throws -> T) throws -> T {
+    private static func pinned<T>(_ folder: URL, allowRootLinks: Bool, kindOf: (String) -> DWORD = driveKind,
+                                  _ action: ([Pin], String) throws -> T) throws -> T {
         let rules = PathRules.windows
         guard folder.isFileURL, !folder.absoluteURL.path(percentEncoded: true).contains("%00"),
               let (drive, parts) = rules.rooted(folder.path), !drive.hasPrefix("//"),
-              (allowRootLinks || !parts.isEmpty), parts.allSatisfy(rules.isPlainName) else { throw Failure.unsafe }
+              parts.allSatisfy(rules.isPlainName) else { throw Failure.unsafe }
         var pins: [Pin] = []
         func lock(_ path: String) throws -> Pin {
             let access = DWORD(FILE_LIST_DIRECTORY) | DWORD(FILE_READ_ATTRIBUTES)
@@ -188,7 +219,7 @@ public enum WindowsRecycleFiles {
         var hops = 0
         func walk(_ drive: String, _ names: [String]) throws -> String {
             var path = rules.native(drive)
-            let kind = path.withCString(encodedAs: UTF16.self) { GetDriveTypeW($0) }
+            let kind = kindOf(drive.hasPrefix("Volume{") ? "\\\\?\\" + path : path)
             guard kind == DWORD(DRIVE_FIXED) || kind == DWORD(DRIVE_REMOVABLE) || kind == DWORD(DRIVE_RAMDISK),
                   try !lock("\\\\?\\" + path).reparse else { throw Failure.unsafe }
             for name in names {
@@ -199,8 +230,7 @@ public enum WindowsRecycleFiles {
                     let target = try destination(link, parent: path)
                     do { path = try walk(target.root, target.names) }
                     catch where failure(error) == .missing {
-                        // A dangling link is not evidence that the user removed
-                        // the original source. Never use missing-source recovery.
+                        // Never authorize automatic restore through a dangling link.
                         throw Failure.unsafe
                     }
                 } else {
@@ -209,8 +239,8 @@ public enum WindowsRecycleFiles {
             }
             return path
         }
-        _ = try walk(drive, parts)
-        return try withExtendedLifetime(pins) { try action(pins) }
+        let physical = try walk(drive, parts)
+        return try withExtendedLifetime(pins) { try action(pins, physical) }
     }
 
     /// Only the selected root prefix may use local directory symlinks and
@@ -219,15 +249,30 @@ public enum WindowsRecycleFiles {
         try withResolvedRoot(root, landing: WindowsLandingPath.of, action)
     }
 
-    static func withResolvedRoot<T>(_ root: URL, landing: (String) -> String?, _ action: (URL) throws -> T) throws -> T {
-        try pinned(root, allowRootLinks: true) { pins in
-            guard pins.contains(where: \.reparse) else { return try action(root) }
+    static func withResolvedRoot<T>(_ root: URL, landing: (String) -> String?,
+                                    kindOf: (String) -> DWORD = driveKind, _ action: (URL) throws -> T) throws -> T {
+        try verifiedRoot(root, landing: landing, kindOf: kindOf) { path, _ in try action(path) }
+    }
+
+    private static func verifiedRoot<T>(_ root: URL, landing: (String) -> String? = WindowsLandingPath.of,
+                                       kindOf: (String) -> DWORD = driveKind,
+                                       _ action: (URL, MountedRoot?) throws -> T) throws -> T {
+        try pinned(root, allowRootLinks: true, kindOf: kindOf) { pins, physical in
+            guard pins.contains(where: \.reparse) else { return try action(root, nil) }
+            if physical.hasPrefix("Volume{") {
+                // Verify the selected spelling against the pinned walk, without
+                // depending on a DOS drive alias for the mounted volume.
+                let end = try Pin(name(root), access: DWORD(FILE_READ_ATTRIBUTES),
+                                  share: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE), verifyLanding: true)
+                guard end.stamp == pins.last?.stamp else { throw Failure.unsafe }
+                return try withExtendedLifetime(end) { try action(root, MountedRoot(physical, end.stamp)) }
+            }
             guard let path = landing(root.path), !path.hasPrefix("//") else { throw Failure.unsafe }
             let actual = URL(fileURLWithPath: path, isDirectory: true)
             return try withDirectory(actual) { current in
                 guard let last = pins.last, last.stamp == current,
                       landing(root.path)?.utf16.elementsEqual(path.utf16) == true else { throw Failure.unsafe }
-                return try action(actual)
+                return try action(actual, nil)
             }
         }
     }
@@ -248,7 +293,20 @@ public enum WindowsRecycleFiles {
     /// and all receipt parents. Never canonicalize a link in that remainder.
     public static func withDirectory<T>(_ folder: URL, under root: URL, _ action: (Stamp) throws -> T) throws -> T {
         let parts = try relativeNames(folder, under: root)
-        return try withResolvedRoot(root) { actual in
+        return try verifiedRoot(root) { actual, volume in
+            if let volume {
+                var path = volume.path
+                var pins: [Pin] = []
+                for part in parts {
+                    path += part
+                    let pin = try Pin(Name(path.utf16), access: DWORD(FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES),
+                                      share: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE))
+                    guard pin.stamp.directory else { throw Failure.unsafe }
+                    pins.append(pin)
+                    path += "\\"
+                }
+                return try withExtendedLifetime(pins) { try action(pins.last?.stamp ?? volume.identity) }
+            }
             let directory = parts.reduce(actual) { $0.appendingPathComponent($1, isDirectory: true) }
             return try withDirectory(directory, action)
         }
@@ -260,10 +318,14 @@ public enum WindowsRecycleFiles {
                                     request: Foundation.UUID) throws -> URL {
         let parts = try relativeNames(folder, under: root)
         guard !parts.isEmpty else { throw Failure.unsafe }
-        return try withResolvedRoot(root) { actual in
+        return try verifiedRoot(root) { actual, volume in
             let directory = parts.reduce(actual) { $0.appendingPathComponent($1, isDirectory: true) }
             let writer = WindowsPrivateFiles(retaining: directory)
-            _ = try writer.write(data, named: name, in: directory, request: request)
+            if let volume {
+                _ = try writer.write(data, named: name, in: directory, request: request, volume: volume, below: parts)
+            } else {
+                _ = try writer.write(data, named: name, in: directory, request: request)
+            }
             return folder.appendingPathComponent(request.uuidString, isDirectory: true).appendingPathComponent(name, isDirectory: false)
         }
     }

@@ -467,8 +467,8 @@ public sealed partial class DeskPage : HostPage
         {
             var request = new DeskDiscard(agent, shown.Id, issue?.Number);
             await request.Run(Current, () => Dialogs.Confirm(XamlRoot, T.Of("丟棄工作副本？", "Discard the task copy?"),
-                T.Of("工作副本會移到 AI Room 回收區，原資料夾不受影響。若原資料夾已不存在或副本不完整，請到設定的回收區查看位置，手動取回檔案。",
-                    "The task copy will move to AI Room Trash without changing the original folder. If the original is missing or the copy is incomplete, find its location in Settings under AI Room Trash to recover files manually."),
+                T.Of("工作副本會移到 AI Room 回收區，原資料夾不受影響。若無法確認原資料夾或副本不完整，請到設定的回收區查看位置，手動取回檔案。",
+                    "The task copy will move to AI Room Trash without changing the original folder. If the original folder cannot be verified or the copy is incomplete, find its location in Settings under AI Room Trash to recover files manually."),
                 T.Of("丟棄工作副本", "Discard task copy")), Tell);
         }
         finally { discarding = false; }

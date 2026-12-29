@@ -254,6 +254,50 @@ final class WindowsProjectRecycleTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: record(f.flow.id).path))
     }
 
+    func testTwoRecycledCopiesCannotOfferRestoreEvenWhenTheFirstMatches() throws {
+        for legacy in [false, true] {
+            let f = try deleted(legacy: legacy)
+            let archive = try f.store.restore(from: f.backup)
+            let journal = f.store.projectJournal
+            let ticket = record(f.flow.id)
+            let prior = try Data(contentsOf: ticket)
+            let otherDraft = Data("second generation".utf8)
+            // Simulate a second generation with the same project and original path.
+            try journal.clear(f.flow.id)
+            try fm.createDirectory(at: f.original, withIntermediateDirectories: false)
+            try otherDraft.write(to: f.original.appendingPathComponent("draft.txt"))
+            XCTAssertTrue(try journal.begin(f.flow, room: f.room, in: archive))
+            let other = try bin.move(f.original)
+            let pair = try bin.contents(includeSizes: false).filter { $0.original.path == f.original.path }
+            XCTAssertEqual(pair.count, 2)
+            let first = try XCTUnwrap(pair.first)
+            let second = try XCTUnwrap(pair.last)
+            // Bind the genuine sealed record to the first result even if the dates
+            // tie. A mismatched first identity would mask a missing count check.
+            if first.id == f.held.id { try prior.write(to: ticket) }
+            let sealed = try Data(contentsOf: ticket)
+            XCTAssertNotNil(try f.store.verifyRecycledProject(first, in: archive, restoring: true))
+            func checkOffer(_ expected: Bool, line: UInt = #line) {
+                XCTAssertThrowsError(try journal.requireRestoredCopies(f.flow.id, in: archive), line: line) {
+                    XCTAssertEqual($0 is ProjectCopiesInTrash, expected, line: line)
+                }
+                XCTAssertThrowsError(try journal.begin(f.flow, room: f.room, in: archive), line: line) {
+                    XCTAssertEqual($0 is ProjectCopiesInTrash, expected, line: line)
+                }
+            }
+            checkOffer(false)
+            XCTAssertEqual(try Data(contentsOf: ticket), sealed)
+            XCTAssertEqual(try Data(contentsOf: f.held.location.appendingPathComponent("draft.txt")), draft)
+            XCTAssertEqual(try Data(contentsOf: other.appendingPathComponent("draft.txt")), otherDraft)
+            XCTAssertFalse(fm.fileExists(atPath: f.original.path))
+
+            let parked = root.appendingPathComponent("parked-\(second.id)", isDirectory: true)
+            try fm.moveItem(at: second.location.deletingLastPathComponent(), to: parked)
+            checkOffer(true)
+            XCTAssertEqual(try Data(contentsOf: ticket), sealed)
+        }
+    }
+
     func testSuccessfulEraseDoesNotRetireANewerSealedReceiptForTheSameProject() throws {
         let f = try deleted()
         let file = record(f.flow.id)
