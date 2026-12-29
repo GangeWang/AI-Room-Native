@@ -43,22 +43,22 @@ internal static class ProjectWriteText
             return prompt.ManualAction switch
             {
                 "updateReceipt" => (T.Of("保留已寫入的版本？", "Keep the written versions?"),
-                    T.Of("原檔已符合這次寫入的內容。封存只會更新寫入紀錄，原檔不變。若駁回這一輪再通過修正版，修正版可以取代下列檔案。復原快照會移到資源回收筒。",
-                        "The originals match this write. Archiving updates the receipt without changing the files. If you reject this round and accept a revision, it can replace the versions listed below. Recovery snapshots will move to the Recycle Bin.")
+                    T.Of("原檔已符合這次寫入的內容。封存只會更新寫入紀錄，原檔不變。若駁回這一輪再通過修正版，修正版可以取代下列檔案。復原快照會移到 AI Room 回收區。",
+                        "The originals match this write. Archiving updates the receipt without changing the files. If you reject this round and accept a revision, it can replace the versions listed below. Recovery snapshots will move to AI Room Trash.")
                     + PathList(prompt.Paths), archive),
                 "compareFirstWrite" => (title,
-                    T.Of("這是本輪第一次寫入，原檔與工作副本相符。封存不會改動原檔。駁回時會再次比對，之後通過的修正版可以取代相符的檔案。紀錄及復原快照會移到資源回收筒。",
-                        "This is the first write for this round. The originals match the working copy. Archiving leaves them untouched. Rejecting this round checks them again. An accepted revision can replace matching files. The record and snapshots will move to the Recycle Bin.")
+                    T.Of("這是本輪第一次寫入，原檔與工作副本相符。封存不會改動原檔。駁回時會再次比對，之後通過的修正版可以取代相符的檔案。紀錄及復原快照會移到 AI Room 回收區。",
+                        "This is the first write for this round. The originals match the working copy. Archiving leaves them untouched. Rejecting this round checks them again. An accepted revision can replace matching files. The record and snapshots will move to AI Room Trash.")
                     + PathList(prompt.Paths), archive),
                 "archiveOnly" => (title,
-                    T.Of("請先備份並逐一核對原檔與工作副本。尚未確認的版本不會登記為已寫入，之後遇到衝突仍會停止。確認已手動處理後再封存。紀錄和可辨識的復原快照會移到資源回收筒，原檔不變。",
-                        "Back up and compare the originals with the working copy first. Unverified versions will not be recorded as written. Conflicts will still block a later write. Archive only after handling the files yourself. The record and identifiable snapshots will move to the Recycle Bin. The originals stay untouched."), archive),
+                    T.Of("請先備份並逐一核對原檔與工作副本。尚未確認的版本不會登記為已寫入，之後遇到衝突仍會停止。確認已手動處理後再封存。紀錄和可辨識的復原快照會移到 AI Room 回收區，原檔不變。",
+                        "Back up and compare the originals with the working copy first. Unverified versions will not be recorded as written. Conflicts will still block a later write. Archive only after handling the files yourself. The record and identifiable snapshots will move to AI Room Trash. The originals stay untouched."), archive),
                 _ => throw new InvalidOperationException("Unknown manual write decision."),
             };
         }
         if (prompt.CleanupOnly) return (T.Of("完成清理？", "Finish cleanup?"),
-            T.Of("檔案已回復。只將剩餘紀錄及快照移到資源回收筒，不會再次修改原始檔案。",
-                "Files have been restored. Only the remaining record and snapshots move to the Recycle Bin. Original files stay untouched."),
+            T.Of("檔案已回復。只將剩餘紀錄及快照移到 AI Room 回收區，不會再次修改原始檔案。",
+                "Files have been restored. Only the remaining record and snapshots move to AI Room Trash. Original files stay untouched."),
             T.Of("完成清理", "Finish cleanup"));
         return (T.Of("回復到寫入前？", "Restore files to before the write?"),
             T.Of("回復本次寫入的檔案並保留工作副本。完成後請重新檢查，再決定是否通過。",

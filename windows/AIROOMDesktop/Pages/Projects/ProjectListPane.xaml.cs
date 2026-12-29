@@ -91,7 +91,7 @@ public sealed partial class ProjectListPane : UserControl
     async void Delete(ProjectListRow row)
     {
         if (!CanDelete(row) || !await Dialogs.Confirm(XamlRoot, T.Of($"刪除「{row.Title}」的紀錄？", $"Delete the record of “{row.Title}”?"),
-                T.Of("副本會移到資源回收筒，原始資料夾不受影響。", "Its copies go to the Recycle Bin; the original folder is untouched."), T.Of("刪除", "Delete"))) return;
+                T.Of("副本會移到 AI Room 回收區，原始資料夾不受影響。", "Its copies go to AI Room Trash. The original folder stays untouched."), T.Of("刪除", "Delete"))) return;
         if (!IsLoaded || !CanDelete(row)) return;
         var wasShown = row.IsShown;
         if (await station.Do("projects.delete", new { project = row.Id }) && wasShown) this.OpenProjects();

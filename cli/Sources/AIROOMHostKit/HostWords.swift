@@ -35,7 +35,7 @@ struct HostWords: BilingualPresentation {
                 let text = ProjectPresentation(language: language).report($0)
                 #if os(Windows)
                 // The retained path itself may contain a phrase such as “to Trash”.
-                if case .movingCopiesFailed(is RecycleFailure) = $0 { return problem(text) }
+                if case .movingCopiesFailed = $0 { return problem(text) }
                 #endif
                 return problem(onWindows(text))
             }
@@ -111,8 +111,8 @@ struct HostWords: BilingualPresentation {
 
     /// The shared sentences name the Mac and its Trash in a few places; the owner here has neither.
     func onWindows(_ shared: String) -> String {
-        [("這台 Mac", "這台電腦"), ("this Mac", "this computer"), ("移到垃圾桶", "移到資源回收筒"),
-         ("to the Trash", "to the Recycle Bin"), ("to Trash", "to the Recycle Bin")]
+        [("這台 Mac", "這台電腦"), ("this Mac", "this computer"), ("移到垃圾桶", "移到 AI Room 回收區"),
+         ("to the Trash", "to AI Room Trash"), ("to Trash", "to AI Room Trash")]
             .reduce(shared) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
     }
 

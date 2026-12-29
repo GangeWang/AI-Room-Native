@@ -14,7 +14,11 @@ public sealed partial class StorageTab : UserControl
     Workstation station = null!;
     SavedText folder = null!;
 
-    public StorageTab() => InitializeComponent();
+    public StorageTab()
+    {
+        InitializeComponent();
+        RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => Recycled.SetActive(Visibility == Visibility.Visible));
+    }
 
     public void Open(Workstation station)
     {
@@ -28,6 +32,8 @@ public sealed partial class StorageTab : UserControl
             "Tasks use a sanitized temporary copy, but external CLIs may still read other user-accessible files.");
         Backups.Open(station);
         Portable.Open(station);
+        Recycled.Open(station);
+        Recycled.SetActive(Visibility == Visibility.Visible);
     }
 
     public void Show(HostView view, Changes changes)
@@ -41,6 +47,7 @@ public sealed partial class StorageTab : UserControl
         }
         Backups.Show(view, changes);
         Portable.Show(view, changes);
+        Recycled.Show(view);
     }
 
     Task<string?> Save(string path) => station.Ask<string>("settings.setWorkspace", new { value = path });

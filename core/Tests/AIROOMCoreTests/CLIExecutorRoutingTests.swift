@@ -92,6 +92,32 @@ final class CLIExecutorRoutingTests: XCTestCase {
         XCTAssertEqual(events.all, Array(repeating: ["attempt", "delivered", "completed"], count: 5).flatMap { $0 })
     }
 
+    #if !os(Windows)
+    func testNonWindowsCopiesKeepTheirPreviousNamesAndAcceptLongWorkingDirectories() throws {
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let temp = root.appendingPathComponent(String(repeating: "x", count: 110), isDirectory: true)
+            .appendingPathComponent(String(repeating: "y", count: 110), isDirectory: true)
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        try fm.createDirectory(at: temp, withIntermediateDirectories: true)
+        try Data("fixture".utf8).write(to: source.appendingPathComponent("note.txt"))
+        let key = DeepSeekHarness.copyKey(member: .claude, folder: source)
+        for stable in [true, false] {
+            let copy = CLICopy(temporary: temp, deepSeekKey: stable ? key : nil)
+            let work = try copy.prepare(source: source, cancellation: CLIRunCancellation())
+            defer { copy.remove() }
+            XCTAssertGreaterThan(work.path.utf16.count, 259)
+            if stable {
+                XCTAssertEqual(work.path, temp.appendingPathComponent("airoom-readonly-dsh-\(key)/\(DeepSeekHarness.stableCopyID)/work").path)
+            } else {
+                XCTAssertTrue(work.path.hasPrefix(temp.path + "/airoom-readonly-"))
+                XCTAssertNotNil(UUID(uuidString: work.deletingLastPathComponent().lastPathComponent))
+            }
+            XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent("note.txt")), Data("fixture".utf8))
+        }
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath: temp.path).isEmpty)
+    }
+    #endif
+
     func testBusyDeepSeekCopyFallsBackThenReusesTheOriginalLease() async throws {
         try installFixture()
         let first = expectation(description: "first copy held")

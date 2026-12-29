@@ -5,6 +5,9 @@ import AIROOMGit
 import AIROOMIdentity
 import Foundation
 import XCTest
+#if os(Windows)
+import AIROOMFiles
+#endif
 
 /// What the command rooms send, and what each call does or refuses. Git is real, nobody else is.
 @MainActor
@@ -375,10 +378,41 @@ final class CommandRoomsPageTests: XCTestCase {
     }
 
     #if os(Windows)
+    func testProductionRetirementWithALongTrackedFileDoesNotOfferGitOnlyCleanup() async throws {
+        // No injected moveAside. On Windows the production destination is
+        // app-managed, so both private roots stay inside the test fixture.
+        bench = try await CommandBench(useSystemTrash: true)
+        let name = String(repeating: "k", count: 244 - bench.project.path.utf16.count)
+        try bench.write("Keep my work", name)
+        let id = try await finishedRoom()
+        let room = try XCTUnwrap(bench.host.commands.room(id))
+        let data = bench.data.appendingPathComponent("command-rooms", isDirectory: true)
+        let workspace = try XCTUnwrap(RoomWorkspace(room: room, dataFolder: data))
+        XCTAssertGreaterThanOrEqual(workspace.work.appendingPathComponent(name).path.utf16.count, 260)
+        try await bench.call("commandRooms.review", ["room": id.uuidString])
+        try await bench.wait("review ready") { bench.object("review")["plan"] is [String: Any] }
+        let number = try XCTUnwrap(bench.object("review")["number"] as? Int)
+        try await bench.call("commandRooms.deliver", ["room": id.uuidString, "number": number,
+                                                       "push": false, "openPullRequest": false, "title": "", "body": ""])
+        try await bench.wait("both private folders retired") { bench.object("delivery")["isRetired"] as? Bool == true }
+        XCTAssertEqual(bench.object("controls")["cleanupOnly"] as? Bool, false)
+        XCTAssertEqual(bench.object("delivery")["isPushed"] as? Bool, false)
+        let bin = WorkspaceRecycleCatalog(root: bench.data)
+        let items = try bin.contents()
+        XCTAssertEqual(Set(items.map(\.original.path)), Set([workspace.work.path, workspace.gitDirectory.path]))
+        for item in items {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: item.original.path))
+            try bin.restore(item.id)
+        }
+        XCTAssertEqual(try WorkspaceRoot.readRegularFile(workspace.work.appendingPathComponent(name)).data, Data("Keep my work".utf8))
+        XCTAssertEqual(try String(contentsOf: bench.project.appendingPathComponent(name), encoding: .utf8), "Keep my work")
+        XCTAssertTrue(try bin.contents().isEmpty)
+    }
+
     func testGitOnlyReviewAfterManualMoveRequiresANewExplicitAnswer() async throws {
         bench = try await CommandBench()
-        // The original is short. Its tracked file acquires the extra WIP
-        // prefix only inside the room. Keep the host's recycle move local.
+        // CommandBench's default moveAside injects the #487 shell check.
+        // Reproduce its refusal to verify explicit consent on that old path.
         let name = String(repeating: "k", count: 244 - bench.project.path.utf16.count)
         try bench.write("Keep my work", name)
         let id = try await finishedRoom(), which = ["room": id.uuidString]

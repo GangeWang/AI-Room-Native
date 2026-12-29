@@ -33,6 +33,36 @@ final class DeskFolderSwitchTests: XCTestCase {
         let engine: DeskEngine
     }
 
+    private func trashedStage(_ b: Bench) throws -> URL {
+        let stage = b.desk.staging.stageDirectory(b.topic)
+        #if os(Windows)
+        return try recycled(stage).location
+        #else
+        return trash.appendingPathComponent(stage.lastPathComponent)
+        #endif
+    }
+
+    private func makeDesk() throws -> DeskWorkspace {
+        #if os(Windows)
+        guard checkTrash != nil || beforeMove != nil || trashFails else {
+            return try WorkspaceRecyclePolicy.desk(in: root)
+        }
+        #endif
+        // Only the tests that inject a failure need to intercept a move.
+        return try DeskWorkspace(root: root.appendingPathComponent("desk", isDirectory: true),
+                                 copies: WorkspaceCopies(manager: files), checkTrash: checkTrash) { [unowned self] snapshot in
+            if trashFails { throw CocoaError(.fileWriteNoPermission) }
+            try beforeMove?(snapshot)
+            #if os(Windows)
+            return try WorkspaceRecyclePolicy.move(snapshot, to: bin)
+            #else
+            let destination = trash.appendingPathComponent(snapshot.lastPathComponent)
+            try FileManager.default.moveItem(at: snapshot, to: destination)
+            return destination
+            #endif
+        }
+    }
+
     private func engine(_ state: SealedState, runner: ScriptedRunner, desk: DeskWorkspace, activity: ActivityState) -> DeskEngine {
         DeskEngine(state: state, services: DeskServices(
             runner: runner, workspace: root, activity: activity,
@@ -53,26 +83,7 @@ final class DeskFolderSwitchTests: XCTestCase {
             try edit(URL(fileURLWithPath: request.settings.workspacePath))
             return "Done"
         }
-        let desk = try DeskWorkspace(root: root.appendingPathComponent("desk", isDirectory: true),
-                                     copies: WorkspaceCopies(manager: files), checkTrash: checkTrash) { [unowned self] snapshot in
-            if trashFails { throw CocoaError(.fileWriteNoPermission) }
-            try beforeMove?(snapshot)
-            let bin: URL
-            #if os(Windows)
-            // Check at each individual move, so we can exercise a refusal
-            // *after* the copy has gone. Two different roots share the topic UUID.
-            try SystemTrash().checkForRecycle(snapshot)
-            if snapshot.deletingLastPathComponent().lastPathComponent == "rounds" {
-                bin = trash.appendingPathComponent("rounds", isDirectory: true)
-                try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-            } else { bin = trash }
-            #else
-            bin = trash
-            #endif
-            let destination = bin.appendingPathComponent(snapshot.lastPathComponent)
-            try FileManager.default.moveItem(at: snapshot, to: destination)
-            return destination
-        }
+        let desk = try makeDesk()
         let activity = ActivityState()
         let engine = engine(state, runner: runner, desk: desk, activity: activity)
         XCTAssertTrue(engine.submit("Work", attachments: [], to: .claude))
@@ -86,6 +97,12 @@ final class DeskFolderSwitchTests: XCTestCase {
     }
 
     #if os(Windows)
+    private var bin: WorkspaceRecycleBin { WorkspaceRecycleBin(root: root) }
+
+    private func recycled(_ original: URL) throws -> WorkspaceRecycleBin.Item {
+        try XCTUnwrap(bin.contents(includeSizes: false).first { $0.original.path == original.path })
+    }
+
     private func refuse(_ reason: RecycleFailure.Reason, preflight: Bool = false, includingStage: Bool = false) {
         let refuse: (URL) throws -> Void = { url in
             if includingStage || url.deletingLastPathComponent().lastPathComponent == "rounds" {
@@ -97,7 +114,7 @@ final class DeskFolderSwitchTests: XCTestCase {
     }
 
     private func checkInactive(_ b: Bench, _ reason: RecycleFailure.Reason) throws {
-        let round = b.desk.root.appendingPathComponent("rounds/\(b.topic)", isDirectory: true)
+        let round = b.desk.roundDirectory(b.topic)
         guard case .snapshots(_, let result)? = reports.last else { return XCTFail("Expected a location instead of a failed operation: \(reports)") }
         XCTAssertEqual(result.remainingSnapshots.map(\.path), [round.path])
         XCTAssertEqual(result.refusals[round]?.reason, reason)
@@ -105,7 +122,7 @@ final class DeskFolderSwitchTests: XCTestCase {
         XCTAssertTrue(exists(round.appendingPathComponent("retained")))
         XCTAssertFalse(b.desk.canUndo(topic: b.topic))
         XCTAssertFalse(b.engine.undoable.contains(b.topic))
-        let reopened = try DeskWorkspace(root: b.desk.root)
+        let reopened = try WorkspaceRecyclePolicy.desk(in: root)
         XCTAssertFalse(reopened.canUndo(topic: b.topic))
         _ = try reopened.workingFolder(topic: b.topic, agent: .claude, original: source.path)
         XCTAssertFalse(reopened.canUndo(topic: b.topic), "Rebuilding a stage must not reactivate the old undo.")
@@ -138,27 +155,33 @@ final class DeskFolderSwitchTests: XCTestCase {
         try checkInactive(b, .unavailable)
     }
 
-    func testUnavailableBinStillRequiresConfirmationForTheCopyButKeepsItsSnapshot() async throws {
+    func testUnavailableBinLeavesTheStageAndSnapshotForRetry() async throws {
         refuse(.unavailable, includingStage: true)
         let b = try await bench(in: source) { try self.write("Not applied", to: $0.appendingPathComponent("note.txt")) }
-        let work = b.desk.staging.workingDirectory(b.topic).appendingPathComponent("note.txt")
-        let old = b.desk.root.appendingPathComponent("rounds/\(b.topic)/work/note.txt")
-        let answer = try XCTUnwrap(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: nil))
-        XCTAssertEqual(answer.refusal.reason, .unavailable)
-        XCTAssertEqual(try read(work), "Not applied")
+        let stage = b.desk.staging.stageDirectory(b.topic)
+        let round = b.desk.roundDirectory(b.topic)
+        b.engine.discardCopy(.claude)
+        guard case .failure(let refusal as RecycleFailure)? = reports.last else { return XCTFail("Discard must stay reversible") }
+        XCTAssertEqual(refusal.reason, .unavailable)
+        XCTAssertEqual(refusal.path, WindowsRecycleFixture.path(stage))
+        XCTAssertEqual(try read(stage.appendingPathComponent("work/note.txt")), "Not applied")
         XCTAssertTrue(b.desk.canUndo(topic: b.topic))
-        XCTAssertNil(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: answer))
-        XCTAssertFalse(exists(work))
-        XCTAssertEqual(try read(old), "Original")
+        XCTAssertEqual(try read(round.appendingPathComponent("work/note.txt")), "Original")
+        XCTAssertTrue(try bin.contents().isEmpty)
+        beforeMove = nil
+        b.engine.discardCopy(.claude)
+        XCTAssertFalse(exists(stage))
+        XCTAssertFalse(b.desk.canUndo(topic: b.topic))
+        XCTAssertEqual(try read(recycled(stage).location.appendingPathComponent("work/note.txt")), "Not applied")
+        XCTAssertEqual(try read(recycled(round).location.appendingPathComponent("work/note.txt")), "Original")
         XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
-        try checkInactive(b, .unavailable)
     }
 
     func testDeniedSnapshotCanStayButDeniedStageCannotBeDeleted() async throws {
         refuse(.accessDenied, preflight: true, includingStage: true)
         let b = try await bench(in: source) { _ in }
         let stage = b.desk.staging.stageDirectory(b.topic)
-        XCTAssertNil(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: nil))
+        b.engine.discardCopy(.claude)
         guard case .failure(let refusal as RecycleFailure)? = reports.last else { return XCTFail("Stage denial must reach the owner") }
         XCTAssertEqual(refusal.reason, .accessDenied)
         XCTAssertTrue(exists(stage))
@@ -170,15 +193,57 @@ final class DeskFolderSwitchTests: XCTestCase {
         try checkInactive(b, .accessDenied)
     }
 
-    func testAnOccupiedSnapshotStillStopsPreflightBeforeTheCleanStageMoves() async throws {
-        refuse(.inUse, preflight: true)
+    func testAnOccupiedInactiveSnapshotDoesNotStopTheNextFolderSwitch() async throws {
+        beforeMove = { throw RecycleFailure(reason: .unavailable, path: WindowsRecycleFixture.path($0)) }
         let b = try await bench(in: source) { _ in }
         b.engine.setTopicFolder(.claude, to: nil)
+        XCTAssertEqual(b.state.archive.conversations.first?.workFolder, "")
+        guard case .snapshots(_, let retained)? = reports.last else { return XCTFail("Expected a retained snapshot") }
+        let round = try XCTUnwrap(retained.remainingSnapshots.first)
+        let marker = round.appendingPathComponent("retained")
+        XCTAssertTrue(exists(marker))
+        XCTAssertFalse(b.desk.canUndo(topic: b.topic))
+
+        beforeMove = nil
+        reports.removeAll()
+        // Reopen through the production service. The failure above created
+        // the marker, but its synthetic refusal must not influence the retry.
+        let current = try WorkspaceRecyclePolicy.desk(in: root)
+        let resumed = engine(b.state, runner: ScriptedRunner(), desk: current, activity: ActivityState())
+        do {
+            let close = try WindowsFileFixture.denyDeletion(of: marker)
+            defer { close() }
+            resumed.setTopicFolder(.claude, to: source)
+            XCTAssertEqual(b.state.archive.conversations.first?.workFolder, source.standardizedFileURL.path)
+            guard case .snapshots(_, let kept)? = reports.last else { return XCTFail("An old busy snapshot only needs a notice") }
+            XCTAssertEqual(kept.refusals[round]?.reason, .inUse)
+            XCTAssertEqual(kept.remainingSnapshots, [round])
+            XCTAssertTrue(exists(marker))
+            XCTAssertFalse(current.canUndo(topic: b.topic))
+        }
+        resumed.setTopicFolder(.claude, to: nil)
+        XCTAssertEqual(b.state.archive.conversations.first?.workFolder, "")
+        XCTAssertFalse(exists(round))
+        XCTAssertTrue(try recycled(round).canRestore)
+        XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
+    }
+
+    func testAnOccupiedSnapshotStillStopsPreflightBeforeTheCleanStageMoves() async throws {
+        let b = try await bench(in: source) { _ in }
+        let round = b.desk.roundDirectory(b.topic)
+        let close = try WindowsFileFixture.denyDeletion(of: round.appendingPathComponent("work/note.txt"))
+        b.engine.setTopicFolder(.claude, to: nil)
+        close()
         guard case .failure(let failure as RecycleFailure)? = reports.last else { return XCTFail("A sharing violation should remain retryable") }
         XCTAssertEqual(failure.reason, .inUse)
+        XCTAssertEqual(failure.path, WindowsRecycleFixture.path(round))
         XCTAssertTrue(exists(b.desk.staging.stageDirectory(b.topic)))
         XCTAssertEqual(b.state.archive.conversations.first?.workFolder, source.standardizedFileURL.path)
         XCTAssertTrue(b.desk.canUndo(topic: b.topic))
+        XCTAssertTrue(try bin.contents().isEmpty)
+        b.engine.setTopicFolder(.claude, to: nil)
+        XCTAssertEqual(b.state.archive.conversations.first?.workFolder, "")
+        XCTAssertTrue(try recycled(round).canRestore)
     }
 
     func testUnverifiedMoveDoesNotMarkAReplacementSnapshotAsRetained() async throws {
@@ -190,7 +255,7 @@ final class DeskFolderSwitchTests: XCTestCase {
         let b = try await bench(in: source) { _ in }
         b.engine.setTopicFolder(.claude, to: nil)
         guard case .failure? = reports.last else { return XCTFail("A different directory must never be adopted") }
-        XCTAssertFalse(exists(b.desk.root.appendingPathComponent("rounds/\(b.topic)/retained")))
+        XCTAssertFalse(exists(b.desk.roundDirectory(b.topic).appendingPathComponent("retained")))
         XCTAssertEqual(b.state.archive.conversations.first?.workFolder, source.standardizedFileURL.path)
     }
 
@@ -200,12 +265,13 @@ final class DeskFolderSwitchTests: XCTestCase {
         b.engine.setTopicFolder(.claude, to: nil)
         guard case .failure(let refusal as RecycleFailure)? = reports.last else { return XCTFail("The move was not verified.") }
         XCTAssertEqual(refusal.reason, .unconfirmed)
-        XCTAssertFalse(exists(b.desk.root.appendingPathComponent("rounds/\(b.topic)/retained")))
+        XCTAssertFalse(exists(b.desk.roundDirectory(b.topic).appendingPathComponent("retained")))
     }
 
     func testAReappearingStagePreventsDeactivatingTheUndoPoint() async throws {
         beforeMove = { [unowned self] item in
-            let stage = self.root.appendingPathComponent("desk/copies/\(item.lastPathComponent)")
+            let id = try XCTUnwrap(WorkspacePaths.identifier(of: item))
+            let stage = WorkspacePaths.folder(self.root.appendingPathComponent("desk/copies"), id)
             try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
             try self.write("different", to: stage.appendingPathComponent("later"))
             throw RecycleFailure(reason: .unavailable, path: WindowsRecycleFixture.path(item))
@@ -214,7 +280,7 @@ final class DeskFolderSwitchTests: XCTestCase {
         b.engine.setTopicFolder(.claude, to: nil)
         guard case .failure? = reports.last else { return XCTFail("Do not attach another copy to this cleanup.") }
         XCTAssertEqual(try read(b.desk.staging.stageDirectory(b.topic).appendingPathComponent("later")), "different")
-        XCTAssertFalse(exists(b.desk.root.appendingPathComponent("rounds/\(b.topic)/retained")))
+        XCTAssertFalse(exists(b.desk.roundDirectory(b.topic).appendingPathComponent("retained")))
     }
 
     func testARefusalForADifferentPathCannotBeUsedToRetainTheRound() async throws {
@@ -224,7 +290,7 @@ final class DeskFolderSwitchTests: XCTestCase {
         let b = try await bench(in: source) { _ in }
         b.engine.setTopicFolder(.claude, to: nil)
         guard case .failure? = reports.last else { return XCTFail("A different refusal cannot authorize a marker.") }
-        XCTAssertFalse(exists(b.desk.root.appendingPathComponent("rounds/\(b.topic)/retained")))
+        XCTAssertFalse(exists(b.desk.roundDirectory(b.topic).appendingPathComponent("retained")))
     }
 
     func testThreeUnrecyclableTurnsStayIntactUntilTheBinIsUsableAgain() throws {
@@ -246,17 +312,12 @@ final class DeskFolderSwitchTests: XCTestCase {
                 XCTAssertEqual(try read(folder.appendingPathComponent("work/note.txt")), "Original")
             }
         }
-        let bin = try XCTUnwrap(trash)
-        let reopened = try DeskWorkspace(root: disk) { item in
-            let moved = bin.appendingPathComponent(item.lastPathComponent)
-            try FileManager.default.moveItem(at: item, to: moved)
-            return moved
-        }
+        let reopened = try WorkspaceRecyclePolicy.desk(in: root)
         let retried = try reopened.discard(topic: topic)
         XCTAssertTrue(retried.remainingSnapshots.isEmpty && retried.refusals.isEmpty)
-        let saved = try FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil)
+        let saved = try bin.contents()
         XCTAssertEqual(saved.count, 3)
-        for folder in saved { XCTAssertEqual(try read(folder.appendingPathComponent("work/note.txt")), "Original") }
+        for item in saved { XCTAssertEqual(try read(item.location.appendingPathComponent("work/note.txt")), "Original") }
         XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
     }
 
@@ -265,7 +326,7 @@ final class DeskFolderSwitchTests: XCTestCase {
         b.engine.applyChanges(.claude)
         let note = source.appendingPathComponent("note.txt")
         XCTAssertEqual(try read(note), "Edited")
-        let round = b.desk.root.appendingPathComponent("rounds/\(b.topic)")
+        let round = b.desk.roundDirectory(b.topic)
         let pack = round.appendingPathComponent("work/note.txt")
         try WindowsFileFixture.setAttributes(pack, readOnly: true, hidden: false)
         let close = try WindowsFileFixture.sharingReader(of: pack)
@@ -295,7 +356,6 @@ final class DeskFolderSwitchTests: XCTestCase {
         XCTAssertTrue(b.desk.canUndo(topic: b.topic))
         XCTAssertEqual(try read(note), "Edited")
         let release = try WindowsFileFixture.watchFolder(work)
-        XCTAssertNoThrow(try SystemTrash().checkForRecycle(stage))
         if switching { b.engine.setTopicFolder(.claude, to: nil) }
         else { b.engine.discardCopy(.claude) }
         release()
@@ -304,14 +364,64 @@ final class DeskFolderSwitchTests: XCTestCase {
                 return XCTFail("A watcher needs a close-and-retry message, got \(reports)")
             }
             XCTAssertEqual(busy.path, WindowsRecycleFixture.path(stage))
+        } else {
+            guard case .failure(let busy as RecycleFailure)? = reports.last else {
+                return XCTFail("A watcher should keep the stage in place.")
+            }
+            XCTAssertEqual(busy.reason, .inUse)
+            XCTAssertEqual(busy.path, WindowsRecycleFixture.path(stage))
         }
         XCTAssertEqual(b.state.archive.conversations.first?.workFolder, source.standardizedFileURL.path)
         XCTAssertTrue(exists(work))
         XCTAssertTrue(b.desk.canUndo(topic: b.topic))
         XCTAssertTrue(b.engine.undoable.contains(b.topic))
-        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: trash.path).isEmpty)
+        XCTAssertTrue(try bin.contents().isEmpty)
         b.engine.undoRound(.claude, topicID: b.topic)
         XCTAssertEqual(try read(note), "Original")
+    }
+
+    func testDiscardFindsSharingReadersOnBothSidesOfALongPath() async throws {
+        let b = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
+        let stage = b.desk.staging.stageDirectory(b.topic)
+        let work = b.desk.staging.workingDirectory(b.topic)
+        let build = work.appendingPathComponent(".build", isDirectory: true)
+        try FileManager.default.createDirectory(at: build, withIntermediateDirectories: false)
+        let first = build.appendingPathComponent("0-pack.idx"), last = build.appendingPathComponent("z-pack.idx")
+        try write("First", to: first)
+        let long = try WindowsRecycleFixture.makeLongFile(in: build, length: 300)
+        try write("Last", to: last)
+        let names = try TransactionFiles().children(of: build).map(\.lastPathComponent)
+        // #500: prove the reader is tried on each side in actual enumeration
+        // order, not just in the order in which we created the files.
+        XCTAssertEqual(names, [first, long, last].map(\.lastPathComponent))
+        let identity = try XCTUnwrap(TransactionFiles().entry(at: stage))
+        for pack in [first, last] {
+            reports.removeAll()
+            do {
+                let close = try WindowsFileFixture.sharingReader(of: pack)
+                defer { close() }
+                XCTAssertThrowsError(try WindowsRecycleFiles.checkReaders(stage), pack.lastPathComponent)
+                b.engine.discardCopy(.claude)
+                guard case .failure(let busy as RecycleFailure)? = reports.last else {
+                    return XCTFail("Close \(pack.lastPathComponent) before discarding: \(reports)")
+                }
+                XCTAssertEqual(busy.reason, .inUse)
+                XCTAssertEqual(busy.path, WindowsRecycleFixture.path(stage))
+            }
+            XCTAssertEqual(try TransactionFiles().entry(at: stage), identity)
+            XCTAssertTrue(b.desk.canUndo(topic: b.topic))
+            XCTAssertTrue(b.engine.undoable.contains(b.topic))
+            XCTAssertEqual(try read(work.appendingPathComponent("note.txt")), "Edited")
+            XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
+            XCTAssertEqual(try WindowsRecycleFixture.read(long), WindowsRecycleFixture.payload)
+            XCTAssertTrue(try bin.contents().isEmpty)
+        }
+        b.engine.discardCopy(.claude)
+        XCTAssertFalse(exists(stage))
+        let kept = try recycled(stage).location.appendingPathComponent("work/.build")
+        XCTAssertEqual(try read(kept.appendingPathComponent(first.lastPathComponent)), "First")
+        XCTAssertEqual(try read(kept.appendingPathComponent(last.lastPathComponent)), "Last")
+        XCTAssertEqual(try WindowsRecycleFixture.read(kept.appendingPathComponent(long.lastPathComponent)), WindowsRecycleFixture.payload)
     }
 
     func testFolderSwitchWithIgnoredLongBuildOutputRequiresACleanComparison() async throws {
@@ -327,7 +437,6 @@ final class DeskFolderSwitchTests: XCTestCase {
         b.engine.applyChanges(.claude)
         XCTAssertEqual(b.engine.changes[b.topic], [])
         XCTAssertTrue(b.desk.canUndo(topic: b.topic))
-        XCTAssertThrowsError(try SystemTrash().checkForRecycle(b.desk.staging.stageDirectory(b.topic)))
         b.engine.setTopicFolder(.claude, to: nil)
         XCTAssertEqual(b.state.archive.conversations.first?.workFolder, "")
         XCTAssertFalse(exists(work))
@@ -344,10 +453,9 @@ final class DeskFolderSwitchTests: XCTestCase {
         let file = try WindowsRecycleFixture.makeLongFile(in: build, length: 300)
         try b.desk.beginRound(topic: b.topic, agent: .claude, original: source.path)
         try b.desk.finishRound(topic: b.topic, agent: .claude, original: source.path)
-        let undo = b.desk.root.appendingPathComponent("rounds/\(b.topic)", isDirectory: true)
+        let undo = b.desk.roundDirectory(b.topic)
         let saved = undo.appendingPathComponent("work/.build").appendingPathComponent(file.lastPathComponent)
         XCTAssertEqual(try WindowsRecycleFixture.read(saved), WindowsRecycleFixture.payload)
-        XCTAssertThrowsError(try SystemTrash().checkForRecycle(undo))
         XCTAssertTrue(b.desk.canUndo(topic: b.topic))
         reports.removeAll()
         return (b, work, saved)
@@ -361,70 +469,49 @@ final class DeskFolderSwitchTests: XCTestCase {
         XCTAssertFalse(exists(work))
         XCTAssertFalse(b.desk.canUndo(topic: b.topic))
         XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
-        try checkKeptSnapshot(b, saved)
+        try checkRecycledSnapshot(b, saved)
     }
 
-    func testDiscardAfterAnotherTurnCanBeConfirmedWithoutErasingTheLongSnapshot() async throws {
+    func testDiscardAfterAnotherTurnKeepsTheLongSnapshotAndTheUnappliedEdit() async throws {
         let (b, work, saved) = try await secondTurnWithBuildOutput()
         try write("Unsaved", to: work.appendingPathComponent("note.txt"))
         b.engine.refresh(b.topic)
-        let question = try XCTUnwrap(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: nil))
-        XCTAssertEqual(question.refusal.path, WindowsRecycleFixture.path(b.desk.staging.stageDirectory(b.topic)))
         XCTAssertTrue(b.desk.canUndo(topic: b.topic))
-        XCTAssertEqual(try WindowsRecycleFixture.read(saved), WindowsRecycleFixture.payload)
-        XCTAssertNil(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: question))
+        b.engine.discardCopy(.claude)
         XCTAssertFalse(exists(work))
+        XCTAssertEqual(try read(trashedStage(b).appendingPathComponent("work/note.txt")), "Unsaved")
         XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
-        try checkKeptSnapshot(b, saved)
+        try checkRecycledSnapshot(b, saved)
     }
 
-    private func checkKeptSnapshot(_ b: Bench, _ saved: URL) throws {
-        let round = b.desk.root.appendingPathComponent("rounds/\(b.topic)", isDirectory: true)
-        guard case .snapshots(_, let outcome)? = reports.last else { return XCTFail("The owner needs the retained location") }
-        XCTAssertEqual(outcome.remainingSnapshots.map(\.path), [round.path])
-        XCTAssertEqual(outcome.refusals.values.first?.reason, .pathTooLong)
-        XCTAssertEqual(try WindowsRecycleFixture.read(saved), WindowsRecycleFixture.payload)
-        let next = try DeskWorkspace(root: b.desk.root)
+    private func checkRecycledSnapshot(_ b: Bench, _ saved: URL) throws {
+        let round = b.desk.roundDirectory(b.topic)
+        let item = try recycled(round)
+        XCTAssertFalse(exists(round))
+        let archived = item.location.appendingPathComponent("work/.build").appendingPathComponent(saved.lastPathComponent)
+        XCTAssertEqual(try WindowsRecycleFixture.read(archived), WindowsRecycleFixture.payload)
+        let next = try WorkspaceRecyclePolicy.desk(in: root)
         XCTAssertFalse(next.canUndo(topic: b.topic))
         _ = try next.workingFolder(topic: b.topic, agent: .claude, original: source.path)
-        XCTAssertFalse(next.canUndo(topic: b.topic), "The previous snapshot must never attach to a new working copy.")
+        XCTAssertFalse(next.canUndo(topic: b.topic), "The old snapshot must never attach to a new copy.")
         try next.beginRound(topic: b.topic, agent: .claude, original: source.path)
         XCTAssertTrue(next.canUndo(topic: b.topic))
-        let folder = round.deletingLastPathComponent()
-        let retained = try TransactionFiles().children(of: folder).filter { $0.lastPathComponent.hasPrefix("retained-\(b.topic)-") }
-        XCTAssertEqual(retained.count, 1)
-        let archived = try XCTUnwrap(retained.first).appendingPathComponent("work/.build").appendingPathComponent(saved.lastPathComponent)
+        XCTAssertThrowsError(try bin.restore(item.id)) {
+            XCTAssertEqual($0 as? WorkspaceRecycleBin.Failure, .occupied)
+        }
         XCTAssertEqual(try WindowsRecycleFixture.read(archived), WindowsRecycleFixture.payload)
     }
 
-    func testReviewedDiscardIsBoundToTheMemberTopicAndExactFolderAndChecksTheJournalAgain() async throws {
+    func testDiscardChecksTheActiveTopicAndUnresolvedUndoBeforeEitherMove() async throws {
         let (b, work, saved) = try await secondTurnWithBuildOutput()
-        let question = try XCTUnwrap(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: nil))
-        let folder = source.standardizedFileURL.path
-        XCTAssertTrue(question.matches(.claude, topic: b.topic, folder: folder))
-        XCTAssertFalse(question.matches(.codex, topic: b.topic, folder: folder))
-        XCTAssertFalse(question.matches(.claude, topic: UUID(), folder: folder))
-        XCTAssertFalse(question.matches(.claude, topic: b.topic, folder: folder + "2"))
-        b.state.archive.conversations[0].agent = .codex
-        XCTAssertNil(b.engine.discardReviewedCopy(.codex, topic: b.topic, answer: question))
-        guard case .failure(is WorkspaceStaging.StaleDiscard)? = reports.last else { return XCTFail("Another member was accepted") }
-        b.state.archive.conversations[0].agent = .claude
-        let other = UUID()
-        b.state.archive.conversations[0].id = other
-        reports.removeAll()
-        XCTAssertNil(b.engine.discardReviewedCopy(.claude, topic: other, answer: question))
-        guard case .failure(is WorkspaceStaging.StaleDiscard)? = reports.last else { return XCTFail("Another topic was accepted") }
-        b.state.archive.conversations[0].id = b.topic
-        reports.removeAll()
-        b.state.archive.conversations[0].workFolder = folder + "2"
-        XCTAssertNil(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: question))
-        guard case .failure(is WorkspaceStaging.StaleDiscard)? = reports.last else { return XCTFail("An old folder was accepted") }
-        b.state.archive.conversations[0].workFolder = folder
-        let journal = b.desk.root.appendingPathComponent("rounds/\(b.topic)/undo.json")
+        b.engine.discardCopy(.codex)
+        XCTAssertTrue(try bin.contents().isEmpty)
+        XCTAssertTrue(b.desk.canUndo(topic: b.topic))
+        let journal = b.desk.roundDirectory(b.topic).appendingPathComponent("undo.json")
         try write("unfinished", to: journal)
-        XCTAssertNil(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: question))
+        b.engine.discardCopy(.claude)
         guard case .failure(WorkspaceError.recoveryRequired(let path))? = reports.last else {
-            return XCTFail("An unresolved undo must block permanent removal")
+            return XCTFail("An unresolved undo must block both moves")
         }
         XCTAssertEqual(path, journal.path)
         XCTAssertEqual(try read(journal), "unfinished")
@@ -432,7 +519,7 @@ final class DeskFolderSwitchTests: XCTestCase {
         XCTAssertEqual(try WindowsRecycleFixture.read(saved), WindowsRecycleFixture.payload)
     }
 
-    func testConfirmedDiscardTreatsAnIgnoredJunctionAsALeafAndNeverOpensItsTarget() async throws {
+    func testRecyclingTreatsAnIgnoredJunctionAsALeafAndNeverOpensItsTarget() async throws {
         let b = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
         let work = b.desk.staging.workingDirectory(b.topic)
         let build = work.appendingPathComponent(".build", isDirectory: true)
@@ -447,14 +534,11 @@ final class DeskFolderSwitchTests: XCTestCase {
         try WindowsFileFixture.junction(at: build.appendingPathComponent("debug"), to: target)
         let unlock = try WindowsFileFixture.denyDeletion(of: file)
         defer { unlock() }
-        let answer = try XCTUnwrap(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: nil))
-        XCTAssertNil(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: answer))
-        // The stage also disappears when a partial discard moves it aside.
-        // Only a completed removal leaves no remainder and clears the undo point.
-        XCTAssertTrue(reports.isEmpty, "An interrupted removal is not success: \(reports)")
-        let discarded = b.desk.staging.stageDirectory(b.topic).deletingLastPathComponent().appendingPathComponent("discarded")
-        XCTAssertTrue(try TransactionFiles().children(of: discarded).isEmpty)
-        XCTAssertFalse(exists(b.desk.root.appendingPathComponent("rounds/\(b.topic)")))
+        b.engine.discardCopy(.claude)
+        let stored = try trashedStage(b)
+        XCTAssertEqual(try read(stored.appendingPathComponent("work/note.txt")), "Edited")
+        XCTAssertEqual(try bin.contents().count, 2)
+        XCTAssertFalse(exists(b.desk.roundDirectory(b.topic)))
         XCTAssertFalse(exists(work))
         XCTAssertEqual(try read(file), "Outside")
         XCTAssertEqual(try read(unlocked), "Keep")
@@ -468,7 +552,7 @@ final class DeskFolderSwitchTests: XCTestCase {
         try FileManager.default.createDirectory(at: aside.deletingLastPathComponent(), withIntermediateDirectories: true)
         XCTAssertTrue(b.desk.canUndo(topic: b.topic))
         try FileManager.default.moveItem(at: stage, to: aside)
-        let next = try DeskWorkspace(root: b.desk.root)
+        let next = try WorkspaceRecyclePolicy.desk(in: root)
         _ = try next.workingFolder(topic: b.topic, agent: .claude, original: source.path)
         XCTAssertFalse(next.canUndo(topic: b.topic))
         try next.staging.discard(id: b.topic)
@@ -477,15 +561,16 @@ final class DeskFolderSwitchTests: XCTestCase {
     }
 
     func testRetainedPersonalSnapshotCannotBeCompletedOrRecoveredAsANewTurn() async throws {
+        refuse(.unavailable)
         let b = try await bench(in: nil) { _ in }
-        let snapshot = b.desk.root.appendingPathComponent("rounds/\(b.topic)", isDirectory: true)
+        let snapshot = b.desk.roundDirectory(b.topic)
         let after = snapshot.appendingPathComponent("personal-after")
         let saved = try WindowsRecycleFixture.makeLongFile(in: snapshot.appendingPathComponent("work"))
         XCTAssertTrue(b.desk.canUndo(topic: b.topic))
         b.engine.setTopicFolder(.claude, to: source)
         XCTAssertEqual(b.state.archive.conversations.first?.workFolder, source.standardizedFileURL.path)
         XCTAssertFalse(b.desk.canUndo(topic: b.topic))
-        let next = try DeskWorkspace(root: b.desk.root)
+        let next = try WorkspaceRecyclePolicy.desk(in: root)
         try WorkspaceCopies().remove(after)
         try next.recoverInterruptedRound(topic: b.topic, agent: .claude, original: "")
         XCTAssertFalse(exists(snapshot.appendingPathComponent("interrupted-personal")))
@@ -494,55 +579,34 @@ final class DeskFolderSwitchTests: XCTestCase {
         XCTAssertEqual(try WindowsRecycleFixture.read(saved), WindowsRecycleFixture.payload)
     }
 
-    func testPermanentDiscardRequiresUnchangedCopyIncludingIgnoredFilesAndSnapshotsStayReversible() async throws {
+    func testChangesAfterABusyRefusalAreKeptWithTheIgnoredOutputAndUndo() async throws {
         let b = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
         b.engine.applyChanges(.claude)
         let stage = b.desk.staging.stageDirectory(b.topic)
         let work = b.desk.staging.workingDirectory(b.topic)
         let note = work.appendingPathComponent("note.txt")
-        try write("Third", to: note)
         let build = work.appendingPathComponent(".build", isDirectory: true)
         try FileManager.default.createDirectory(at: build, withIntermediateDirectories: true)
-        _ = try WindowsRecycleFixture.makeLongFile(in: build)
-        b.engine.refresh(b.topic)
-        func ask() throws -> DeskEngine.DiscardQuestion {
-            let question = try XCTUnwrap(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: nil))
-            XCTAssertEqual(question.refusal.reason, .pathTooLong)
-            XCTAssertEqual(question.refusal.path, WindowsRecycleFixture.path(stage))
-            XCTAssertTrue(b.desk.canUndo(topic: b.topic))
-            return question
-        }
+        let long = try WindowsRecycleFixture.makeLongFile(in: build)
         let release = try WindowsFileFixture.watchFolder(work)
-        XCTAssertNil(b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: nil))
+        b.engine.discardCopy(.claude)
         release()
-        guard case .failure(is DeskWorkspace.BusyCopy)? = reports.last else {
-            return XCTFail("A watched copy with a long child must first be closed, got \(reports)")
-        }
-        XCTAssertTrue(b.desk.canUndo(topic: b.topic))
-        let first = try ask()
-        let openedWhileDeciding = try WindowsFileFixture.watchFolder(work)
-        _ = b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: first)
-        openedWhileDeciding()
-        guard case .failure(let busy as DeskWorkspace.BusyCopy)? = reports.last else {
-            return XCTFail("Expected a new sharing conflict, got \(reports)")
-        }
+        guard case .failure(let busy as RecycleFailure)? = reports.last else { return XCTFail("Expected a sharing conflict") }
+        XCTAssertEqual(busy.reason, .inUse)
         XCTAssertEqual(busy.path, WindowsRecycleFixture.path(stage))
         XCTAssertTrue(b.desk.canUndo(topic: b.topic))
-        let unchanged = try ask()
+        XCTAssertTrue(try bin.contents().isEmpty)
         try write("Other", to: note)
-        _ = b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: unchanged)
-        XCTAssertEqual(try read(note), "Other")
-        let second = try ask()
-        let ignored = build.appendingPathComponent("new.txt")
-        try write("New", to: ignored)
-        _ = b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: second)
-        XCTAssertEqual(try read(ignored), "New")
-        let approved = try ask()
-        _ = b.engine.discardReviewedCopy(.claude, topic: b.topic, answer: approved)
+        try write("New", to: build.appendingPathComponent("new.txt"))
+        b.engine.discardCopy(.claude)
         XCTAssertFalse(exists(stage))
         XCTAssertFalse(b.desk.canUndo(topic: b.topic))
-        XCTAssertTrue(exists(trash.appendingPathComponent("rounds/\(b.topic)")))
-        XCTAssertFalse(exists(trash.appendingPathComponent(b.topic.uuidString)))
+        let kept = try recycled(stage).location.appendingPathComponent("work")
+        XCTAssertEqual(try read(kept.appendingPathComponent("note.txt")), "Other")
+        XCTAssertEqual(try read(kept.appendingPathComponent(".build/new.txt")), "New")
+        let hidden = kept.appendingPathComponent(".build").appendingPathComponent(long.lastPathComponent)
+        XCTAssertEqual(try WindowsRecycleFixture.read(hidden), WindowsRecycleFixture.payload)
+        XCTAssertEqual(try read(recycled(b.desk.roundDirectory(b.topic)).location.appendingPathComponent("work/note.txt")), "Original")
         XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Edited")
     }
     #endif
@@ -677,24 +741,24 @@ final class DeskFolderSwitchTests: XCTestCase {
         bench.engine.setTopicFolder(.claude, to: nil)
 
         XCTAssertEqual(bench.state.archive.conversations.first?.workFolder, "")
-        let saved = trash.appendingPathComponent("\(bench.topic.uuidString)/work/note.txt")
+        let saved = try trashedStage(bench).appendingPathComponent("work/note.txt")
         XCTAssertEqual(try? read(saved), "Edited")
         XCTAssertEqual(reports.count, 1)
         guard case let .copyMovedToTrash(copy, snapshots, failure)? = reports.last else {
             return XCTFail("Expected the new location, got \(reports)")
         }
-        XCTAssertEqual(copy.path, trash.appendingPathComponent(bench.topic.uuidString).path)
+        XCTAssertEqual(copy.path, try trashedStage(bench).path)
         XCTAssertTrue(snapshots.trashedSnapshots.isEmpty && snapshots.remainingSnapshots.isEmpty)
         XCTAssertNil(failure)
     }
 
     func testTheFolderStaysWhenACopyThatCannotBeComparedCannotBeTrashed() async throws {
+        trashFails = true
         let bench = try await bench(in: source) {
             try self.write("Edited", to: $0.appendingPathComponent("note.txt"))
             try self.write("MODE=fixture", to: $0.appendingPathComponent(".env"))
         }
         let before = bench.state.archive
-        trashFails = true
 
         bench.engine.setTopicFolder(.claude, to: nil)
 
@@ -714,31 +778,39 @@ final class DeskFolderSwitchTests: XCTestCase {
 
         restarted.setTopicFolder(.claude, to: source)
 
-        XCTAssertEqual(try? read(trash.appendingPathComponent("\(bench.topic.uuidString)/work/note.txt")), "Edited")
+        XCTAssertEqual(try? read(trashedStage(bench).appendingPathComponent("work/note.txt")), "Edited")
         XCTAssertNoThrow(try bench.desk.beginRound(topic: bench.topic, agent: .claude, original: source.path))
     }
 
     /// The copy is already in the Trash when clearing the undo snapshot fails: the owner still has to learn where it is.
     func testACleanupFailureAfterTheCopyMovedStillReportsWhereItIs() async throws {
+        #if os(Windows)
+        // Acquire the handle only after the real copy has been put in Trash.
+        var release: (() -> Void)?
+        checkTrash = WindowsRecycleFiles.checkReaders
+        beforeMove = { item in
+            if item.deletingLastPathComponent().lastPathComponent == "rounds" {
+                release = try WindowsFileFixture.denyDeletion(of: item.appendingPathComponent("busy"))
+            }
+        }
+        #endif
         let bench = try await bench(in: source) {
             try self.write("Edited", to: $0.appendingPathComponent("note.txt"))
             try self.write("MODE=fixture", to: $0.appendingPathComponent(".env"))
         }
         let before = bench.state.archive
         #if os(Windows)
-        // The copy moves first, then the shell preflight on the snapshot
-        // must reject an open handle that denies delete sharing.
-        let blocker = bench.desk.root.appendingPathComponent("rounds/\(bench.topic)/busy")
+        let blocker = bench.desk.roundDirectory(bench.topic).appendingPathComponent("busy")
         try write("Open", to: blocker)
-        let release = try WindowsFileFixture.denyDeletion(of: blocker)
         bench.engine.setTopicFolder(.claude, to: nil)
-        release()
+        release?()
+        beforeMove = nil
         #else
         files.fails = true
         bench.engine.setTopicFolder(.claude, to: nil)
         #endif
 
-        let saved = trash.appendingPathComponent(bench.topic.uuidString)
+        let saved = try trashedStage(bench)
         XCTAssertEqual(try? read(saved.appendingPathComponent("work/note.txt")), "Edited")
         XCTAssertEqual(reports.count, 1)
         guard case .copyMovedToTrash(let copy, _, let failure)? = reports.last else {
@@ -761,7 +833,7 @@ final class DeskFolderSwitchTests: XCTestCase {
         XCTAssertEqual(bench.state.archive.conversations.first?.workFolder, "")
         #if os(Windows)
         XCTAssertEqual(try read(saved.appendingPathComponent("work/note.txt")), "Edited")
-        XCTAssertEqual(try read(trash.appendingPathComponent("rounds/\(bench.topic)/busy")), "Open")
+        XCTAssertEqual(try read(recycled(bench.desk.roundDirectory(bench.topic)).location.appendingPathComponent("busy")), "Open")
         #endif
     }
 
@@ -803,7 +875,11 @@ final class DeskFolderSwitchTests: XCTestCase {
             }
             XCTAssertTrue(bench.state.archive == before, line: line)
             XCTAssertEqual(try? read(note), "Edited", line: line)
+            #if os(Windows)
+            XCTAssertTrue(try bin.contents().isEmpty, line: line)
+            #else
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: trash.path), [], line: line)
+            #endif
             XCTAssertEqual(bench.engine.changes[bench.topic]?.map(\.path), ["note.txt"], line: line)
         }
 
@@ -825,7 +901,7 @@ final class DeskFolderSwitchTests: XCTestCase {
     /// While a recovery record waits there is nothing to compare, but the changes from before it are still known.
     func testAPendingRecoveryDoesNotForgetTheListedChanges() async throws {
         let bench = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
-        let record = bench.desk.root.appendingPathComponent("rounds/\(bench.topic.uuidString)/undo.json")
+        let record = bench.desk.roundDirectory(bench.topic).appendingPathComponent("undo.json")
         try write("unreadable", to: record)
         bench.engine.refresh(bench.topic)
         XCTAssertNotNil(bench.engine.recoveryNotices[bench.topic])
@@ -864,7 +940,7 @@ final class DeskFolderSwitchTests: XCTestCase {
         let before = bench.state.archive
         let work = try XCTUnwrap(bench.engine.folderURL(for: .claude))
         XCTAssertEqual(work.path, bench.desk.staging.workingDirectory(bench.topic).path)
-        let snapshot = bench.desk.root.appendingPathComponent("rounds/\(bench.topic.uuidString)/work")
+        let snapshot = bench.desk.roundDirectory(bench.topic).appendingPathComponent("work")
         XCTAssertTrue(exists(snapshot))
 
         for folder in [work, work.appendingPathComponent("sub"), snapshot, bench.desk.root, root.appendingPathComponent("missing")] {

@@ -2,6 +2,26 @@
 import Foundation
 import WinSDK
 
+/// A child inherits an ordinary path. Extended file names do not extend
+/// the current directory that CreateProcessW can pass on to that child.
+package struct WindowsWorkingDirectoryLimit: LocalizedError, Equatable {
+    package static let maximum = 258
+    package let path: String
+    package let excess: Int
+
+    package init?(_ directory: URL) {
+        let path = directory.path.replacingOccurrences(of: "/", with: "\\")
+        let excess = path.utf16.count - Self.maximum
+        guard excess > 0 else { return nil }
+        self.path = path
+        self.excess = excess
+    }
+
+    package var errorDescription: String? {
+        "Shorten the Windows working directory by at least \(excess) UTF-16 units. \(path)"
+    }
+}
+
 /// One child in a job of its own, so that stopping it also stops whatever it
 /// started, and closing the app leaves nothing behind.
 ///
@@ -77,6 +97,7 @@ final class WindowsProcess: @unchecked Sendable {
     }
 
     func start(_ launch: Launch, streams: Streams, onExit: (@Sendable (Int32) -> Void)?) throws {
+        if let directory = launch.directory, let limit = WindowsWorkingDirectoryLimit(directory) { throw limit }
         let path = launch.executable.path.replacingOccurrences(of: "/", with: "\\")
         guard !["bat", "cmd"].contains(launch.executable.pathExtension.lowercased()) else { throw Failure.batchFile(path) }
         let commandLine = ([path] + launch.arguments).map(Self.quoted).joined(separator: " ")

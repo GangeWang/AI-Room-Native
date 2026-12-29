@@ -52,7 +52,7 @@ package struct CommandLogPresentation: BilingualPresentation {
             case .list: english ? detail.replacingOccurrences(of: "、", with: ", ") : detail.replacingOccurrences(of: ", ", with: "、")
             }
         }
-        return match.line.text(details, english: english)
+        return match.line.text(details, english: english, usingAppTrash: match.usingAppTrash)
     }
 
     private func kinds(_ line: CommandLogText) -> [Detail] {

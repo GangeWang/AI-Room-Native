@@ -137,12 +137,18 @@ public struct CodexServerWire {
 public final class CodexAppServerRunner: Sendable {
     private let runs = CLIRunRegistry()
     private let turnBuilder: CodexTurnInput
+    #if os(Windows)
+    private let scratchRoot: URL?
+    #endif
 
     package convenience init(renderer: any PDFPageRendering) {
         self.init(pdfRenderer: renderer, pdfFiles: LocalPDFPageFiles())
     }
 
-    init(pdfRenderer: any PDFPageRendering, pdfFiles: any PDFPageFiles) {
+    init(pdfRenderer: any PDFPageRendering, pdfFiles: any PDFPageFiles, scratchRoot: URL? = nil) {
+        #if os(Windows)
+        self.scratchRoot = scratchRoot
+        #endif
         turnBuilder = CodexTurnInput(renderer: pdfRenderer, files: pdfFiles)
         // A vendor binary may exit between a response and the next write.
         // Convert EPIPE to an error instead of allowing SIGPIPE to terminate AIROOM.
@@ -222,6 +228,13 @@ public final class CodexAppServerRunner: Sendable {
                            access: ExecutionAccess, options: CLIRunOptions, timeoutSeconds: TimeInterval,
                            delivered: () -> Void, onUpdate: (String) -> Void) throws -> CLIRunResult {
         try cancellation.check()
+        #if os(Windows)
+        let scratch = access.editsInPlace ? nil : CLICopy(temporary: scratchRoot ?? FileManager.default.temporaryDirectory)
+        defer { scratch?.remove() }
+        let actualCWD = try scratch?.prepare(source: cwd, cancellation: cancellation) ?? cwd
+        try cancellation.check()
+        try WindowsCopyBudget.check(directory: actualCWD)
+        #else
         var actualCWD = cwd
         var scratch: URL?
         if !access.editsInPlace {
@@ -233,6 +246,7 @@ public final class CodexAppServerRunner: Sendable {
             catch { try? FileManager.default.removeItem(at: temp); throw error }
         }
         defer { if let scratch { try? FileManager.default.removeItem(at: scratch) } }
+        #endif
 
         let process = ChildProcess(executable: binary, arguments: ["app-server", "--listen", "stdio://"], directory: actualCWD,
                                    environment: PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: binary))

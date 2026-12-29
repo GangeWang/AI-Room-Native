@@ -76,7 +76,7 @@ final class ProjectWritePanelTests: XCTestCase {
         // A later, reviewed revision should see the receipt for the second
         // version, not the older receipt from before the interruption.
         let round = try XCTUnwrap(bench.host.archive.projectFlows.first?.activeRound?.id)
-        let staging = try WorkspaceStaging(storage: fixture.stage.deletingLastPathComponent())
+        let staging = try ProjectWorkspace(root: fixture.bench.data, flowID: fixture.id).rounds
         try Data("third version".utf8).write(to: staging.workingDirectory(round).appendingPathComponent("index.html"))
         try staging.writeBack(id: round, original: bench.site, remembers: true)
         XCTAssertEqual(try fixture.text, "third version")

@@ -111,8 +111,11 @@ package struct ProjectPresentation: BilingualPresentation {
             if let error = error as? RecycleFailure {
                 return pick("已保留專案。", "The project was kept. ") + failure(error)
             }
-            #endif
+            return pick("專案副本無法移到 AI Room 回收區，已保留專案。",
+                        "The project copy could not be moved to AI Room Trash. The project was kept. ") + failure(error)
+            #else
             return "\(text("專案副本沒有移到垃圾桶，專案保留")): \(failure(error))"
+            #endif
         }
     }
 

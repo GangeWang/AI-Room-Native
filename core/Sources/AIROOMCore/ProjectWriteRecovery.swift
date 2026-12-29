@@ -39,9 +39,8 @@ struct ProjectWriteRecovery {
 
     private var original: URL { URL(fileURLWithPath: flow.folder).standardizedFileURL }
     private var rounds: URL {
-        root.appendingPathComponent("flows", isDirectory: true)
-            .appendingPathComponent(flow.id.uuidString, isDirectory: true)
-            .appendingPathComponent("rounds", isDirectory: true)
+        let project = WorkspacePaths.folder(root.appendingPathComponent("flows", isDirectory: true), flow.id)
+        return WorkspacePaths.stages(in: project, tasks: false)
     }
 
     private func directory(_ url: URL) throws -> Bool {
@@ -52,9 +51,21 @@ struct ProjectWriteRecovery {
 
     /// Scan actual rounds as well as the current one. An older saved plan may omit a round.
     private func pendingJournal() throws -> URL? {
+        _ = try WorkspacePaths.project(root, flow.id)
         let project = rounds.deletingLastPathComponent()
         guard try directory(project.deletingLastPathComponent()), try directory(project), try directory(rounds) else { return nil }
-        let stages = try files.children(of: rounds).filter { UUID(uuidString: $0.lastPathComponent) != nil }
+        let stages = try files.children(of: rounds).filter { candidate in
+            if try WorkspacePaths.identifier(of: candidate) != nil { return true }
+            #if os(Windows)
+            // Case-only renames may still open through the reserved spelling.
+            // A journal under an unrecognized round is never clearance to delete.
+            if try files.entry(at: candidate)?.kind == .directory,
+               try files.entry(at: candidate.appendingPathComponent("write-back.json")) != nil {
+                throw WorkspaceError.unsafeFile(candidate.path)
+            }
+            #endif
+            return false
+        }
         for stage in stages.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             guard try directory(stage) else { continue }
             let journal = stage.appendingPathComponent("write-back.json")
@@ -84,7 +95,7 @@ struct ProjectWriteRecovery {
                                      eligible: false, awaitingAcceptance: false, reported: [], revision: nil, data: nil)
         }
         let stage = journal.deletingLastPathComponent()
-        let round = UUID(uuidString: stage.lastPathComponent)
+        let round = try? WorkspacePaths.identifier(of: stage)
         let number = flow.plan?.rounds.firstIndex { $0.id == round }.map { $0 + 1 }
         let safe = !copies.overlaps(original.resolvingSymlinksInPath(), stage.resolvingSymlinksInPath())
         let snapshot = safe ? try? DeskRecovery.journalSnapshot(journal) : nil
@@ -156,7 +167,7 @@ package struct ProjectWriteCheck: Equatable, Sendable {
     }
 
     fileprivate func verifiedNotice(files: any ProjectWriteFiles, copies: WorkspaceCopies) -> ProjectWriteNotice {
-        let round = UUID(uuidString: journal.deletingLastPathComponent().lastPathComponent)
+        let round = try? WorkspacePaths.identifier(of: journal.deletingLastPathComponent())
         var paths: [String] = []
         var available = false, cleanupOnly = false
         var manual: ProjectWriteNotice.ManualAction = .archiveOnly

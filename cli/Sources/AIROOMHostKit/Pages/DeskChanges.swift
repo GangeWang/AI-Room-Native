@@ -29,9 +29,6 @@ final class DeskChanges {
     }
     private struct Decision: Decodable {
         let agent: MemberID, topic: UUID?, comparison: Int?
-        #if os(Windows)
-        let confirmation: UUID?, erase: Bool?
-        #endif
     }
 
     init(door: DeskDoor) { self.door = door }
@@ -51,11 +48,6 @@ final class DeskChanges {
     private struct File: Decodable { let agent: MemberID, path: String }
     #if os(Windows)
     private let deletions = ProtectedDeletions()
-    private struct DiscardPrompt: Encodable { let number: UUID, message: String }
-    private struct DiscardReply: Encodable {
-        let discarded: Bool, notice: String?, question: DiscardPrompt?
-    }
-    private var pendingDiscard: (number: UUID, comparison: Int?, question: DeskEngine.DiscardQuestion)?
     private struct Apply: Decodable { let agent: MemberID, topic: UUID, confirmation: UUID? }
     #endif
     private struct Undo: Decodable { let agent: MemberID, topic: UUID, paths: Set<String> }
@@ -141,9 +133,6 @@ final class DeskChanges {
                 try door.carryOut { engine.applyChanges(with.agent, review: review) }.notice
             }
         }
-        commands.onAsk("desk.discardReviewed") { [self] (with: Decision) in
-            try discard(with)
-        }
         #endif
         commands.onAsk("desk.discard") { [self] (with: Decision) in
             let topic = try checkedTopic(with.agent, decision: with)
@@ -177,36 +166,6 @@ final class DeskChanges {
             return try door.carryOut { engine.finishManualRecovery(with.agent, topicID: topic.id, notice: seen.notice) }
         }
     }
-
-    #if os(Windows)
-    private func discard(_ input: Decision) throws -> DiscardReply {
-        let previous = pendingDiscard
-        pendingDiscard = nil
-        let answer: DeskEngine.DiscardQuestion?
-        if let number = input.confirmation {
-            guard let previous, previous.number == number, previous.comparison == input.comparison,
-                  let erase = input.erase else { throw door.refusal(.comparisonChanged) }
-            if !erase { return DiscardReply(discarded: false, notice: nil, question: nil) }
-            answer = previous.question
-        } else {
-            guard input.erase == nil else { throw door.refusal(.comparisonChanged) }
-            answer = nil
-        }
-        let topic = try checkedTopic(input.agent, decision: input)
-        guard topic.id == input.topic, !topic.workFolder.isEmpty else { throw door.refusal(.comparisonChanged) }
-        let engine = host.desk.engine
-        guard input.comparison != nil || engine.changes[topic.id]?.isEmpty == false else {
-            throw door.refusal(.nothingChanged)
-        }
-        var question: DeskEngine.DiscardQuestion?
-        let done = try door.carryOut { question = engine.discardReviewedCopy(input.agent, topic: topic.id, answer: answer) }
-        guard let question else { return DiscardReply(discarded: true, notice: done.notice, question: nil) }
-        let number = UUID()
-        pendingDiscard = (number, input.comparison, question)
-        let prompt = DiscardPrompt(number: number, message: question.refusal.message(english: door.words.language == .english))
-        return DiscardReply(discarded: false, notice: nil, question: prompt)
-    }
-    #endif
 
     private func checkedTopic(_ agent: MemberID, decision: Decision? = nil) throws -> Conversation {
         let topic = try door.openTopic(of: agent)

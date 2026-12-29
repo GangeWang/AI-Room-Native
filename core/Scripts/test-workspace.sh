@@ -20,7 +20,7 @@ for package in AIROOMFiles AIROOMCrypto; do
     mkdir "$stage/$package"
     cp -R "Packages/$package/"{Package.swift,Sources,Tests} "$stage/$package/"
 done
-cp Sources/AIROOMCore/{WorkspaceDirectory,WorkspaceStaging,DeletionReview,FileLockTable,PrivacyGuard}.swift "$core/"
+cp Sources/AIROOMCore/{WorkspaceDirectory,WorkspaceStaging,WorkspacePaths,DeletionReview,FileLockTable,PrivacyGuard}.swift "$core/"
 cp Sources/AIROOMCore/{NoteTemplate,FailureNote,RuntimeNote}.swift "$core/"
 cp Sources/AIROOMCore/{ProjectDeletionJournal,StateProtector,DeskWorkspace,DeskWrittenVersions,DeskRecovery,ProjectWriteIdentity,RecoveryIntegrity}.swift "$core/"
 cp Tests/AIROOMCoreTests/{WorkspaceReplayTests,TrashReplayTests}.swift "$stage/Tests/WorkspaceReplayTests/"

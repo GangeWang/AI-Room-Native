@@ -66,6 +66,50 @@ final class WindowsRecycleCheckTests: XCTestCase {
         }
     }
 
+    private func checkSharingReader(in folder: URL, path: String, refusal: WindowsRecycleFailure.Reason) throws {
+        let bin = SystemTrash()
+        let identity = try XCTUnwrap(files.entry(at: folder))
+        let failure = WindowsRecycleFailure(reason: refusal, path: PathRules.windows.native(folder.path))
+        do {
+            let handle = path.withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE),
+                            nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+            }
+            guard let handle, handle != INVALID_HANDLE_VALUE else { throw WindowsFileCalls.failure() }
+            defer { CloseHandle(handle) }
+            // The shell still has to refuse this path. The subsequent
+            // diagnostic must reach the reader even at that exact spelling.
+            expect(refusal, at: folder) { try bin.checkForRecycle(folder) }
+            XCTAssertTrue(files.hasSharingConflict(at: folder, matching: identity))
+            XCTAssertNil(WindowsDiscardReview(folder, after: failure))
+        }
+        XCTAssertFalse(files.hasSharingConflict(at: folder, matching: identity))
+        expect(refusal, at: folder) { try bin.checkForRecycle(folder) }
+        XCTAssertNotNil(WindowsDiscardReview(folder, after: failure))
+        XCTAssertEqual(try files.entry(at: folder), identity)
+    }
+
+    func testSharingReaderAtTheFileLimitOrBelowALongDirectoryIsDetected() throws {
+        for (directory, end) in [(180, 260), (180, 300), (248, 258), (262, 280)] {
+            let (folder, file) = try fixture(directory, end)
+            let path = try XCTUnwrap(WindowsLandingPath.extended(file))
+            try checkSharingReader(in: folder.deletingLastPathComponent(), path: path, refusal: .pathTooLong)
+            XCTAssertEqual(try WorkspaceRoot.readRegularFile(file).data, bytes)
+        }
+    }
+
+    func testSharingReaderOfARawNameDoesNotMakeItSafeToRecycle() throws {
+        let directory = root.appendingPathComponent("copy", isDirectory: true)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false)
+        let raw = try XCTUnwrap(WindowsLandingPath.extended(directory)) + "\\trailing."
+        let source = try XCTUnwrap(WindowsLandingPath.extended(seed))
+        guard source.withCString(encodedAs: UTF16.self, { file in
+            raw.withCString(encodedAs: UTF16.self) { CopyFileW(file, $0, true) }
+        }) else { throw WindowsFileCalls.failure() }
+        try checkSharingReader(in: directory, path: raw, refusal: .unsafeName)
+        XCTAssertTrue(raw.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) != INVALID_FILE_ATTRIBUTES })
+    }
+
     func testTooLongFileBelowShortRootRefusesBeforeCallingTheShell() throws {
         let (folder, file) = try fixture(183, 300)
         let parent = folder.deletingLastPathComponent()

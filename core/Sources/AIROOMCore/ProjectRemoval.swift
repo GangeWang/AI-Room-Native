@@ -76,7 +76,7 @@ struct ProjectRemoval {
             return false
         }
         archive = updated
-        if hasCopies { try? journal.clear(id) }
+        if hasCopies { try? journal.finishDeletion(id) }
         return true
     }
 }

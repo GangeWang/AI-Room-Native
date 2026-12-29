@@ -52,8 +52,13 @@ package struct DeskPresentation: BilingualPresentation {
             lines.append(contentsOf: snapshotLines(result, label: trashLabel))
             return lines.joined(separator: "\n")
         case let .copyMovedToTrash(copy, result, error):
+            #if os(Windows)
+            let label = pick("無法確認工作副本有沒有改動，整份已移到 AI Room 回收區",
+                             "Could not check the working copy for changes, so all of it was moved to AI Room Trash")
+            #else
             let label = pick("無法確認工作副本有沒有改動，整份已移到垃圾桶",
                              "Could not check the working copy for changes, so all of it was moved to Trash")
+            #endif
             var lines = [trashLabel(label), copy.path]
             lines.append(contentsOf: snapshotLines(result, label: trashLabel))
             if let error {
@@ -84,7 +89,11 @@ package struct DeskPresentation: BilingualPresentation {
     private func snapshotLines(_ result: DeskWorkspace.DiscardResult, label: (String) -> String) -> [String] {
         var lines: [String] = []
         if !result.trashedSnapshots.isEmpty {
+            #if os(Windows)
+            lines.append(pick("舊快照已移到 AI Room 回收區", "Old snapshots moved to AI Room Trash"))
+            #else
             lines.append(label(pick("舊快照已移到垃圾桶", "Old snapshots moved to Trash")))
+            #endif
             lines.append(contentsOf: result.trashedSnapshots.map(\.path))
         }
         var remaining = result.remainingSnapshots
@@ -111,7 +120,12 @@ package struct DeskPresentation: BilingualPresentation {
         }
         #endif
         if !remaining.isEmpty {
+            #if os(Windows)
+            lines.append(pick("無法移到 AI Room 回收區，舊快照保留在原處",
+                              "Old snapshots could not be moved to AI Room Trash and remain in place"))
+            #else
             lines.append(label(pick("無法移到垃圾桶，舊快照保留在原處", "Old snapshots could not be moved to Trash and remain in place")))
+            #endif
             lines.append(contentsOf: remaining.map(\.path))
         }
         return lines
@@ -121,10 +135,10 @@ package struct DeskPresentation: BilingualPresentation {
     /// The main action has succeeded. Do not ask the owner to repeat it.
     private func snapshotReason(_ refusal: RecycleFailure) -> String? {
         switch refusal.reason {
-        case .pathTooLong: pick("路徑太長，無法回收。", "The path is too long for the Recycle Bin.")
-        case .unsafeName: pick("資源回收筒可能無法還原檔案原名。", "The Recycle Bin may not restore the original name.")
-        case .unavailable: pick("Windows 無法回收這些快照。", "These snapshots could not be recycled by Windows.")
-        case .accessDenied: pick("Windows 拒絕存取。", "Windows denied access.")
+        case .pathTooLong: pick("路徑太長，無法移到 AI Room 回收區。", "The path is too long for AI Room Trash.")
+        case .unsafeName: pick("AI Room 回收區可能無法還原檔案原名。", "AI Room Trash may not restore the original name.")
+        case .unavailable: pick("這些快照無法移到 AI Room 回收區。", "These snapshots could not be moved to AI Room Trash.")
+        case .accessDenied: pick("Windows 拒絕存取，無法移到 AI Room 回收區。", "Windows denied access to move the snapshots to AI Room Trash.")
         case .inUse, .unconfirmed: nil
         }
     }
@@ -136,7 +150,11 @@ package struct DeskPresentation: BilingualPresentation {
         case .recovered:
             pick("已回復到中斷的操作之前。", "Recovered the state before the interrupted operation.")
         case .cleanupIncomplete:
+            #if os(Windows)
+            pick("復原資料尚未全部移到 AI Room 回收區，請再試一次。", "Some recovery files could not be moved to AI Room Trash. Try again.")
+            #else
             pick("復原資料尚未全部移到垃圾桶，請再試一次。", "Some recovery files are still in place. Try again.")
+            #endif
         case .unlocked:
             pick("話題已解鎖。", "The topic is unlocked.")
         case .anotherRecordPending:

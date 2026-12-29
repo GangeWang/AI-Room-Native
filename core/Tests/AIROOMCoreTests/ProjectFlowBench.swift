@@ -94,7 +94,8 @@ class ProjectFlowBenchCase: XCTestCase {
     /// The round's copy, as it lies on the disk.
     func roundCopy(_ bench: Bench) throws -> URL {
         let round = try XCTUnwrap(bench.flow.plan?.rounds.first?.id)
-        return try XCTUnwrap(bench.state.persistence).root.appendingPathComponent("flows/\(bench.id.uuidString)/rounds/\(round.uuidString)")
+        let project = try WorkspacePaths.project(XCTUnwrap(bench.state.persistence).root, bench.id)
+        return WorkspacePaths.folder(WorkspacePaths.stages(in: project, tasks: false), round)
     }
     func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 

@@ -63,7 +63,7 @@ final class WindowsFileTreeTests: XCTestCase {
         XCTAssertEqual(try text(home.appendingPathComponent("notes.md")), "before")
         XCTAssertEqual(try text(link.appendingPathComponent("deep/keep.txt")), "changed", "What the link leads to is not part of the undo.")
         XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: link.path).lowercased(), PathRules.windows.native(outside.path).lowercased())
-        XCTAssertFalse(fm.fileExists(atPath: desk.root.appendingPathComponent("rounds/\(topic)/work/tools/deep").path) && !isLink(desk.root.appendingPathComponent("rounds/\(topic)/work/tools")),
+        XCTAssertFalse(fm.fileExists(atPath: desk.roundDirectory(topic).appendingPathComponent("work/tools/deep").path) && !isLink(desk.roundDirectory(topic).appendingPathComponent("work/tools")),
                        "The link is kept as a link; what it leads to is not copied.")
     }
 
@@ -127,8 +127,21 @@ final class WindowsFileTreeTests: XCTestCase {
         XCTAssertGreaterThan(project.appendingPathComponent(path).path.count, 300)
         try put("v1", project.appendingPathComponent(path))
         let desk = try DeskWorkspace(root: base.appendingPathComponent("desk")), topic = UUID()
+        // New copies must be safe for external tools. The native file layer
+        // must still read, apply, undo and discard existing pre-upgrade copies.
+        let fresh = UUID()
+        let proposed = desk.staging.workingDirectory(fresh).appendingPathComponent(path)
+        XCTAssertThrowsError(try desk.beginRound(topic: fresh, agent: .codex, original: project.path)) {
+            let excess = PathRules.windows.native(proposed.path).utf16.count - 259
+            XCTAssertEqual($0 as? WindowsCopyBudget, WindowsCopyBudget(file: path, excess: excess))
+        }
+        XCTAssertFalse(desk.hasCopy(topic: fresh))
+        XCTAssertEqual(try text(project.appendingPathComponent(path)), "v1")
+        let previous = try WorkspaceStaging(storage: desk.staging.storage)
+        let legacy = try previous.prepare(id: topic, source: project)
         try desk.beginRound(topic: topic, agent: .codex, original: project.path)
         let work = desk.staging.workingDirectory(topic)
+        XCTAssertEqual(work.path, legacy.path)
         try put("v2", work.appendingPathComponent(path))
         try put("new", work.appendingPathComponent(deep + "/another/new.txt"))
         XCTAssertEqual(try desk.apply(topic: topic, original: project.path).count, 2)

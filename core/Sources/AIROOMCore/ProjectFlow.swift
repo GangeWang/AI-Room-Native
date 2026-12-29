@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 // MARK: Project room (項目會議室), after upstream AIROOM's project flow:
@@ -552,9 +553,11 @@ public final class ProjectWorkspace {
     public let tasks: WorkspaceStaging
 
     public init(root: URL, flowID: UUID) throws {
-        let base = root.appendingPathComponent("flows/\(flowID.uuidString)", isDirectory: true)
-        rounds = try WorkspaceStaging(storage: base.appendingPathComponent("rounds", isDirectory: true))
-        tasks = try WorkspaceStaging(storage: base.appendingPathComponent("tasks", isDirectory: true))
+        let base = try WorkspacePaths.project(root, flowID, create: true)
+        rounds = try WorkspaceStaging(storage: WorkspacePaths.stages(in: base, tasks: false),
+                                      copies: WorkspaceCopies(), shortNames: true)
+        tasks = try WorkspaceStaging(storage: WorkspacePaths.stages(in: base, tasks: true),
+                                     copies: WorkspaceCopies(), shortNames: true)
     }
 
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
@@ -564,8 +567,12 @@ public final class ProjectWorkspace {
     public func roundFolder(_ round: UUID, original: String, fresh: Bool = false) throws -> URL {
         try rounds.requireNoWriteBack(round)
         if !fresh, rounds.isComplete(round) { return rounds.workingDirectory(round) }
+        #if os(Windows)
+        return try rounds.prepareChecked(id: round, source: URL(fileURLWithPath: original), replacingAttempt: true)
+        #else
         if hasRound(round) { try rounds.discard(id: round) }
         return try rounds.prepare(id: round, source: URL(fileURLWithPath: original))
+        #endif
     }
 
     public func hasRound(_ round: UUID) -> Bool { exists(rounds.stageDirectory(round)) }
@@ -581,8 +588,12 @@ public final class ProjectWorkspace {
     /// A fresh copy of the round's current state for one task attempt.
     public func taskFolder(_ task: UUID, round: UUID) throws -> URL {
         try rounds.requireNoWriteBack(round)
+        #if os(Windows)
+        return try tasks.prepareChecked(id: task, source: rounds.workingDirectory(round), replacingAttempt: true)
+        #else
         if exists(tasks.stageDirectory(task)) { try tasks.discard(id: task) }
         return try tasks.prepare(id: task, source: rounds.workingDirectory(round))
+        #endif
     }
 
     /// The task's copy as it was left (a fix or review in progress), if it still exists.

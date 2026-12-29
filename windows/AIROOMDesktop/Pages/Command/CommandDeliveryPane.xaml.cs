@@ -87,8 +87,8 @@ internal sealed partial class CommandDeliveryPane : UserControl
             ? T.Of("在原位置找不到工作樹。請確認你已將整個工作樹移到別處。若不確定，請取消。",
                    "The worktree is missing from its original location. Confirm that you moved the entire worktree. Cancel if unsure.")
             : cleanupOnly
-            ? T.Of("只會重新核對並回收本機工作樹和 Git 資料，不會再次推送或開 PR。",
-                   "Only the local worktree and Git data will be checked and recycled. No push or pull request will be repeated.")
+            ? T.Of("重新核對後，只將本機工作樹和 Git 資料移到 AI Room 回收區，不會再次推送或開 PR。",
+                   "After checking again, only the local worktree and Git data will move to AI Room Trash. No push or pull request will be repeated.")
             : T.Of("按下「交回」才會停止工作，並核對最新的交回內容。", "Hand Back stops the room and verifies the latest delivery details.");
     }
 
@@ -106,8 +106,8 @@ internal sealed partial class CommandDeliveryPane : UserControl
             $"Your repository already has {plan.Branch}. Delivery goes on only if it matches this room's latest commit; otherwise it stops without overwriting."));
         var pending = plan.CleanupOnly
             ? T.Of($"工作樹有 {plan.Uncommitted.Count} 個未提交的改動，會保留在原處。", $"The worktree will stay in place with {plan.Uncommitted.Count} uncommitted changes.")
-            : T.Of($"WIP 區還有 {plan.Uncommitted.Count} 個沒提交的改動，不會交回。WIP 區會保留，不會移到資源回收筒：",
-                   $"{plan.Uncommitted.Count} uncommitted changes in the worktree are not handed back. The worktree is kept, not moved to the Recycle Bin:");
+            : T.Of($"WIP 區還有 {plan.Uncommitted.Count} 個沒提交的改動，不會交回。WIP 區會保留，不會移到 AI Room 回收區：",
+                   $"{plan.Uncommitted.Count} uncommitted changes in the worktree are not handed back. The worktree is kept, not moved to AI Room Trash:");
         Say(UncommittedNotice, plan.Uncommitted.Count == 0 ? null : pending
             + "\n" + string.Join("\n", plan.Uncommitted.Take(8)) + (plan.Uncommitted.Count > 8 ? "\n…" : ""));
         Say(IgnoredNotice, plan.IgnoredNotice);
@@ -118,11 +118,11 @@ internal sealed partial class CommandDeliveryPane : UserControl
         Files.Text = string.Join("\n", plan.Files);
         NoPullRequest.Visibility = CommandLook.When(plan is { CanPush: true, CanOpenPullRequest: false });
         Afterwards.Text = plan.GitDataOnly
-            ? T.Of("只回收這間指揮室的 Git 資料。移走的檔案會保留，但將無法再使用原有的 Git 連結。不會推送或開 PR。",
-                   "Only this room's Git data will be recycled. The moved files will stay in place and their Git link will stop working. No push or pull request will run.")
+            ? T.Of("只將這間指揮室的 Git 資料移到 AI Room 回收區。移走的檔案會保留，但將無法再使用原有的 Git 連結。不會推送或開 PR。",
+                   "Only this room's Git data will move to AI Room Trash. The moved files will stay in place and their Git link will stop working. No push or pull request will run.")
             : plan.CleanupOnly ? T.Of("若有未提交或 Git 忽略的檔案，會保留工作樹。", "Uncommitted or ignored files prevent recycling.") :
             plan.Uncommitted.Count == 0 && plan.IgnoredNotice is null
-            ? T.Of("交回後，WIP 區和這間指揮室的 git 資料會移到資源回收筒。", "Afterwards the worktree and this room's git data go to the Recycle Bin.")
+            ? T.Of("交回後，WIP 區和這間指揮室的 Git 資料會移到 AI Room 回收區。", "Afterwards the worktree and this room's Git data go to AI Room Trash.")
             : T.Of("交回後，WIP 區會留在目前的位置。", "Afterwards the worktree stays where it is.");
 
         static void Say(Controls.StudioNotice notice, string? text)

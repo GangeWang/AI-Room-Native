@@ -28,6 +28,9 @@ struct CLIAttempt {
         defer { copy?.remove() }
         let folder = try copy?.prepare(source: cwd, cancellation: cancellation) ?? cwd
         try cancellation.check()
+        #if os(Windows)
+        try WindowsCopyBudget.check(directory: folder)
+        #endif
         return try backend.run(self, in: folder)
     }
 

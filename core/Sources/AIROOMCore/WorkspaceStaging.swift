@@ -41,6 +41,7 @@ public final class WorkspaceStaging {
     /// Content the owner released into copies despite the content check.
     public let releases: ReleasedFiles
     private let copies: WorkspaceCopies
+    private let shortNames: Bool
 
     public convenience init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024,
                             releases: ReleasedFiles = .shared) throws {
@@ -49,14 +50,16 @@ public final class WorkspaceStaging {
     }
 
     convenience init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024,
-                     releases: ReleasedFiles = .shared, copies: WorkspaceCopies) throws {
-        self.init(reading: storage, copies: copies, maximumFiles: maximumFiles, maximumBytes: maximumBytes, releases: releases)
+                     releases: ReleasedFiles = .shared, copies: WorkspaceCopies, shortNames: Bool = false) throws {
+        self.init(reading: storage, copies: copies, maximumFiles: maximumFiles, maximumBytes: maximumBytes,
+                  releases: releases, shortNames: shortNames)
         try copies.create(self.storage, privateRoot: true)
     }
 
     /// Inspecting an interrupted round must not create its storage or change permissions.
     init(reading storage: URL, copies: WorkspaceCopies, maximumFiles: Int = 2000,
-         maximumBytes: Int64 = 256 * 1024 * 1024, releases: ReleasedFiles = .shared) {
+         maximumBytes: Int64 = 256 * 1024 * 1024, releases: ReleasedFiles = .shared, shortNames: Bool = false) {
+        self.shortNames = shortNames
         self.copies = copies
         self.storage = storage.standardizedFileURL
         self.releases = releases
@@ -64,7 +67,16 @@ public final class WorkspaceStaging {
         self.maximumBytes = maximumBytes
     }
 
-    public func stageDirectory(_ id: UUID) -> URL { storage.appendingPathComponent(id.uuidString, isDirectory: true) }
+    public func stageDirectory(_ id: UUID) -> URL {
+        shortNames ? WorkspacePaths.folder(storage, id) : storage.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    private func checkedDirectory(_ id: UUID, reserve: Bool = false) throws -> URL {
+        #if os(Windows)
+        if shortNames { return try WorkspacePaths.resolve(storage, id, reserve: reserve) }
+        #endif
+        return stageDirectory(id)
+    }
     public func workingDirectory(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("work", isDirectory: true) }
     public func baselineDirectory(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("baseline", isDirectory: true) }
     /// Copies on their way out. Only `discard` puts anything here, under a new UUID.
@@ -75,16 +87,18 @@ public final class WorkspaceStaging {
 
     /// Whether the copy can be worked in and written back: all of it is there, and it was finished.
     public func isComplete(_ id: UUID) -> Bool {
-        !copies.exists(unfinishedMark(id)) && [stageDirectory(id), baselineDirectory(id), workingDirectory(id)]
+        guard (try? checkedDirectory(id)) != nil else { return false }
+        return !copies.exists(unfinishedMark(id)) && [stageDirectory(id), baselineDirectory(id), workingDirectory(id)]
             .allSatisfy { (try? copies.snapshots.isPlainDirectory($0)) == true }
     }
 
     func requireNoWriteBack(_ id: UUID) throws {
-        let journal = stageDirectory(id).appendingPathComponent("write-back.json")
+        let journal = try checkedDirectory(id).appendingPathComponent("write-back.json")
         if try TransactionFiles().entry(at: journal) != nil { throw WorkspaceError.recoveryRequired(journal.path) }
     }
 
     func requireFinished(_ id: UUID) throws {
+        _ = try checkedDirectory(id)
         guard !copies.exists(unfinishedMark(id)) else { throw WorkspaceError.missing(workingDirectory(id).path) }
     }
 
@@ -209,20 +223,35 @@ public final class WorkspaceStaging {
     }
 
     public func prepare(id: UUID, source: URL, checkCancellation: () throws -> Void = {}) throws -> URL {
+        try prepareChecked(id: id, source: source, checkCancellation: checkCancellation)
+    }
+
+    /// Retire a previous attempt only after the replacement has passed its
+    /// inventory and path checks. Never copy a second unfiltered inventory.
+    func prepareChecked(id: UUID, source: URL, checkCancellation: () throws -> Void = {},
+                        checkChildPaths: Bool = false, replacingAttempt: Bool = false,
+                        beforeReplacing: () throws -> Void = {}) throws -> URL {
         let folder = source.standardizedFileURL
         if copies.overlaps(folder, storage) {
             throw WorkspaceError.unsafeFile(FailureNote.copyInsideProject.text())
         }
         try requireDirectory(folder)
         let approved = try inventory(folder, ignoreSensitive: true, checkCancellation: checkCancellation)
-        let stage = stageDirectory(id)
-        if copies.exists(stage) {
+        let stage = try checkedDirectory(id, reserve: true)
+        #if os(Windows)
+        if shortNames || checkChildPaths { try WindowsCopyBudget.check(stage: stage, paths: approved.keys) }
+        #endif
+        let replacing = copies.exists(stage)
+        if replacing {
             // The app stopped while it made this one.
-            guard copies.exists(unfinishedMark(id)) || !(copies.exists(baselineDirectory(id)) || copies.exists(workingDirectory(id))) else {
+            guard replacingAttempt || copies.exists(unfinishedMark(id))
+                    || !(copies.exists(baselineDirectory(id)) || copies.exists(workingDirectory(id))) else {
                 throw WorkspaceError.unsafeFile(FailureNote.copyExists.text())
             }
-            try discard(id: id)
+            try requireNoWriteBack(id)
         }
+        try beforeReplacing()
+        if replacing { try discard(id: id) }
         try copies.create(stage, privateRoot: true)
         do {
             try copies.snapshots.write(Data(), to: unfinishedMark(id), atomic: false)
@@ -376,34 +405,6 @@ public final class WorkspaceStaging {
         }
         for (_, backup) in marked { try? copies.remove(backup) }
     }
-
-    #if os(Windows)
-    /// A refusal for a previous copy cannot authorize its replacement.
-    package struct StaleDiscard: Error {}
-    package struct IncompleteDiscard: Error {
-        package let path: String
-        package init(path: String) { self.path = path }
-    }
-
-    /// Only an explicit second confirmation can use this path. Unfinished
-    /// removals must not join the automatic sweep of UUID-named staging copies.
-    func discardReviewed(id: UUID, review: WindowsDiscardReview) throws {
-        try requireNoWriteBack(id)
-        let directory = stageDirectory(id)
-        guard directory.deletingLastPathComponent().standardizedFileURL == storage else {
-            throw WorkspaceError.unsafeFile(directory.path)
-        }
-        try prepareDiscardFolder()
-        let aside = discardedDirectory.appendingPathComponent("reviewed-\(UUID())", isDirectory: true)
-        do {
-            guard try workspaceIO({ try review.discard(directory, settingAsideAt: aside) }) else {
-                throw StaleDiscard()
-            }
-        } catch let remainder as WindowsDiscardReview.Incomplete {
-            throw IncompleteDiscard(path: remainder.path)
-        }
-    }
-    #endif
 
     private func prepareDiscardFolder() throws {
         // An existing folder keeps its permissions. Setting them would reach

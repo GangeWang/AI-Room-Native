@@ -17,6 +17,12 @@ package final class ProjectSession {
             runner: runner, workspace: workspace, quotaWaits: quotaWaits, activity: activity,
             post: lounge.post, report: report, progress: progress, notify: notify)
         #if os(Windows)
+        if WorkspaceRecyclePolicy.current == .application {
+            services.moveToTrash = { [state] item in
+                guard state.storageAvailable, let root = state.persistence?.root else { throw WorkspaceError.invalidPhase }
+                _ = try WorkspaceRecyclePolicy.move(item, to: WorkspaceRecycleBin(root: root))
+            }
+        }
         // The Windows editor clears the owner's input on acceptance.
         services.saveOwnerDecision = state.persistConfirmed
         services.post = { [rooms = lounge.rooms] id, question, name in

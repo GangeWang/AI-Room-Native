@@ -36,7 +36,7 @@ final class WindowsRecyclePageTests: XCTestCase {
         return { CloseHandle(handle) }
     }
 
-    func testDeletingWithALongChildReportsWhereTheProjectCopyIsInEitherLanguage() async throws {
+    func testBusyProjectWithALongChildCanBeRetriedAndRecoveredInEitherLanguage() async throws {
         for language in [InterfaceLanguage.zhTW, .english] {
             var initial = ProjectStates.state(.discussion)
             initial.settings.language = language
@@ -44,25 +44,47 @@ final class WindowsRecyclePageTests: XCTestCase {
             let bench = try await ProjectBench(initial, key: id.uuidString)
             defer { bench.close() }
             let store = try HostBench.store(bench.data)
-            let copies = store.projectJournal.copies(id)
+            let copies = try WorkspacePaths.project(store.root, id, create: true)
             try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
             let name = copies.path.replacingOccurrences(of: "/", with: "\\")
-            // Create one long subdirectory without changing the machine's long path setting.
-            let child = "\\\\?\\" + name + "\\" + String(repeating: "a", count: max(1, 248 - name.utf16.count - 1))
+            let noteFile = copies.appendingPathComponent("z-note")
+            try Data([1, 2, 3]).write(to: noteFile)
+            // A long child must neither mask a reader nor block a later retry.
+            let child = "\\\\?\\" + name + "\\" + String(repeating: "a", count: max(1, 262 - name.utf16.count - 1))
             guard child.withCString(encodedAs: UTF16.self, { CreateDirectoryW($0, nil) }) else {
                 throw NSError(domain: "Win32", code: Int(GetLastError()))
             }
             defer { _ = child.withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) } }
             for _ in 0..<2 {
+                let release = try Self.hold(noteFile)
+                defer { release() }
                 let note = try await bench.refused("delete", ["project": id.uuidString], code: "failed")
                 XCTAssertTrue(note.contains(name), note)
-                XCTAssertTrue(note.contains(language == .english ? "too long" : "路徑太長"), note)
+                XCTAssertTrue(note.contains(language == .english ? "in use" : "使用"), note)
                 XCTAssertTrue(note.contains(language == .english ? "try again" : "重試"), note)
                 XCTAssertTrue(bench.host.archive.projectFlows.contains { $0.id == id })
                 XCTAssertTrue(try store.load().rooms.contains { $0.projectID == id })
                 XCTAssertTrue(try store.projectJournal.pending(in: bench.host.archive).isEmpty)
                 XCTAssertNotEqual(child.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }, DWORD(INVALID_FILE_ATTRIBUTES))
             }
+            try await bench.project("delete", ["project": id.uuidString])
+            XCTAssertFalse(try store.load().projectFlows.contains { $0.id == id })
+            XCTAssertFalse(FileManager.default.fileExists(atPath: copies.path))
+            XCTAssertTrue(try store.projectJournal.pending(in: bench.host.archive).isEmpty)
+            let reply = try await bench.call("settings.recycleList")
+            let items = try XCTUnwrap(reply as? [[String: Any]])
+            let project = try XCTUnwrap(items.first { $0["path"] as? String == name })
+            let token = try XCTUnwrap(project["id"] as? String)
+            try await bench.call("settings.recycleRestore", ["id": token])
+            try await bench.call("projects.lookForInterrupted")
+            XCTAssertEqual(try store.projectJournal.pending(in: bench.host.archive).first?.copies?.path, copies.path)
+            try await bench.call("projects.recover", ["project": id.uuidString])
+            let restored = try store.load()
+            XCTAssertTrue(restored.projectFlows.contains { $0.id == id && $0.paused })
+            XCTAssertTrue(restored.rooms.contains { $0.projectID == id })
+            XCTAssertTrue(restored.projectFlows.contains { $0.id == ProjectStates.menuID })
+            XCTAssertEqual(try Data(contentsOf: noteFile), Data([1, 2, 3]))
+            XCTAssertNotEqual(child.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }, DWORD(INVALID_FILE_ATTRIBUTES))
         }
     }
 }

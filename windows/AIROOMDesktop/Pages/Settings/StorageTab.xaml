@@ -23,5 +23,6 @@
         </Border>
         <settings:BackupsPanel x:Name="Backups" />
         <settings:PortablePanel x:Name="Portable" />
+        <settings:RecyclePanel x:Name="Recycled" />
     </StackPanel>
 </UserControl>

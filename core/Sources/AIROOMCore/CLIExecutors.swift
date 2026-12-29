@@ -1,4 +1,8 @@
 import Foundation
+#if os(Windows)
+import AIROOMFiles
+import AIROOMProcesses
+#endif
 
 /// The host composes one set per runner. The stable-copy pool is scoped to
 /// that runner; no request-specific files or credentials are shared.
@@ -55,24 +59,71 @@ extension StagedCLI {
 
 /// A filtered copy reduces accidental inclusion of private files. This
 /// isn't an OS sandbox. The lease covers preparation failures as well.
-struct CLICopy {
+final class CLICopy {
     private let storage: URL
     private let id: UUID
     private let release: () -> Void
+    #if os(Windows)
+    private let compact: Bool
+    private let resuming: Bool
+    private var owned: TransactionFiles.Entry?
+    #endif
 
-    init(name: String = "airoom-readonly-\(UUID())", id: UUID = UUID(), clear: Bool = false, release: @escaping () -> Void = {}) {
-        storage = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
-        if clear { try? FileManager.default.removeItem(at: storage) }
+    init(temporary: URL = FileManager.default.temporaryDirectory, deepSeekKey: String? = nil,
+         resuming: Bool = false, release: @escaping () -> Void = {}) {
+        let id = deepSeekKey == nil ? UUID() : DeepSeekHarness.stableCopyID
+        let previous = deepSeekKey.map { "airoom-readonly-dsh-\($0)" }
+        #if os(Windows)
+        // dsh binds a saved session to its original directory. Keep the entire old path
+        // whenever Windows could have started a session there, not just its hash.
+        self.resuming = resuming
+        if let previous, WindowsWorkingDirectoryLimit(temporary.appendingPathComponent(previous)
+            .appendingPathComponent(id.uuidString).appendingPathComponent("work")) == nil {
+            compact = false
+            storage = temporary.appendingPathComponent(previous, isDirectory: true)
+        } else {
+            compact = true
+            let name = deepSeekKey.map { "ad-\($0)" } ?? "ar-" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20))
+            storage = temporary.appendingPathComponent(name, isDirectory: true)
+        }
+        #else
+        storage = temporary.appendingPathComponent(previous ?? "airoom-readonly-\(UUID())", isDirectory: true)
+        if deepSeekKey != nil { try? FileManager.default.removeItem(at: storage) }
+        #endif
         self.id = id
         self.release = release
     }
 
     func prepare(source: URL, cancellation: CLIRunCancellation) throws -> URL {
-        try WorkspaceStaging(storage: storage).prepare(id: id, source: source, checkCancellation: cancellation.check)
+        #if os(Windows)
+        try cancellation.check()
+        let copies = WorkspaceCopies()
+        let staging = WorkspaceStaging(reading: storage, copies: copies, shortNames: compact)
+        try WindowsCopyBudget.check(directory: staging.workingDirectory(id))
+        guard !copies.overlaps(source, storage) else { throw WorkspaceError.unsafeFile(FailureNote.copyInsideProject.text()) }
+        let files = TransactionFiles()
+        guard try files.entry(at: storage) == nil else { throw WorkspaceError.unsafeFile(storage.path) }
+        try files.createPrivateDirectory(storage)
+        guard let entry = try files.entry(at: storage), entry.kind == .directory else { throw WorkspaceError.unsafeFile(storage.path) }
+        owned = entry
+        // Resuming a usable legacy dsh session must not reject its existing deep files.
+        return try staging.prepareChecked(id: id, source: source, checkCancellation: cancellation.check,
+                                          checkChildPaths: compact || !resuming, beforeReplacing: {})
+        #else
+        return try WorkspaceStaging(storage: storage).prepare(id: id, source: source, checkCancellation: cancellation.check)
+        #endif
     }
 
     func remove() {
+        #if os(Windows)
+        // Only release a root that this request created, including on cancellation.
+        if let owned, (try? TransactionFiles().entry(at: storage)) == owned {
+            try? WorkspaceCopies().remove(storage)
+            self.owned = nil
+        }
+        #else
         try? FileManager.default.removeItem(at: storage)
+        #endif
         release()
     }
 }
@@ -89,7 +140,7 @@ private final class DeepSeekCLI: StagedCLI, @unchecked Sendable {
     func copy(for attempt: CLIAttempt) -> CLICopy {
         let key = DeepSeekHarness.copyKey(member: attempt.member, folder: attempt.cwd)
         guard lock.withLock({ active.insert(key).inserted }) else { return CLICopy() }
-        return CLICopy(name: "airoom-readonly-dsh-\(key)", id: DeepSeekHarness.stableCopyID, clear: true) { [self] in
+        return CLICopy(deepSeekKey: key, resuming: attempt.options.session?.resumeID != nil) { [self] in
             lock.withLock { _ = active.remove(key) }
         }
     }

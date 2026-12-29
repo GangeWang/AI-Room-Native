@@ -30,8 +30,12 @@ final class WindowsDeskBoundaryTests: XCTestCase {
                 try desk.beginRound(topic: topic, agent: .claude, original: project.path)
                 let note = desk.staging.workingDirectory(topic).appendingPathComponent("note.txt")
                 try Data("external".utf8).write(to: note)
-                let name = path.replacingOccurrences(of: "{id}", with: topic.uuidString)
-                let container = path.isEmpty ? desk.root : desk.root.appendingPathComponent(name, isDirectory: true)
+                let container: URL = switch path {
+                case "": desk.root
+                case "copies/{id}": desk.staging.stageDirectory(topic)
+                case "rounds/{id}": desk.roundDirectory(topic)
+                default: desk.root.appendingPathComponent(path, isDirectory: true)
+                }
                 try redirect(container, to: root.appendingPathComponent("elsewhere", isDirectory: true))
                 XCTAssertFalse(desk.hasCopy(topic: topic), path)
                 XCTAssertFalse(desk.canUndo(topic: topic), path)
@@ -66,7 +70,7 @@ final class WindowsDeskBoundaryTests: XCTestCase {
     func testAnInterruptedRoundMovedOutsideCannotBeCompletedOrReplayed() throws {
         try insideFixture { root, desk, topic in
             try desk.beginRound(topic: topic, agent: .claude, original: "")
-            let round = desk.root.appendingPathComponent("rounds/\(topic)", isDirectory: true)
+            let round = desk.roundDirectory(topic)
             let outside = root.appendingPathComponent("other", isDirectory: true)
             try redirect(round, to: outside)
             let reopened = try DeskWorkspace(root: desk.root)
@@ -98,7 +102,7 @@ final class WindowsDeskBoundaryTests: XCTestCase {
             }
             XCTAssertTrue(desk.canUndo(topic: topic))
             for file in [first, second] { XCTAssertEqual(try Data(contentsOf: file), Data("C".utf8)) }
-            let work = desk.root.appendingPathComponent("rounds/\(topic.uuidString)/work", isDirectory: true)
+            let work = desk.roundDirectory(topic).appendingPathComponent("work", isDirectory: true)
             XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent(names[0])), Data("A".utf8))
             XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent(names[1])), Data("B".utf8))
         }
@@ -147,7 +151,7 @@ final class WindowsDeskBoundaryTests: XCTestCase {
                 XCTAssertTrue(desk.canUndo(topic: topic))
                 XCTAssertFalse(fm.fileExists(atPath: before.path))
                 XCTAssertEqual(try Data(contentsOf: after), Data(text.utf8))
-                let round = desk.root.appendingPathComponent("rounds/\(topic.uuidString)", isDirectory: true)
+                let round = desk.roundDirectory(topic)
                 XCTAssertEqual(try Data(contentsOf: round.appendingPathComponent("work/\(old)")), Data("unchanged".utf8))
                 XCTAssertEqual(try Data(contentsOf: round.appendingPathComponent("personal-after/\(new)")), Data(text.utf8))
             }

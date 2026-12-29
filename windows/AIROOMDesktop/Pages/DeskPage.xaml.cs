@@ -465,15 +465,10 @@ public sealed partial class DeskPage : HostPage
         discarding = true;
         try
         {
-            if (!await Dialogs.Confirm(XamlRoot, T.Of("丟棄工作副本？", "Discard the task copy?"),
-                T.Of("將工作副本移到資源回收筒？原資料夾不受影響。", "Move this task copy to the Recycle Bin? The original folder is untouched."),
-                T.Of("丟棄工作副本", "Discard task copy"))) return;
-            var answer = await DiscardReview.Run(Current,
-                (confirmation, erase) => Station.Ask<DiscardReview.Reply>("desk.discardReviewed",
-                    new { agent, topic = shown.Id, comparison = issue?.Number, confirmation, erase }),
-                question => Dialogs.Confirm(XamlRoot, T.Of("無法回收工作副本", "Cannot recycle this task copy"),
-                    question.Warning, T.Of("永久刪除副本", "Permanently delete copy")));
-            if (answer?.Notice is { Length: > 0 } words) Station.Tell(words);
+            var request = new DeskDiscard(agent, shown.Id, issue?.Number);
+            await request.Run(Current, () => Dialogs.Confirm(XamlRoot, T.Of("丟棄工作副本？", "Discard the task copy?"),
+                T.Of("工作副本會移到 AI Room 回收區，原資料夾不受影響。", "The task copy will move to AI Room Trash. The original folder stays untouched."),
+                T.Of("丟棄工作副本", "Discard task copy")), Tell);
         }
         finally { discarding = false; }
     }
@@ -518,9 +513,9 @@ public sealed partial class DeskPage : HostPage
     {
         if (recovery is not { } seen) return;
         if (await Dialogs.Confirm(XamlRoot, T.Of("已確認手動處理完畢？", "Confirm manual recovery?"),
-                T.Of("請先確認工作目錄裡的檔案已處理完成。復原紀錄和可辨識的快照會移到資源回收筒。不完整的工作副本也會保存在資源回收筒，下一輪會重新建立副本。",
-                    "Check the files in your workspace first. The recovery record and identifiable snapshots will move to the Recycle Bin. Any incomplete task copy will also be kept in the Recycle Bin and recreated next round."),
-                T.Of("移到資源回收筒並繼續", "Move to the Recycle Bin and continue")))
+                T.Of("請先確認工作目錄裡的檔案已處理完成。復原紀錄和可辨識的快照會移到 AI Room 回收區。不完整的工作副本也會保存在 AI Room 回收區，下一輪會重新建立副本。",
+                    "Check the files in your workspace first. The recovery record and identifiable snapshots will move to AI Room Trash. Any incomplete task copy will also be kept in AI Room Trash and recreated next round."),
+                T.Of("移到 AI Room 回收區並繼續", "Move to AI Room Trash and continue")))
             await Tell("desk.finishRecovery", new { agent = Target.Key, recovery = seen.Number });
     }
 }

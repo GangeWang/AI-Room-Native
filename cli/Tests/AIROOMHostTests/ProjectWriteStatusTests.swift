@@ -27,7 +27,7 @@ final class ProjectWriteFixture {
         let bench = try await ProjectAcceptanceTests.waitingForTheOwner()
         self.bench = bench
         let round = try XCTUnwrap(bench.host.archive.projectFlows[0].activeRound?.id)
-        let stage = bench.data.appendingPathComponent("flows/\(id)/rounds/\(round)", isDirectory: true)
+        let stage = try ProjectWorkspace(root: bench.data, flowID: id).rounds.stageDirectory(round)
         self.stage = stage
         journal = stage.appendingPathComponent("write-back.json")
         original = bench.site.appendingPathComponent("index.html")
@@ -48,7 +48,7 @@ final class ProjectWriteFixture {
         try coordinator.recoverWrite(notice)
         retired.removeAll()
         let round = try XCTUnwrap(bench.host.archive.projectFlows.first?.activeRound?.id)
-        let staging = try WorkspaceStaging(storage: stage.deletingLastPathComponent())
+        let staging = try ProjectWorkspace(root: bench.data, flowID: id).rounds
         let written = stage.appendingPathComponent("written")
         if replacement {
             try staging.writeBack(id: round, original: bench.site, remembers: true)
@@ -121,7 +121,7 @@ final class ProjectWriteStatusTests: XCTestCase {
         XCTAssertFalse(scanFailure.cleanupOnly)
         XCTAssertFalse(scanFailure.canRecover)
         XCTAssertFalse(scanFailure.canFinishManually)
-        XCTAssertEqual(scanFailure.journal.lastPathComponent, "rounds")
+        XCTAssertEqual(scanFailure.journal.path, rounds.path)
         XCTAssertTrue(fixture.retired.isEmpty)
     }
 }

@@ -91,7 +91,7 @@ final class DeskBench {
     private var lastID = 10
     let agent: MemberID
 
-    init(_ state: SavedState, agent: MemberID = .claude, restoringDesk: URL? = nil, useSystemTrash: Bool = false) async throws {
+    init(_ state: SavedState, agent: MemberID = .claude, restoringDesk: URL? = nil) async throws {
         self.agent = agent
         root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-desk-\(UUID())", isDirectory: true)
         try HostBench.store(data).save(state)
@@ -102,9 +102,10 @@ final class DeskBench {
         session = HostSession(output: output, version: "test") { [self] _, outlets in
             var services = WorkstationServices(stage: { QuietStage() }, broadcast: QuietStage(), home: root, environment: [:])
             services.accountProbe = { _, _ in .authenticated }
-            if !useSystemTrash {
-                services.deskWorkspace = try DeskWorkspace(root: data.appendingPathComponent("desk", isDirectory: true), trashSnapshot: trash)
-            }
+            #if !os(Windows)
+            // On Windows the production recycle area already belongs to this isolated data directory.
+            services.deskWorkspace = try DeskWorkspace(root: data.appendingPathComponent("desk", isDirectory: true), trashSnapshot: trash)
+            #endif
             host = WorkstationHost(store: try HostBench.store(data), runner: runner, services: services, startsBackgroundWork: false, outlets: outlets)
             return host
         }
@@ -122,15 +123,16 @@ final class DeskBench {
         client.leave()
         session = nil
         host = nil
+        #if os(Windows)
+        try? WorkspaceCopies().remove(root)
+        #else
         try? FileManager.default.removeItem(at: root)
+        #endif
     }
 
-    /// Nothing of the test reaches the computer's own Recycle Bin.
+    #if !os(Windows)
+    /// Nothing of the test reaches the computer's own trash.
     private nonisolated func trash(_ item: URL) throws -> URL {
-        #if os(Windows)
-        // Use the real shell limits, but keep accepted moves in this test's bin.
-        try SystemTrash().checkForRecycle(item)
-        #endif
         // The round and the copy share a UUID. Like a real bin, keep both.
         let bin = root.appendingPathComponent("trash/\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
@@ -138,6 +140,7 @@ final class DeskBench {
         try FileManager.default.moveItem(at: item, to: place)
         return place
     }
+    #endif
 
     // MARK: Calls
 
