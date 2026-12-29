@@ -136,16 +136,30 @@ final class BackupSettings {
     private var preview: (source: ReviewedBackup?, look: Preview)?
     private var awaitingConfirmation: ReviewedBackup?
 
-    init(host: WorkstationHost, actions: BackupActions) {
+    init(host: WorkstationHost, actions: BackupActions, reports: HostReports) {
         self.host = host
         self.actions = actions
+        // A portable import runs outside this page's backup commands. Even a failed
+        // restore or one waiting for confirmation may already have made a copy.
+        reports.listen { [weak self] report in
+            switch report {
+            case .backup(.restored), .backup(.needsConfirmation), .backup(.restoreFailed):
+                self?.files = nil
+            default: break
+            }
+        }
     }
 
     var values: [String: any Encodable & Equatable] { ["preview": preview?.look] }
 
-    var entries: [ViewContent.Entry] {
+    // The client can act on a displayed ID before the next settings update.
+    private var currentFiles: [BackupFile] {
         if files == nil { reload() }
-        return (files ?? []).map {
+        return files ?? []
+    }
+
+    var entries: [ViewContent.Entry] {
+        currentFiles.map {
             ViewContent.Entry(Self.id($0), Backup(id: Self.id($0), createdAt: $0.createdAt, bytes: $0.bytes,
                                                   isBeforeRestore: $0.beforeRestore, isUnverified: $0.unverified))
         }
@@ -234,7 +248,7 @@ final class BackupSettings {
     private static func id(_ file: BackupFile) -> String { file.url.lastPathComponent }
 
     private func file(_ id: String) throws -> BackupFile {
-        guard let file = files?.first(where: { Self.id($0) == id }) else { throw HostError("noSuchBackup") }
+        guard let file = currentFiles.first(where: { Self.id($0) == id }) else { throw HostError("noSuchBackup") }
         return file
     }
 

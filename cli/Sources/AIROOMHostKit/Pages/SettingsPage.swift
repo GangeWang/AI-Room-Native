@@ -22,7 +22,7 @@ final class SettingsPage: HostPage {
         self.host = host
         actions = BackupActions(host: host, reports: reports, studio: studio)
         connections = ConnectionSettings(host: host, loginFolder: loginFolder)
-        backups = BackupSettings(host: host, actions: actions)
+        backups = BackupSettings(host: host, actions: actions, reports: reports)
         portable = PortableSettings(host: host, actions: actions)
         workbench = WorkbenchSettings(host: host, version: version, updates: updates)
         // The Mac app looks for a new version at the same moment.
