@@ -67,6 +67,28 @@ struct WindowsVTubeStudio {
         return nil
     }
 
+    // CreateProcessW accepts an extended executable name but its working
+    // directory has a separate limit. Keep the latter's original spelling.
+    static func launchPaths(for app: URL) throws -> (executable: String, directory: String) {
+        let directory = PathRules.windows.native(app.deletingLastPathComponent().path)
+        let path = PathRules.windows.native(app.path)
+        if path.utf16.count < 260 { return (path, directory) }
+        guard let extended = try WindowsLandingPath.extended(app) else {
+            throw VTubeStudioLauncher.Failure.notInstalled
+        }
+        return (extended, directory)
+    }
+
+    static func launchFailure(_ code: DWORD, directory: String) -> VTubeStudioLauncher.Failure {
+        // A missing directory can also cause ERROR_DIRECTORY. Only identify
+        // the length limit when the supplied folder actually exceeds it.
+        let count = directory.utf16.count
+        if code == DWORD(ERROR_DIRECTORY), count > 258 {
+            return .launchFailed("Win32 \(code) · …\\VTube Studio\\ · UTF-16 \(count) > 258")
+        }
+        return .launchFailed("Win32 \(code)")
+    }
+
     private static func launch(_ app: URL) throws {
         guard try TransactionFiles().entry(at: app)?.kind == .regular else {
             throw VTubeStudioLauncher.Failure.notInstalled
@@ -74,14 +96,13 @@ struct WindowsVTubeStudio {
         var info = STARTUPINFOW()
         info.cb = DWORD(MemoryLayout<STARTUPINFOW>.size)
         var child = PROCESS_INFORMATION()
-        let cwd = app.deletingLastPathComponent().path.replacingOccurrences(of: "/", with: "\\")
-        let exe = app.path.replacingOccurrences(of: "/", with: "\\")
+        let (exe, cwd) = try launchPaths(for: app)
         try exe.withCString(encodedAs: UTF16.self) { binary in
             try cwd.withCString(encodedAs: UTF16.self) { folder in
                 // No shell, arguments or inherited pipe handles. VTS owns its
                 // own lifetime and remains open when the show finishes.
                 guard CreateProcessW(binary, nil, nil, nil, false, 0, nil, folder, &info, &child) else {
-                    throw VTubeStudioLauncher.Failure.launchFailed("Win32 \(GetLastError())")
+                    throw launchFailure(GetLastError(), directory: cwd)
                 }
             }
         }

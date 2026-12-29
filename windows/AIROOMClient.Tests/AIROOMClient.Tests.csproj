@@ -19,6 +19,9 @@
     <Compile Include="..\AIROOMDesktop\Pages\DeskDraft.cs" Link="DeskDraft.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\DeskFileIntake.cs" Link="DeskFileIntake.cs" />
     <Compile Include="..\AIROOMDesktop\Backend\AttachmentBatch.cs" Link="AttachmentBatch.cs" />
+    <Compile Include="..\AIROOMDesktop\Backend\PickerSelection.cs" Link="PickerSelection.cs" />
+    <Compile Include="..\AIROOMDesktop\Backend\ExplorerSelection.cs" Link="ExplorerSelection.cs" />
+    <Compile Include="..\AIROOMDesktop\Log.cs" Link="Log.cs" />
     <Compile Include="..\AIROOMDesktop\Controls\RoundtableDrafts.cs" Link="RoundtableDrafts.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectDraftBook.cs" Link="ProjectDraftBook.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\PlanRequest.cs" Link="PlanRequest.cs" />

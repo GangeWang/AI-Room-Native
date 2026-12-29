@@ -154,6 +154,51 @@ public sealed class RealHostTests : IDisposable
     }
 
     [HostFact]
+    public async Task ALongTrialFolderStaysExclusiveUntilTheHostExits()
+    {
+        foreach (var length in new[] { 259, 260, 300 })
+        {
+            var home = Path.Combine(folder.FullName, $"長路徑 {length}");
+            const string tail = @"\data\.airoom-host.lock";
+            while (home.Length + tail.Length + 80 < length)
+                home = Path.Combine(home, new string('x', 64));
+            home = Path.Combine(home, new string('測', length - home.Length - tail.Length - 1));
+            var data = new AIROOM.Desktop.Installation(["--data", home]).DataFolder;
+            var marker = Path.Combine(data, ".airoom-host.lock");
+            Assert.Equal(length, marker.Length);
+            OfflineProfile.Seed(data);
+
+            HostClient Open()
+            {
+                var host = new HostClient(StartHost, data, queue.Add);
+                host.Start();
+                return host;
+            }
+
+            var first = Open();
+            var shell = first.Open("shell");
+            Run(first, () => first.State == HostState.Failed || shell.Value<bool>("isLoaded"));
+            Assert.True(first.State == HostState.Ready, $"Lock path {length}: {first.Failure?.Code}");
+            Assert.Equal("saved", shell.Value<string>("storage"));
+            Assert.True(File.Exists(marker));
+            var observer = hosts[^1].Observer;
+            Assert.NotNull(observer);
+            var second = Open();
+            Run(second, () => second.State is HostState.Failed or HostState.Ready);
+            Assert.Equal("folderInUse", second.Failure?.Code);
+            Assert.Null(await first.Quit());
+            await observer.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(0, observer.ExitCode);
+
+            var reopened = Open();
+            var restored = reopened.Open("shell");
+            Run(reopened, () => reopened.State == HostState.Failed || restored.Value<bool>("isLoaded"));
+            Assert.Equal("QA", restored.Value<string>("ownerName"));
+            Assert.Null(await reopened.Quit());
+        }
+    }
+
+    [HostFact]
     public async Task PreparationCannotWriteInOldDataOrProvideALockForAnotherFolder()
     {
         using var host = StartHost();

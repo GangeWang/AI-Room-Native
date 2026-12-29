@@ -145,6 +145,9 @@ public sealed partial class StartView : UserControl
                 T.Of("請重新安裝 AI Room。資料沒有被打開。", "Please install AI Room again. Your data was not opened.")),
             _ => (T.Of("核心沒有啟動", "The core did not start"), failure.Detail.Length > 0 ? failure.Detail : failure.Code),
         };
+        if (Installation.SuggestShorterFolder(failure.Code, station.HostExecutable) && File.Exists(station.HostExecutable))
+            detail += "\n\n" + T.Of("安裝路徑可能太長。請關閉程式，將整個 AIROOM 程式資料夾移到較短的路徑後重試。請勿移動資料目錄。",
+                "The installation path may be too long. Close the app and move the entire AIROOM program folder to a shorter path. Leave the data folder in place.");
         Say(title, detail, T.Of("重試", "Try Again"), station.Host.Retry);
     }
 

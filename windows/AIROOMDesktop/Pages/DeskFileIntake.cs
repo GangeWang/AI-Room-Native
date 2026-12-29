@@ -20,7 +20,7 @@ internal sealed class DeskFileIntake
             refresh();
             AttachmentBatch batch;
             try { batch = await read(); }
-            catch (OperationCanceledException) { return null; }
+            catch (Exception error) when (PickerSelection.Cancelled(error)) { return null; }
             // File providers can report arbitrary errors. Keep this boundary around the read only.
             catch (Exception)
             {

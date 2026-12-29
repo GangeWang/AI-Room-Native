@@ -94,7 +94,7 @@ public sealed partial class DrawForm : UserControl
     async void OnAdd(object sender, RoutedEventArgs args)
     {
         Say(null);
-        foreach (var file in (await SystemFiles.PickFiles(XamlRoot, ".png", ".jpg", ".jpeg", ".webp")).Take(limit - references.Count))
+        foreach (var file in (await SystemFiles.PickFiles(XamlRoot, Say, ".png", ".jpg", ".jpeg", ".webp")).Take(limit - references.Count))
         {
             try
             {

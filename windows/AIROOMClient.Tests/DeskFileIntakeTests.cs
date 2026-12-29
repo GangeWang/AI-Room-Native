@@ -53,6 +53,8 @@ public sealed class DeskFileIntakeTests
         Assert.Null(await intake.Receive(Topic, () => Task.FromResult(new AttachmentBatch([])), () => true, MustNotSend, () => { }));
         Assert.Null(await intake.Receive(Topic, () => Task.FromCanceled<AttachmentBatch>(new CancellationToken(true)),
             () => true, MustNotSend, () => { }));
+        Assert.Null(await intake.Receive(Topic, () => Task.FromException<AttachmentBatch>(
+            new COMException("cancelled", unchecked((int)0x800704C7))), () => true, MustNotSend, () => { }));
         Assert.False(intake.IsPending(Topic));
     }
 

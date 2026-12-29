@@ -97,7 +97,7 @@ internal sealed partial class MemberArtworkPanel : UserControl
     async void Pick(bool isAvatar)
     {
         var agent = card.Id;
-        if (await PictureFile.Pick(XamlRoot) is not { } path) return;
+        if (await PickerSelection.Single(() => PictureFile.Pick(XamlRoot), editing.Station.Refuse) is not { } path) return;
         // The host has no picture decoder, so a file that does not open has to be found here.
         if (!await PictureFile.Opens(path))
         {

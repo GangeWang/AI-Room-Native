@@ -13,6 +13,7 @@ public sealed class Workstation
     readonly string root;
 
     public HostClient Host { get; }
+    internal string? HostExecutable { get; init; }
     /// <summary>What every page needs: members, projects, language and counts.</summary>
     public HostView Shell { get; }
     public ArtStore Art { get; }

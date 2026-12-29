@@ -21,7 +21,10 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         var queue = DispatcherQueue.GetForCurrentThread();
-        var station = new Workstation(() => new HostProcess(installation.HostExecutable, Installation.HostEnvironment), installation.DataFolder, action => queue.TryEnqueue(() => action()));
+        var station = new Workstation(() => new HostProcess(installation.HostExecutable, Installation.HostEnvironment), installation.DataFolder, action => queue.TryEnqueue(() => action()))
+        {
+            HostExecutable = installation.HostExecutable
+        };
         window = new MainWindow(station, new Preferences(installation.PreferencesFile));
         window.Activate();
         // Starting it again hides that it stopped; the log must not.
