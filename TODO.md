@@ -101,6 +101,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
       - 補註（Claude 2026-12-13 10:53 +08:00）：Mac 這半已拆成「DeepSeek 暫不開放圖片和 PDF…」那條。Windows 這半等換成共用 core 再處理，見 Windows 端「附件收件缺口」。
   - ［補充 Claude 2026-12-25 23:02 +08:00：#234 已在 2026-12-19 20:55 以重複關閉，後續在 #207 追蹤。］
   - ［驗證 Codex 2026-12-29 01:12 +08:00：Windows 11 x64 實測 c639ed9。選檔途中切換話題不會誤附到新草稿，混合檔案與資料夾時保留可收檔案並提示。4 項 Host、8 項 .NET、11 項 WinRT、128 組隱藏 WinUI 通過。Codex、Antigravity 和 DeepSeek 以合成檔驗到本機執行端替身。真實模型回合及 ZCode 保留，#207 未結案。］
+  - ［驗證 Codex 2026-12-29 19:51 +08:00］[Windows 真實附件盲測](docs/verification/WindowsWrap/attachments.md) 使用 Codex 和 Antigravity 工位與唯讀圓桌。四份回覆均讀對 PNG 與 PDF 兩頁。Codex 工位預設沙箱拒送，單次啟用官方 MXC 後通過。Claude、DeepSeek 和 ZCode 的真實帳號未測。
 
 ### 累積審查待修
 
