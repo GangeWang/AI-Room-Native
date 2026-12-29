@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace AIROOM.Desktop.Controls;
 
@@ -30,13 +31,11 @@ public sealed partial class MessageComposer : UserControl
     public event Action<string>? Typed;
     /// <summary>An input method began or finished.</summary>
     public event Action? ComposingChanged;
-    /// <summary>Files or a picture were pasted. The files may be deleted once the task has ended.</summary>
-    public event Func<IReadOnlyList<string>, Task>? FilesPasted;
+    /// <summary>The desk starts receiving files before Windows resolves the clipboard contents.</summary>
+    public event Func<DataPackageView, Task>? FilesPasted;
 
     public bool IsComposing { get; private set; }
     public bool IsReadOnly { get => Editor.IsReadOnly; set => Editor.IsReadOnly = value; }
-    /// <summary>Files can be taken right now.</summary>
-    public bool TakesFiles { get; set; }
 
     /// <summary>With `\n` between lines. A text box writes `\r`.</summary>
     public string Text => Editor.Text.Replace("\r\n", "\n").Replace('\r', '\n');
@@ -90,10 +89,8 @@ public sealed partial class MessageComposer : UserControl
 
     async void OnPaste(object sender, TextControlPasteEventArgs args)
     {
-        if (FilesPasted is not { } take || !PastedFiles.Any()) return;
+        if (FilesPasted is not { } take || PastedFiles.ClipboardFiles() is not { } content) return;
         args.Handled = true;
-        if (!TakesFiles) return;
-        using var files = await PastedFiles.Read();
-        if (files.Paths.Count > 0) await take(files.Paths);
+        await take(content);
     }
 }

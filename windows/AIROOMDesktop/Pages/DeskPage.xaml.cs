@@ -22,12 +22,12 @@ public sealed partial class DeskPage : HostPage
     sealed record ComparisonState(int? Number, string Copy, bool CanUndo);
     sealed record RecoveryState(int Number, string Action, bool CanFinishManually, string Record);
     sealed record Said(string? Notice);
-    sealed record AttachAnswer(int Added, string? Problem);
     sealed record UndoAnswer(string? Notice, Guid? Topic, IReadOnlyList<ChangedFile>? Review);
     sealed record Sides(string Before, string After);
     sealed record Place(string Path);
 
     readonly DeskDraft draft = new();
+    readonly DeskFileIntake intake = new();
     Thumbnails pictures = null!;
     DeskMenus menus = null!;
     Member? member;
@@ -45,7 +45,8 @@ public sealed partial class DeskPage : HostPage
     protected override string ViewName => "desk";
     object Agent => new { agent = Target.Key };
     Windows.UI.Color Accent => StudioColors.ParseHex(member?.Look.Color) is var color && color != default ? color : StudioColors.Orange;
-    bool CanSend => member is { IsAvailable: true } && !Composer.IsComposing && !isBusy && !isSending && recovery is null && canSave && attachmentProblem is null
+    bool CanAttach => topic is not null && canSave && !isBusy && !isSending && !intake.IsPending(topic.Id);
+    bool CanSend => member is { IsAvailable: true } && !Composer.IsComposing && CanAttach && recovery is null && attachmentProblem is null
         && (!string.IsNullOrWhiteSpace(draft.Text) || attachments.Count > 0);
 
     /// <summary>The core uses an empty topic again instead of opening another.</summary>
@@ -77,7 +78,7 @@ public sealed partial class DeskPage : HostPage
         Composer.AcceptEdit = AcceptDraft;
         Composer.Typed += OnTyped;
         Composer.ComposingChanged += ShowSend;
-        Composer.FilesPasted += Attach;
+        Composer.FilesPasted += content => Attach(() => PastedFiles.Read(content));
         Attachments.Removed += file => _ = Station.Do("desk.detach", new { agent = Target.Key, attachment = file.Id });
         Models.ModelChosen += model => Choose("desk.setModel", new { agent = Target.Key, model });
         Models.EffortChosen += effort => Choose("desk.setEffort", new { agent = Target.Key, effort });
@@ -87,7 +88,7 @@ public sealed partial class DeskPage : HostPage
         Changes.UndoRequested += Undo;
         Changes.DiscardRequested += Discard;
         Changes.FileOpened += ShowSides;
-        FileDrop.Attach(Footer, () => canSave && !isBusy, () => T.Of("附到這則訊息", "Attach to this message"), isOver => Composer.ShowDrop(isOver, Accent), Attach);
+        FileDrop.Attach(Footer, () => CanAttach, () => T.Of("附到這則訊息", "Attach to this message"), isOver => Composer.ShowDrop(isOver, Accent), Attach);
     }
 
     protected override void Left()
@@ -262,11 +263,10 @@ public sealed partial class DeskPage : HostPage
     void ShowState()
     {
         Composer.IsReadOnly = !canEdit || isSending;
-        Composer.TakesFiles = canSave && !isBusy;
         Composer.Label = T.Of($"給 {member!.Look.Name} 的訊息", $"Message to {member.Look.Name}");
         RecoverButton.IsEnabled = FinishRecoveryButton.IsEnabled = canSave && !isBusy;
         Attachments.IsEnabled = canSave;
-        AttachButton.IsEnabled = canSave && !isBusy;
+        AttachButton.IsEnabled = CanAttach;
         var attach = member.AcceptsFiles ? T.Of("附上圖片、PDF 或文字檔", "Attach images, PDFs or text files") : T.Of("附上文字檔", "Attach text files");
         AutomationProperties.SetName(AttachButton, attach);
         ToolTipService.SetToolTip(AttachButton, attach);
@@ -378,16 +378,25 @@ public sealed partial class DeskPage : HostPage
         ShowState();
     }
 
-    async void OnAttach(object sender, RoutedEventArgs args)
-    {
-        var files = await SystemFiles.PickFiles(XamlRoot);
-        if (files.Count > 0) await Attach(files);
-    }
+    async void OnAttach(object sender, RoutedEventArgs args) =>
+        await Attach(async () => new AttachmentBatch(await SystemFiles.PickFilesOrThrow(XamlRoot)));
 
-    async Task Attach(IReadOnlyList<string> files)
+    async Task Attach(Func<Task<AttachmentBatch>> read)
     {
-        var answer = await Station.Ask<AttachAnswer>("desk.attach", new { agent = Target.Key, files = files.Select(SystemFiles.ToHost) });
-        if (answer?.Problem is { } words) Station.Refuse(words);
+        if (!CanAttach || topic is null)
+        {
+            Station.Refuse(T.Of("目前無法加入附件，請稍後再試。", "Attachments can't be added right now. Try again in a moment."));
+            return;
+        }
+        var agent = Target.Key;
+        var original = topic.Id;
+        var view = View;
+        bool Here() => member is not null && View == view && IsShowing(ViewName, agent);
+        bool SameDesk() => Here() && topic?.Id == original && canSave && !isBusy && !isSending;
+        void Refresh() { if (Here()) ShowState(); }
+        var problem = await intake.Receive(original, read, SameDesk, files =>
+            Station.Ask<DeskFileIntake.Answer>("desk.attach", new { agent, topic = original, files = files.Select(SystemFiles.ToHost) }), Refresh);
+        if (problem is not null) Station.Refuse(problem);
     }
 
     async void OnStop(object sender, RoutedEventArgs args) => await Tell("desk.stop");

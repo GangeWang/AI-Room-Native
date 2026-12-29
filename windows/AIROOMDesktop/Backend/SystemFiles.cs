@@ -12,13 +12,17 @@ internal static class SystemFiles
     /// <summary>Without extensions any file can be chosen. An extension starts with a dot.</summary>
     public static async Task<IReadOnlyList<string>> PickFiles(XamlRoot root, params string[] extensions)
     {
-        try
-        {
-            var picker = new FileOpenPicker(root.ContentIslandEnvironment.AppWindowId) { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-            foreach (var extension in extensions.Length > 0 ? extensions : ["*"]) picker.FileTypeFilter.Add(extension);
-            return [.. (await picker.PickMultipleFilesAsync()).Select(file => file.Path)];
-        }
+        try { return await PickFilesOrThrow(root, extensions); }
         catch (COMException error) { Log.Write($"file picker 0x{error.HResult:X8}"); return []; }
+    }
+
+    /// <summary>The desk reports a failed read separately from a cancelled picker.</summary>
+    public static async Task<IReadOnlyList<string>> PickFilesOrThrow(XamlRoot root, params string[] extensions)
+    {
+        var picker = new FileOpenPicker(root.ContentIslandEnvironment.AppWindowId) { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+        foreach (var extension in extensions.Length > 0 ? extensions : ["*"]) picker.FileTypeFilter.Add(extension);
+        var picked = await picker.PickMultipleFilesAsync();
+        return picked is null ? [] : [.. picked.Select(file => file.Path)];
     }
 
     public static async Task<string?> PickFolder(XamlRoot root)

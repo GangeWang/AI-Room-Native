@@ -6,7 +6,8 @@ namespace AIROOM.Desktop.Backend;
 /// <summary>Lets files be dropped on a part of a page.</summary>
 internal static class FileDrop
 {
-    public static void Attach(UIElement target, Func<bool> takes, Func<string> caption, Action<bool> hover, Func<IReadOnlyList<string>, Task> drop)
+    public static void Attach(UIElement target, Func<bool> takes, Func<string> caption, Action<bool> hover,
+        Func<Func<Task<AttachmentBatch>>, Task> drop)
     {
         target.AllowDrop = true;
         // A text box takes these events for itself, but knows only text.
@@ -24,11 +25,15 @@ internal static class FileDrop
             hover(false);
             if (!args.DataView.Contains(StandardDataFormats.StorageItems) || !takes()) return;
             args.Handled = true;
-            var deferral = args.GetDeferral();
-            IReadOnlyList<string> files;
-            try { files = PastedFiles.Dropped(await args.DataView.GetStorageItemsAsync()); }
-            finally { deferral.Complete(); }
-            if (files.Count > 0) await drop(files);
+            // Start the read during Drop. The source can leave as soon as we have the paths,
+            // even if the host is still importing them.
+            async Task<AttachmentBatch> Read()
+            {
+                var deferral = args.GetDeferral();
+                try { return await PastedFiles.Read(args.DataView); }
+                finally { deferral.Complete(); }
+            }
+            await drop(Read);
         }), handledEventsToo: true);
     }
 }
