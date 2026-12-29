@@ -23,6 +23,20 @@
 | 15 | 上層程式結束，下層仍持有寫入端 | timedOut | timedOut | 792 |
 | 16 | 每 5 毫秒持續輸出 | timedOut | timedOut | 793 |
 
+### 親和性驗證的反向檢查
+
+初版重跑範例以同一變數儲存父程序預期值與子程序讀值，最後一筆可能覆寫預期值。原始驗收直接比對固定的 255，未使用這段範例。修正後先保存父程序遮罩，再逐筆核對子程序的 64 位元值和退出狀態。
+
+在同一台機器逐字重跑下方範例，16 項均符合預期，5 項逾時在 783–809 毫秒內回傳。另在隔離目錄複製 17 份記錄，只改副本中的遮罩數值，不更動實際 CPU 設定。以同一批程序退出後的記錄重跑初版及修正版的比較段，父程序遮罩為 255。
+
+| 副本中的刻意變更 | 初版 `a71bb3b2` | 修正版 |
+|---|---|---|
+| 17 筆都改為 15 | 誤判通過，最後一筆覆寫 255 | 拒絕 |
+| 僅首筆改為 15 | 拒絕 | 拒絕 |
+| 僅末筆改為 15 | 拒絕 | 拒絕 |
+| 缺少首筆記錄 | 拒絕 | 拒絕 |
+| 還原 17 份原始記錄 | 通過 | 通過 |
+
 ## 重跑
 
 在 Windows x64 已限制處理器親和性的 PowerShell 7 執行，沿用 [驗收說明](README.md) 的 x64 Swift 偵錯版建置結果。將下方兩段程式分別存成 UTF-8 的 `stub.c`、`main.swift`，放在同一個全新、可寫入的短路徑目錄。把 `$build` 指向包含 `out/Products/Debug-windows-x86_64` 的 scratch 目錄。於該新目錄執行下列命令，勿重用上輪 PID 檔案。記錄的遮罩依硬體配對而異，重跑時請核對實際指定的遮罩。
@@ -44,21 +58,22 @@ foreach($library in 'advapi32','bcrypt','crypt32','shell32','ole32','user32','ws
 & swiftc @flags *> build.txt
 if($LASTEXITCODE){Get-Content build.txt -Tail 12;throw 'compile failed'}
 $env:TEMP=$env:TMP=$root
-$mask=[long][Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity
+$parentAffinity = [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity.ToInt64()
+$expectedMask = [BitConverter]::ToUInt64([BitConverter]::GetBytes($parentAffinity), 0)
 & "$root/Probe.exe" > result.tsv 2> trial.txt
 $rc=$LASTEXITCODE
 $until=[DateTimeOffset]::Now.AddSeconds(3)
 $markers=@((1..16|ForEach-Object { "$_.exe.pid" })) + @('15.exe.writer')
 $check=foreach($f in $markers) {
-  if(!(Test-Path -LiteralPath $f)){[pscustomobject]@{marker=$f;mask=-1;alive='missing'};continue}
-  $n,$mask=(Get-Content -LiteralPath $f -Raw).Split(' ')
+  if(!(Test-Path -LiteralPath $f -PathType Leaf)){[pscustomobject]@{marker=$f;mask=-1;alive='missing'};continue}
+  $n,$childMask=(Get-Content -LiteralPath $f -Raw).Split(' ')
   while ((Get-Process -Id ([int]$n) -ErrorAction SilentlyContinue) -and [DateTimeOffset]::Now -lt $until){Start-Sleep -Milliseconds 40}
   $alive=[bool](Get-Process -Id ([int]$n) -ErrorAction SilentlyContinue)
-  [pscustomobject]@{marker=$f;mask=[int]$mask;alive=$alive}
+  [pscustomobject]@{marker=$f;mask=[uint64]$childMask;alive=$alive}
 }
 $check|Export-Csv markers.tsv -Delimiter ([char]9)
 Get-Content result.tsv
-if($rc -or @($check|Where-Object {$_.mask -ne $mask -or $_.alive}).Count){throw 'results or child mismatch'}
+if($rc -or $check.Count -ne 17 -or @($check|Where-Object {$_.alive -or $_.mask -ne $expectedMask}).Count){throw 'results or child mismatch'}
 '16/16 responses. 17/17 masks inherited and no live child.'
 ```
 
