@@ -40,7 +40,7 @@ final class InterruptedMaterialTests: XCTestCase {
         XCTAssertEqual(exported.attachments[old.uuidString], Data([1]))
         XCTAssertEqual(exported.attachments[fresh.uuidString], data)
         XCTAssertEqual(try store().load().settings.userName, exported.state.settings.userName)
-        XCTAssertEqual(Set(reopened.attachmentIDs()), data == nil ? [old] : [old, fresh])
+        XCTAssertEqual(Set(try reopened.attachmentIDs()), data == nil ? [old] : [old, fresh])
         XCTAssertFalse(fm.fileExists(atPath: folder.path))
     }
 

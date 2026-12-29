@@ -164,7 +164,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
                 requests = try plan.requests(withFolderNote: note)
                 prepared = try AttachmentPreparation.prepare(plan.binaries, from: state.persistence)
             } catch { services.report(.failure(error)); return }
-            defer { if let scratch = prepared.scratch { try? FileManager.default.removeItem(at: scratch) } }
+            defer { AttachmentPreparation.removeScratch(prepared.scratch) }
             // Independent work: every member starts at once and none sees another's draft.
             await withTaskGroup(of: RoundtableSubmission?.self) { group in
                 for request in requests {

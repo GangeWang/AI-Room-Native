@@ -669,7 +669,7 @@ final class RecoveryTests: XCTestCase {
         let before = Set(model.backupFiles().map(\.url))
         let output = store.root.appendingPathComponent("blocked.export")
         XCTAssertNil(model.storeMemberImage(picture))
-        XCTAssertTrue(store.attachmentIDs().isEmpty)
+        XCTAssertTrue(try store.attachmentIDs().isEmpty)
         model.backup()
         XCTAssertEqual(Set(model.backupFiles().map(\.url)), before)
         XCTAssertFalse(model.exportPortable(to: output, password: "fixture-passphrase"))
@@ -694,7 +694,7 @@ final class RecoveryTests: XCTestCase {
 
         XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertNotNil(model.storeMemberImage(picture))
-        XCTAssertEqual(store.attachmentIDs().count, 1)
+        XCTAssertEqual(try store.attachmentIDs().count, 1)
         let before = model.backupFiles().count
         model.backup()
         XCTAssertEqual(model.backupFiles().count, before + 1)

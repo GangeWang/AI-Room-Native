@@ -129,9 +129,11 @@ final class CommandWorktreeTests: XCTestCase {
         _ = try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [.claude])
 
         #if os(Windows)
+        let cloneSource = repository.path.replacingOccurrences(of: "/", with: "\\")
         let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=|", "-c", "core.fsmonitor=false",
                        "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.longpaths=true", "-c", "core.protectNTFS=true"]
         #else
+        let cloneSource = repository.path
         let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
                        "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
         #endif
@@ -149,7 +151,7 @@ final class CommandWorktreeTests: XCTestCase {
             ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
             ["rev-parse", "--git-path", "info/exclude"],
             ["clone", "--quiet", "--no-local", "--single-branch", "--no-tags",
-             "--separate-git-dir", room.gitDirectory.path, repository.path, room.work.path],
+             "--separate-git-dir", room.gitDirectory.path, cloneSource, room.work.path],
             scoped + ["checkout", "--quiet", "-b", branch],
             scoped + ["rev-parse", "HEAD"],
         ]

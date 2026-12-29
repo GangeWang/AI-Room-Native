@@ -7,6 +7,73 @@ import XCTest
 
 @MainActor
 final class WindowsBackupReadTests: XCTestCase {
+    func testAListReadFailureIsDifferentFromAnEmptyListAndRefreshRetries() async throws {
+        let bench = try await SettingsBench(SampleTestCase.empty())
+        defer { bench.remove() }
+        let initial = try await bench.value("backupListUnavailable") as? Bool
+        XCTAssertEqual(initial, false)
+        let folder = bench.root.appendingPathComponent("backups", isDirectory: false)
+        let name = try await bench.backUp("2026-12-24T06-19-02Z", number: 1)
+        let saved = bench.root.appendingPathComponent("previous")
+        try FileManager.default.moveItem(at: folder, to: saved)
+        try Data("unrelated file".utf8).write(to: folder, options: .withoutOverwriting)
+        try await bench.call("settings.refreshBackups")
+        let unavailable = try await bench.value("backupListUnavailable") as? Bool
+        XCTAssertEqual(unavailable, true)
+        let rows = try await bench.entries("backups")
+        XCTAssertTrue(rows.isEmpty)
+        let refused = await bench.refusal("settings.deleteBackup", ["id": name])
+        XCTAssertEqual(refused, "noSuchBackup")
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.moveItem(at: saved, to: folder)
+        try await bench.call("settings.refreshBackups")
+        let ready = try await bench.value("backupListUnavailable") as? Bool
+        XCTAssertEqual(ready, false)
+        let retry = try await bench.entries("backups")
+        XCTAssertEqual(retry.first?["id"] as? String, name)
+    }
+
+    func testLongBackupsArePreviewedAndRecheckedThroughBothPickerSpellings() async throws {
+        let bench = try await SettingsBench(SampleTestCase.empty())
+        defer { bench.remove() }
+        let name = try await bench.backUp("2026-12-24T06-19-02Z", number: 1)
+        let folder = bench.root.appendingPathComponent("backups", isDirectory: true)
+        let short = folder.appendingPathComponent(name, isDirectory: false)
+        let original = bench.host.archive.settings.userName
+        for length in [260, 300] {
+            let prefix = "AIROOM-backup-資料🗂"
+            let suffix = ".airoombackup"
+            let width = length - folder.appendingPathComponent(prefix + suffix, isDirectory: false).path.utf16.count
+            guard width >= 0, width + prefix.utf16.count + suffix.utf16.count <= 255 else {
+                return XCTFail("The synthetic backup name must fit in one component.")
+            }
+            let id = prefix + String(repeating: "a", count: width) + suffix
+            let file = folder.appendingPathComponent(id, isDirectory: false)
+            let long = "\\\\?\\" + native(file)
+            XCTAssertEqual(file.path.utf16.count, length)
+            let copied = native(short).withCString(encodedAs: UTF16.self) { source in
+                long.withCString(encodedAs: UTF16.self) { CopyFileW(source, $0, true) }
+            }
+            guard copied else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
+            defer { XCTAssertTrue(long.withCString(encodedAs: UTF16.self) { DeleteFileW($0) }) }
+            try await bench.call("settings.refreshBackups")
+            let listed = try await bench.entries("backups")
+            XCTAssertTrue(listed.contains { $0["id"] as? String == id })
+            try await bench.call("settings.previewBackup", ["id": id])
+            let local = try await bench.look("preview")
+            XCTAssertNotNil(local?["holds"] as? [String: Any])
+            for input in [file.path, long.replacingOccurrences(of: "\\", with: "/")] {
+                try await bench.call("settings.setOwnerName", ["value": "current"])
+                try await bench.call("settings.previewFile", ["path": input])
+                let viewed = try await bench.look("preview")
+                XCTAssertEqual(viewed?["id"] as? String, input)
+                XCTAssertEqual((viewed?["holds"] as? [String: Any])?["ownerName"] as? String, original)
+                try await bench.call("settings.restoreBackup", ["id": input])
+                XCTAssertEqual(bench.host.archive.settings.userName, original)
+            }
+        }
+    }
+
     /// An open file can still be reached through a different junction between
     /// the summary, the digest and the core opening the previewed path again.
     func testJunctionAboveTheBackupFolderIsNotAReviewedBackup() async throws {

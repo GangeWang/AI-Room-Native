@@ -118,18 +118,19 @@ public final class LocalStateStore {
         guard let protector else { throw StateProtectionError.encryptionUnavailable }
         files = SealedFiles(protector: protector, publish: publish, setPermissions: setFilePermissions)
         self.exportCrypto = exportCrypto
-        if let root { self.root = root }
+        if let root { self.root = try FileAccessPath.ordinary(root) }
         else {
             let base = try UserDirectories.applicationSupport()
             self.root = base.appendingPathComponent("AIROOMNative", isDirectory: true)
         }
-        try FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: self.root.path)
+        let storage = try FileAccessPath.url(self.root)
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: storage.path)
     }
 
     /// Whether this protector opens the saved state in a folder. Nil when there is none.
     package static func savedStateOpens(in root: URL, with protector: any StateProtector) -> Bool? {
-        guard let data = try? Data(contentsOf: root.appendingPathComponent("state.aesgcm")) else { return nil }
+        guard let data = try? Data(contentsOf: FileAccessPath.url(root.appendingPathComponent("state.aesgcm"))) else { return nil }
         return (try? SealedFiles(protector: protector, publish: { _, _ in }, setPermissions: { _ in }).open(data)) != nil
     }
 
@@ -142,16 +143,25 @@ public final class LocalStateStore {
         }
     }
 
+    private func hasStateFile(_ file: URL) throws -> Bool {
+        #if os(Windows)
+        // Only a missing file permits migration or an empty initial state.
+        return try TransactionFiles().entry(at: file) != nil
+        #else
+        return FileManager.default.fileExists(atPath: file.path)
+        #endif
+    }
+
     private func readState() throws -> SavedState {
-        let fm = FileManager.default
-        if fm.fileExists(atPath: protectedState.path) {
-            return try files.openState(Data(contentsOf: protectedState))
+        if try hasStateFile(protectedState) {
+            return try files.openState(Data(contentsOf: FileAccessPath.url(protectedState)))
         }
-        if fm.fileExists(atPath: legacyState.path) {
-            let value = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: legacyState))
+        if try hasStateFile(legacyState) {
+            let legacy = try FileAccessPath.url(legacyState)
+            let value = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: legacy))
             try save(value) // Never erase legacy data before verifying the encrypted write.
-            _ = try files.openState(Data(contentsOf: protectedState))
-            try fm.removeItem(at: legacyState)
+            _ = try files.openState(Data(contentsOf: FileAccessPath.url(protectedState)))
+            try FileManager.default.removeItem(at: legacy)
             return value
         }
         return SavedState()
@@ -174,23 +184,29 @@ public final class LocalStateStore {
     public func storeAttachment(_ data: Data, id: UUID) throws { try attachments.store(data, id: id) }
     public func loadAttachment(id: UUID) throws -> Data { try attachments.load(id: id) }
     /// Ids of the attachments stored here (pictures, avatars, files).
-    func attachmentIDs() -> [UUID] { attachments.ids() }
+    func attachmentIDs() throws -> [UUID] { try attachments.ids() }
 
     /// Finish encryption and permissions in a private directory on the same volume.
     /// Only files installed by this attempt may be rolled back. The final rename is
     /// the commit point, so a failure can never remove files referenced by the new state.
     func save(_ state: SavedState, adding added: [PickedMaterial]) throws {
+        try commit(state, additions: added.map { ($0.attachment.id, $0.data) })
+    }
+
+    private func commit(_ state: SavedState, additions: [(id: UUID, data: Data)],
+                        reuseIdentical: Bool = false) throws {
         let transaction = MaterialTransaction(root: root)
         try transaction.locked {
             try transaction.recover()
-            let directory = try transaction.begin(ids: added.map(\.attachment.id), encrypted: true)
+            let added = try reuseIdentical ? attachments.newFiles(in: additions) : additions
+            let directory = try transaction.begin(ids: added.map(\.id), encrypted: true)
             do {
                 let staged = try LocalStateStore(root: directory, protector: files.protector, exportCrypto: exportCrypto,
                                                  publish: files.publish, setFilePermissions: files.setPermissions)
                 try staged.save(state)
-                for file in added { try staged.storeAttachment(file.data, id: file.attachment.id) }
+                for file in added { try staged.storeAttachment(file.data, id: file.id) }
                 if !added.isEmpty { try attachments.prepareDirectory() }
-                for file in added { try transaction.install(file.attachment.id, from: directory) }
+                for file in added { try transaction.install(file.id, from: directory) }
                 try files.publish(staged.protectedState, protectedState)
             } catch let failure {
                 do { try transaction.finish(directory) }
@@ -220,15 +236,15 @@ public final class LocalStateStore {
 
     private var localBackups: StateBackups {
         StateBackups(directory: backupDirectory, state: protectedState, files: files) { [self] in
-            let fm = FileManager.default
-            if !fm.fileExists(atPath: protectedState.path), fm.fileExists(atPath: legacyState.path) { _ = try load() }
+            if try !hasStateFile(protectedState), try hasStateFile(legacyState) { _ = try load() }
         }
     }
 
     public func backup(beforeRestore: Bool = false) throws -> URL { try localBackups.make(beforeRestore: beforeRestore) }
 
     /// Backups in the backup folder, newest first.
-    public func backups() -> [BackupFile] { localBackups.list() }
+    public func backups() -> [BackupFile] { (try? listedBackups()) ?? [] }
+    func listedBackups() throws -> [BackupFile] { try localBackups.listed() }
 
     /// Opens a backup without changing anything.
     public func preview(_ file: URL) throws -> BackupSummary { BackupSummary(try localBackups.open(file)) }
@@ -256,7 +272,7 @@ public final class LocalStateStore {
             try transaction.recover()
             let state = try readState()
             var materials: [String: Data] = [:]
-            for id in attachmentIDs() { materials[id.uuidString] = try loadAttachment(id: id) }
+            for id in try attachmentIDs() { materials[id.uuidString] = try loadAttachment(id: id) }
             return PortableExport(state: state, attachments: materials)
         }
         return try PortableExportCodec.seal(export, password: password, rounds: rounds, using: exportCrypto)
@@ -265,16 +281,18 @@ public final class LocalStateStore {
     /// Writes the export to a file only the owner can read.
     public func exportPortable(to file: URL, password: String,
                                rounds: UInt32 = PortableExportCodec.defaultRounds) throws {
-        try exportPortable(password: password, rounds: rounds).write(to: file, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        let output = try FileAccessPath.url(file)
+        try exportPortable(password: password, rounds: rounds).write(to: output, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: output.path)
     }
 
     /// Opens an export without changing anything; a wrong password fails here.
     public func openPortable(_ file: URL, password: String) throws -> PortableExport {
         guard let exportCrypto else { throw PortableExportError.cryptoUnavailable }
-        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size <= PortableExportCodec.maximumBytes else { throw PortableExportError.tooLarge }
-        return try PortableExportCodec.open(Data(contentsOf: file), password: password, using: exportCrypto)
+        let input = try FileAccessPath.url(file)
+        guard let size = try input.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size <= PortableExportCodec.maximumBytes else { throw PortableExportError.tooLarge }
+        return try PortableExportCodec.open(Data(contentsOf: input), password: password, using: exportCrypto)
     }
 
     /// Backs up the current data first, stores the attachments under this Mac's key,
@@ -282,15 +300,22 @@ public final class LocalStateStore {
     /// the default work folder are not taken from the file (see clearMachineSettings).
     public func importPortable(_ export: PortableExport, confirmedUnverifiedCopy: URL? = nil, drafts: BackupDrafts? = nil,
                                prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
-        try localBackups.preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
-        for (name, data) in export.attachments {
-            guard let id = UUID(uuidString: name) else { continue }
-            try storeAttachment(data, id: id)
+        var ids = Set<UUID>()
+        let incoming = try export.attachments.map { name, data in
+            guard let id = UUID(uuidString: name), ids.insert(id).inserted else {
+                throw PortableExportError.wrongPasswordOrDamaged
+            }
+            return (id: id, data: data)
         }
+        try localBackups.preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
         var state = export.state
         state.clearMachineSettings()
         prepare(&state)
-        try save(state)
+        if incoming.isEmpty {
+            try save(state)
+        } else {
+            try commit(state, additions: incoming, reuseIdentical: true)
+        }
         return state
     }
 }

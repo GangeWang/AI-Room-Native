@@ -65,7 +65,7 @@ final class AttachmentImporterTests: XCTestCase {
         let claude = importer.addToMessage([binary], existing: [], executor: .claude)
         XCTAssertTrue(claude.attachments.isEmpty)
         XCTAssertEqual(claude.problems.map(\.localizedDescription), ["不支援的檔案類型：blob-ds.bin（可附圖片、PDF 或文字檔）"])
-        XCTAssertTrue(store.attachmentIDs().isEmpty)
+        XCTAssertTrue(try store.attachmentIDs().isEmpty)
     }
 
     func testAFullMessageStopsAtTheLimitWithOneNotice() throws {
@@ -86,7 +86,7 @@ final class AttachmentImporterTests: XCTestCase {
                        "the bad file still takes a place")
         XCTAssertEqual(result.problems.map(\.localizedDescription), [AttachmentError.unsupported("blob.bin").localizedDescription,
                                          AttachmentError.tooMany.localizedDescription])
-        XCTAssertTrue(store.attachmentIDs().isEmpty, "picking writes nothing until a topic is opened")
+        XCTAssertTrue(try store.attachmentIDs().isEmpty, "picking writes nothing until a topic is opened")
     }
 
     func testRepeatedPicksShareOneLimitAndNeverEnterThePortableExport() throws {
@@ -96,7 +96,7 @@ final class AttachmentImporterTests: XCTestCase {
         XCTAssertEqual(first.files.count + last.files.count, AttachmentPolicy.maxPerMessage)
         XCTAssertEqual(last.files.map(\.attachment.fileName), [urls[urls.count - 2].lastPathComponent])
         XCTAssertEqual(last.problems.map(\.localizedDescription), [AttachmentError.tooMany.localizedDescription])
-        XCTAssertTrue(store.attachmentIDs().isEmpty)
+        XCTAssertTrue(try store.attachmentIDs().isEmpty)
         let backup = try store.exportPortable(password: "fixture-only", rounds: 10_000)
         XCTAssertTrue(try PortableExportCodec.open(backup, password: "fixture-only", using: fixtureExportCrypto).attachments.isEmpty)
     }
@@ -112,7 +112,7 @@ final class AttachmentImporterTests: XCTestCase {
         XCTAssertEqual(result.problems.map(\.localizedDescription), [AttachmentError.unsupported("invalid.bin").localizedDescription,
                                          AttachmentError.tooLarge("large.pdf").localizedDescription,
                                          AttachmentError.unsupported(folder.lastPathComponent).localizedDescription])
-        XCTAssertTrue(store.attachmentIDs().isEmpty)
+        XCTAssertTrue(try store.attachmentIDs().isEmpty)
     }
 
     func testEncryptionFailureOnSecondPickLeavesNoFilesOrStagedArchive() throws {
@@ -154,7 +154,7 @@ final class AttachmentImporterTests: XCTestCase {
                                     attachments: files.map(\.attachment), members: [.claude, .codex], lead: .claude)
         XCTAssertThrowsError(try store.save(SavedState(roundtableTopics: [topic]), adding: files))
         XCTAssertEqual(try Data(contentsOf: state), originalState)
-        XCTAssertEqual(store.attachmentIDs(), [existing])
+        XCTAssertEqual(try store.attachmentIDs(), [existing])
         XCTAssertEqual(try store.loadAttachment(id: existing), original)
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: store.root.path).contains { $0.hasPrefix(".material-") })
     }

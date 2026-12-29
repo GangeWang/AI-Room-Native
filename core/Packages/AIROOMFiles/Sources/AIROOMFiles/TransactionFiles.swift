@@ -46,7 +46,7 @@ public struct TransactionFiles {
         _ = try filePath(directory)
         #if os(Windows)
         // Inherit the ACL of the caller's private storage root.
-        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+        try manager.createDirectory(at: FileAccessPath.url(directory), withIntermediateDirectories: false)
         #else
         try manager.createDirectory(at: directory, withIntermediateDirectories: false,
                                     attributes: [.posixPermissions: 0o700])
@@ -73,12 +73,12 @@ public struct TransactionFiles {
 
     public func read(_ file: URL) throws -> Data {
         _ = try filePath(file)
-        return try Data(contentsOf: file)
+        return try Data(contentsOf: FileAccessPath.url(file))
     }
 
     public func writeNew(_ data: Data, to file: URL) throws {
         _ = try filePath(file)
-        try data.write(to: file, options: .withoutOverwriting)
+        try data.write(to: FileAccessPath.url(file), options: .withoutOverwriting)
     }
 
     #if os(Windows)
