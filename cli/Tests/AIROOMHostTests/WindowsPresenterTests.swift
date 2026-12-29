@@ -123,6 +123,124 @@ final class WindowsPresenterTests: XCTestCase {
         }
     }
 
+    /// The stage animates both avatars between shows. During a body show each
+    /// presenter owns its own pose, but only the floor holder can add speech.
+    func testBodyShowHandsBackBothRigsAndIgnoresThePreviousSpeakersLateLine() async throws {
+        let studio = StudioFixture(), link = HoldingHub()
+        let a = HoldingPresenter(), b = HoldingPresenter()
+        fixture = studio
+        hub = link
+        first = a
+        second = b
+        let members: [MemberID] = [.claude, .codex]
+        var state = StudioFixture.state(output: .record)
+        state.rooms.append(TeamRoom(title: "Two presenters", participants: members, isLiveRoom: true))
+        state.liveShow.maxTurns = 2
+        state.liveShow.turnDelaySeconds = 0
+        state.liveStage.agentBodies = true
+        state.liveStage.speechEnabled = false
+        state.liveStage.vtsEnabled = true
+        for (index, member) in members.enumerated() {
+            state.liveStage.updateCharacter(member) {
+                $0.drivesAvatar = true
+                $0.aiRig = true
+                $0.vtsPort = 8001 + index
+                $0.vtsToken = "fixture-\(index)"
+            }
+        }
+        var configs: [MemberID: LiveBodyConfig] = [:]
+        let bodies = LiveBodyServices(makeHub: { configs = $0; return link }, makeSession: { _, _, launch, _, _, _ in
+            let id = try XCTUnwrap(launch.arguments.dropFirst().first)
+            return try XCTUnwrap([MemberID.claude.rawValue: a, MemberID.codex.rawValue: b][id])
+        })
+        let page = try await RoomBench("live", state: state, studio: studio.studio, bodies: bodies)
+        bench = page
+        let stage = studio.studio.stage, obs = studio.studio.obs
+        for member in members {
+            try await page.call("stage.connect", ["agent": member.rawValue])
+            try await page.wait("idle rig for \(member.rawValue)") {
+                stage.drivesRig(member) && (stage.rigStatus[member]?.frames ?? 0) > 0
+            }
+        }
+        try await page.wait("can start the configured show") { page.object("show")["canStart"] as? Bool == true }
+        let old = page.object("show")
+        let run = try XCTUnwrap(old["run"] as? String)
+        try await page.call("live.start", ["run": run, "topic": state.liveShow.topic,
+                                           "hosts": members.map(\.rawValue), "output": "record", "port": 4455])
+        try await page.wait("first floor and recording") {
+            a.turns == 1 && obs.outputStatus == .active([.record])
+        }
+        XCTAssertEqual(link.floor, .claude)
+        XCTAssertFalse(stage.drivesRig(.claude))
+        XCTAssertFalse(stage.drivesRig(.codex))
+        XCTAssertTrue(page.runner.calls.isEmpty)
+        try checkBodyInputs(try XCTUnwrap(configs[.claude]), member: .claude, port: 8001, tag: "claude")
+        try checkBodyInputs(try XCTUnwrap(configs[.codex]), member: .codex, port: 8002, tag: "codex")
+
+        link.onSpeech?(.claude, "FIRST-LINE", false)
+        link.onSpeech?(.claude, "FIRST-LINE", true)
+        XCTAssertTrue(b.messages.contains { $0.contains("FIRST-LINE") })
+        a.endTurn()
+        try await page.wait("the second presenter has the floor") { b.turns == 1 }
+        XCTAssertEqual(link.floor, .codex)
+        let heard = b.messages
+        link.onSpeech?(.claude, "STALE-LINE", false)
+        XCTAssertEqual(b.messages, heard)
+        XCTAssertEqual(page.host.live.subtitle, "FIRST-LINE")
+        link.onSpeech?(.codex, "SECOND-LINE", false)
+        XCTAssertTrue(a.messages.contains { $0.contains("SECOND-LINE") })
+        let before = members.map { stage.rigStatus[$0]?.frames ?? 0 }
+        b.endTurn()
+
+        // End at the turn limit. Do not stop manually or simulate a stop acknowledgement early.
+        try await page.wait("both presenters finished and OBS is awaiting confirmation") {
+            !page.host.live.isRunning && obs.stopActions != nil
+        }
+        XCTAssertTrue(obs.showInProgress)
+        XCTAssertEqual(page.host.live.turns, 2)
+        XCTAssertTrue(a.stopped && b.stopped && link.stopped)
+        XCTAssertNil(link.floor)
+        let room = try XCTUnwrap(page.host.live.liveRoom)
+        let lines = room.entries.filter { $0.speaker == .assistant }
+        XCTAssertEqual(lines.map(\.body), ["FIRST-LINE", "SECOND-LINE"])
+        XCTAssertEqual(lines.compactMap(\.agent), members)
+        let starts = await studio.recorder.starts
+        let stops = await studio.recorder.stops
+        XCTAssertEqual(starts, 1)
+        XCTAssertEqual(stops, 1)
+        await studio.recorder.finish()
+        try await page.wait("both idle rigs are sending again and a new show is permitted") {
+            let resumed = zip(members, before).allSatisfy { member, frames in
+                stage.drivesRig(member) && (stage.rigStatus[member]?.frames ?? 0) > frames
+            }
+            return resumed && page.object("show")["canStart"] as? Bool == true
+        }
+        XCTAssertFalse(obs.showInProgress)
+        XCTAssertEqual(page.object("show")["subtitle"] as? String, "")
+        await obs.disconnect()
+    }
+
+    /// Validate the body configuration delivered by this show with the shared
+    /// pose decoder and animator. Visible model deformation needs the real rig.
+    private func checkBodyInputs(_ config: LiveBodyConfig, member: MemberID, port: Int, tag: String) throws {
+        XCTAssertEqual(config.member, member.rawValue)
+        XCTAssertEqual(config.port, port)
+        XCTAssertEqual(config.speechEnabled, false)
+        let arms = LivePoseAnimator.ArmInputs(member: member)
+        XCTAssertEqual(config.arms, arms.all)
+        let brow = LivePoseAnimator.browAngleInput(member: MemberID(rawValue: config.member))
+        let tool = try LiveBodyTools.command(name: "pose", arguments: [
+            "arm_left": 0.75, "arm_right": -0.5, "brow_angle": 0.25, "seconds": 0.1
+        ]).get()
+        guard case .pose(let pose) = tool else { return XCTFail("Expected pose") }
+        var animator = LivePoseAnimator(idle: false)
+        animator.apply(pose, at: 0)
+        let frame = Dictionary(uniqueKeysWithValues: animator.frame(at: 1, arms: arms, browAngle: brow))
+        XCTAssertEqual(frame["AIROOM\(tag)ArmL"], 0.75)
+        XCTAssertEqual(frame["AIROOM\(tag)ArmR"], -0.5)
+        XCTAssertEqual(frame["AIROOM\(tag)BrowAngle"], 0.25)
+    }
+
     private func enable(_ member: MemberID, _ on: Bool) async throws {
         try await bench.call("members.enable", ["agent": member.rawValue, "on": on])
     }
