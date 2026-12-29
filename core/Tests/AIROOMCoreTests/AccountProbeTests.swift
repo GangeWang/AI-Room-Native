@@ -3,6 +3,8 @@ import Foundation
 import Darwin
 #elseif os(Linux)
 import Glibc
+#elseif os(Windows)
+import WinSDK
 #endif
 import XCTest
 @testable import AIROOMCore
@@ -11,20 +13,49 @@ final class AccountProbeTests: XCTestCase {
     private func scratch() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("probe-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
-        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        addTeardownBlock {
+            #if os(Windows)
+            // A timed-out launcher can still have its executable open while stopping.
+            let deadline = ContinuousClock.now + .seconds(5)
+            while true {
+                do {
+                    try FileManager.default.removeItem(at: root)
+                    return
+                } catch {
+                    guard ContinuousClock.now < deadline else { throw error }
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                }
+            }
+            #else
+            try FileManager.default.removeItem(at: root)
+            #endif
+        }
         return root
     }
 
     private func fixture(in root: URL, name: String = "probe.COM", body: String) throws -> URL {
-        let executable = root.appendingPathComponent(name)
-        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: executable)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
-        return executable
+        try TestProgram.install("#!/bin/sh\n\(body)\n", at: root.appendingPathComponent(name))
+    }
+
+    // The script addresses its files as "$0.txt" and "$0.pid". On Windows only
+    // the launcher has the extra .exe extension.
+    private func companion(of program: URL, _ suffix: String) -> URL {
+        #if os(Windows)
+        return program.deletingPathExtension().appendingPathExtension(suffix)
+        #else
+        return program.appendingPathExtension(suffix)
+        #endif
     }
 
     func testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource() throws {
         let home = try scratch(), other = try scratch()
+        #if os(Windows)
+        // This probe only inspects the local sign-in file. It needs no shell.
+        let executable = home.appendingPathComponent("probe.COM")
+        try Data().write(to: executable)
+        #else
         let executable = try fixture(in: home, body: "exit 1")
+        #endif
         let settings = NativeSettings(deepseekPath: executable.path)
         let folder = home.appendingPathComponent(".dsh", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -152,13 +183,14 @@ final class AccountProbeTests: XCTestCase {
         }
         XCTAssertTrue(runner.requests.isEmpty)
     }
+    #endif
 
     private func models(_ data: Data, timeout: TimeInterval = 2) throws -> OfficialCLIStatus {
         let root = try scratch()
         // GNU cat can transfer a large file even when the parent is not reading.
-        // Exercise ordinary writes on both macOS and Linux.
+        // Use ordinary writes on every platform, including Git for Windows.
         let cli = try fixture(in: root, body: #"exec /bin/dd if="$0.txt" bs=1024"#)
-        try data.write(to: cli.appendingPathExtension("txt"))
+        try data.write(to: companion(of: cli, "txt"))
         return OfficialCLIProbe.check(agent: .antigravity, settings: NativeSettings(antigravityPath: cli.path),
                                       environment: [:], home: root.path, timeout: timeout)
     }
@@ -222,15 +254,38 @@ final class AccountProbeTests: XCTestCase {
 
     func testTimeoutReapsAChildThatIgnoresTermination() async throws {
         let root = try scratch()
-        let cli = try fixture(in: root, body: #"""
+        #if os(Windows)
+        // MSYS assigns its own PIDs. Keep this shell alive while it waits for
+        // sleep so the Windows PID in the file still identifies the same child.
+        let body = #"""
+        trap '' INT TERM
+        cat /proc/$$/winpid > "$0.pid"
+        /bin/sleep 10
+        """#
+        #else
+        let body = #"""
         trap '' TERM
         echo $$ > "$0.pid"
         exec /bin/sleep 10
-        """#)
+        """#
+        #endif
+        let cli = try fixture(in: root, body: body)
         let status = OfficialCLIProbe.check(agent: .codex, settings: NativeSettings(codexPath: cli.path),
                                             environment: [:], home: root.path, timeout: 0.75)
         XCTAssertEqual(status, .timedOut)
-        let raw = try String(contentsOf: cli.appendingPathExtension("pid"), encoding: .utf8)
+        let raw = try String(contentsOf: companion(of: cli, "pid"), encoding: .utf8)
+        #if os(Windows)
+        let pid = try XCTUnwrap(DWORD(raw.trimmingCharacters(in: .whitespacesAndNewlines)))
+        guard pid > 0 else { return XCTFail("The script did not report a valid Windows PID.") }
+        guard let handle = OpenProcess(DWORD(SYNCHRONIZE), false, pid) else {
+            // A PID that no longer exists is fine. Access denied is not proof of exit.
+            XCTAssertEqual(GetLastError(), DWORD(ERROR_INVALID_PARAMETER))
+            return
+        }
+        defer { CloseHandle(handle) }
+        XCTAssertEqual(WaitForSingleObject(handle, 5_000), DWORD(WAIT_OBJECT_0),
+                       "The synthetic command should have exited before its own ten-second sleep ended.")
+        #else
         let pid = try XCTUnwrap(Int32(raw.trimmingCharacters(in: .whitespacesAndNewlines)))
         let limit = ContinuousClock.now + .seconds(5)
         while kill(pid, 0) == 0 && ContinuousClock.now < limit {
@@ -238,6 +293,6 @@ final class AccountProbeTests: XCTestCase {
         }
         let alive = kill(pid, 0) == 0
         XCTAssertFalse(alive, "The synthetic command should have exited before its own ten-second sleep ended.")
+        #endif
     }
-    #endif
 }

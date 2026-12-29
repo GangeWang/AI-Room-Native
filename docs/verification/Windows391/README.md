@@ -18,12 +18,43 @@
 
 ### 原生 CLI 與跨平台匯出
 
-- #386 以 [CLIPlatformTests](../../../core/Tests/AIROOMCoreTests/CLIPlatformTests.swift#L279) 另行核對不支援的啟動腳本在執行前被拒絕。這項在 Windows 全量中通過，未加入 162 的歷史範圍。部分 [AccountProbeTests](../../../core/Tests/AIROOMCoreTests/AccountProbeTests.swift#L90) 只在 macOS 或 Linux 執行，因此另以 Windows 原生程式走正式 `OfficialCLIProbe.check`。16 項均符合預期，17 個程序的識別碼均已確認退出。
+- #386 以 [CLIPlatformTests](../../../core/Tests/AIROOMCoreTests/CLIPlatformTests.swift#L279) 另行核對不支援的啟動腳本在執行前被拒絕。這項在 Windows 全量中通過，未加入 162 的歷史範圍。[原生替身的 16 項實測](probe.md)亦獨立記錄。
 - #239 以 Mac `5c54bc3` 的合成樣本為起點，Windows 增補訊息、草稿與 7 位元組附件，產生 [Windows 固定樣本](../../../core/Tests/AIROOMCoreTests/Fixtures/windows-239.airoomexport)。[PR #502](https://github.com/GangeWang/AI-Room-Native/pull/502) 的 macOS `1e91cc2` 讀回兩項均過（0.117、0.128 秒），原話題 UUID、時間、訊息、兩份附件、目的端設定及還原結果都相符。這兩個測試和樣本到 `ab6c940` 未變。使用測試金鑰，沒有交換使用者資料或操作兩台電腦的前景選檔視窗。即時匯出的最後一筆草稿另由 [#493](https://github.com/GangeWang/AI-Room-Native/issues/493) 追蹤。
+
+### #386 的 Windows 自動回歸測試
+
+依 [#507 初審](https://github.com/GangeWang/AI-Room-Native/pull/507#issuecomment-8180869361)，[AccountProbeTests](../../../core/Tests/AIROOMCoreTests/AccountProbeTests.swift) 中七個原本只在 macOS 和 Linux 執行的案例已接上 Windows CI。Windows 共 12 項，macOS 和 Linux 各 15 項。三個比較 Unix HOME 寫法的測試仍限原平台。這些新增的 Windows 執行結果與上方歷史清單分開計算。
+
+在已設定 Swift 工具鏈、Git for Windows 與 CPU 親和性的 Windows x64 PowerShell 中，從倉庫根目錄執行下列指令。請確認 12 項都實際執行，沒有失敗或略過。
+
+```powershell
+swift test -j 8 --filter AccountProbeTests
+```
+
+| 驗證面向 | Windows、macOS、Linux 共用案例 |
+|---|---|
+| 短清單、276,000 位元組輸出、64 KiB 前後、超長進度輸出和無換行結尾 | `testShortAndLargeModelListsFinishBeforeTheDeadline`、`testModelListsAcrossPipeBoundary`、`testModelAfterLongProgressAndUnterminatedFinalLine` |
+| 空輸出、非零退出、未登入 | `testEmptyStatusAndNonzeroExitRetainTheirMeanings` |
+| 靜默、先關閉標準輸出、先輸出再延遲結束、另一個寫入端仍存活 | `testDeadlineAppliesToSilenceAndToExitAfterClosingOutput`、`testAnExitedParentDoesNotWaitForeverForAnotherWriter` |
+| 逾時後確實回收忽略結束訊號的程序 | `testTimeoutReapsAChildThatIgnoresTermination` |
+
+Windows 使用 [TestProgram](../../../core/Tests/AIROOMCoreTests/TestProgram.swift) 的原生啟動器和 Git 隨附的 shell，呼叫正式 `OfficialCLIProbe.check`。最後一案從 MSYS 取得 shell 的 Windows PID，必須在替身原定 10 秒結束前驗到程序已退出。只有收到 `timedOut` 不能證明已回收。
+
+### 本輪反向驗證
+
+Windows 11 26300 x64、NTFS、Swift 6.4.4、Git for Windows。限制在同一組 4 核 8 緒（0xFF），未用真實帳號。以 `swift test -j 8 --filter AccountProbeTests` 執行全部 12 項。另在隔離副本中只移除 [ChildProcess.runReadingOutput](../../../core/Sources/AIROOMProcesses/ChildProcess.swift#L113) 的 `defer { stopInBackground() }`，重新編譯後用 `--filter testTimeoutReapsAChildThatIgnoresTermination` 單獨驗證。
+
+| 隔離副本狀態 | 預期 | 實測 |
+|---|---|---|
+| 正常回收 | 12 項通過 | 12/12，4.139 秒，無略過 |
+| 暫時移除回收 | 狀態仍是逾時，程序未及時退出，必須失敗 | 唯一斷言失敗在等候程序結束。等 5 秒後取得 `WAIT_TIMEOUT`（258），預期 `WAIT_OBJECT_0`（0）。 |
+| 還原並核對來源雜湊 | 12 項再次通過 | 12/12，3.549 秒，無略過 |
+
+上述負向更動只存在隔離副本。測試先判定程序是否退出，之後才重試清除 Windows 仍在占用的臨時檔案。
 
 ## 證據和重跑方式
 
-2026-12-29，Windows 11 x64 10.0.26300、NTFS、Swift 6.4.4、.NET SDK 10.0.405。原始本機全量 2,416 過、15 個建立符號連結權限不足（Win32 1314）、9 略過。[Windows CI](https://github.com/GangeWang/AI-Room-Native/actions/runs/52473155908) 2,431 過、0 敗、9 略過。這 264 項均不在失敗或略過名單。本次文件整理逐項核對原始日誌，沒有另跑一輪全量。
+2026-12-29，Windows 11 x64 10.0.26300、NTFS、Swift 6.4.4、.NET SDK 10.0.405。原始本機全量 2,416 過、15 個建立符號連結權限不足（Win32 1314）、9 略過。[Windows CI](https://github.com/GangeWang/AI-Room-Native/actions/runs/52473155908) 2,431 過、0 敗、9 略過。這 264 項均不在失敗或略過名單。本節的歷史計數固定在 #505，最新自動測試與反向驗證結果另見 [#507](https://github.com/GangeWang/AI-Room-Native/pull/507)。
 
 - [Windows CI 測試包](https://github.com/GangeWang/AI-Room-Native/actions/runs/52473155908/artifacts/18126116139) SHA-256 為 `0c05ec00f5391482b8b4fd4dce082d4e4b6f8e8d2a447f606756e453c83cd7b8`。對照 `main-list.txt` 與 `main-test.txt`。`ciLog` 是原輸出行號，`localLog` 為本機分批日誌位置。
 - `initial` 是 [Core286](../Core286/cases.tsv) 階段的 147 項，80 敗、67 略過。`supplement` 是 114 項補充。`exchange` 為 3 個匯出案例。原始結果或 macOS 欄的 `-` 表示不屬於該次比對。
