@@ -38,6 +38,41 @@ final class PortableBackupListTests: XCTestCase {
         XCTAssertEqual(b.host.archive.settings.userName, "Before import")
     }
 
+    // A client can use the ID it already saw before the next settings update arrives.
+    private func importWithListedBackup(_ b: SettingsBench) async throws -> String {
+        let input = try await export(b)
+        try await b.call("settings.setOwnerName", ["value": "Saved owner"])
+        let id = try await b.backUp("2026-12-23T12-34-56Z", number: 1)
+        let rows = try await b.entries("backups")
+        XCTAssertEqual(rows.compactMap { $0["id"] as? String }, [id])
+        try await b.call("settings.openExport", input)
+        try await b.call("settings.importExport", ["id": try XCTUnwrap(input["path"])])
+        XCTAssertNotEqual(b.host.archive.settings.userName, "Saved owner")
+        return id
+    }
+
+    func testAnExistingBackupCanBePreviewedBeforeTheListRedrawsAfterImport() async throws {
+        let b = try await SettingsBench(SampleTestCase.empty())
+        defer { b.remove() }
+        let id = try await importWithListedBackup(b)
+        try await b.call("settings.previewBackup", ["id": id])
+        let preview = try await b.look("preview")
+        XCTAssertEqual(preview?["id"] as? String, id)
+        let contents = try XCTUnwrap(preview?["holds"] as? [String: Any])
+        XCTAssertEqual(contents["ownerName"] as? String, "Saved owner")
+    }
+
+    func testAnExistingBackupCanBeDeletedBeforeTheListRedrawsAfterImport() async throws {
+        let b = try await SettingsBench(SampleTestCase.empty())
+        defer { b.remove() }
+        let id = try await importWithListedBackup(b)
+        try await b.call("settings.deleteBackup", ["id": id])
+        let remaining = try await b.entries("backups")
+        XCTAssertEqual(remaining.count, 1)
+        XCTAssertEqual(remaining.first?["isBeforeRestore"] as? Bool, true)
+        XCTAssertNotEqual(remaining.first?["id"] as? String, id)
+    }
+
     func testAnImportWaitingForConfirmationAlreadyShowsTheUnverifiedCopy() async throws {
         let b = try await SettingsBench(SampleTestCase.empty())
         defer { b.remove() }

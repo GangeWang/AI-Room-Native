@@ -152,9 +152,14 @@ final class BackupSettings {
 
     var values: [String: any Encodable & Equatable] { ["preview": preview?.look] }
 
-    var entries: [ViewContent.Entry] {
+    // The client can act on a displayed ID before the next settings update.
+    private var currentFiles: [BackupFile] {
         if files == nil { reload() }
-        return (files ?? []).map {
+        return files ?? []
+    }
+
+    var entries: [ViewContent.Entry] {
+        currentFiles.map {
             ViewContent.Entry(Self.id($0), Backup(id: Self.id($0), createdAt: $0.createdAt, bytes: $0.bytes,
                                                   isBeforeRestore: $0.beforeRestore, isUnverified: $0.unverified))
         }
@@ -243,7 +248,7 @@ final class BackupSettings {
     private static func id(_ file: BackupFile) -> String { file.url.lastPathComponent }
 
     private func file(_ id: String) throws -> BackupFile {
-        guard let file = files?.first(where: { Self.id($0) == id }) else { throw HostError("noSuchBackup") }
+        guard let file = currentFiles.first(where: { Self.id($0) == id }) else { throw HostError("noSuchBackup") }
         return file
     }
 
