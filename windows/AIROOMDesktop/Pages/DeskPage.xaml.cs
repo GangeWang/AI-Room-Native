@@ -7,7 +7,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace AIROOM.Desktop.Pages;
@@ -46,7 +45,7 @@ public sealed partial class DeskPage : HostPage
     protected override string ViewName => "desk";
     object Agent => new { agent = Target.Key };
     Windows.UI.Color Accent => StudioColors.ParseHex(member?.Look.Color) is var color && color != default ? color : StudioColors.Orange;
-    bool CanAttach => topic is not null && canSave && !isBusy && !isSending && !intake.Pending;
+    bool CanAttach => topic is not null && canSave && !isBusy && !isSending && !intake.IsPending(topic.Id);
     bool CanSend => member is { IsAvailable: true } && !Composer.IsComposing && CanAttach && recovery is null && attachmentProblem is null
         && (!string.IsNullOrWhiteSpace(draft.Text) || attachments.Count > 0);
 
@@ -79,7 +78,7 @@ public sealed partial class DeskPage : HostPage
         Composer.AcceptEdit = AcceptDraft;
         Composer.Typed += OnTyped;
         Composer.ComposingChanged += ShowSend;
-        Composer.FilesPasted += Attach;
+        Composer.FilesPasted += content => Attach(() => PastedFiles.Read(content));
         Attachments.Removed += file => _ = Station.Do("desk.detach", new { agent = Target.Key, attachment = file.Id });
         Models.ModelChosen += model => Choose("desk.setModel", new { agent = Target.Key, model });
         Models.EffortChosen += effort => Choose("desk.setEffort", new { agent = Target.Key, effort });
@@ -379,9 +378,10 @@ public sealed partial class DeskPage : HostPage
         ShowState();
     }
 
-    async void OnAttach(object sender, RoutedEventArgs args) => await Attach(null);
+    async void OnAttach(object sender, RoutedEventArgs args) =>
+        await Attach(async () => new AttachmentBatch(await SystemFiles.PickFilesOrThrow(XamlRoot)));
 
-    async Task Attach(DataPackageView? content)
+    async Task Attach(Func<Task<AttachmentBatch>> read)
     {
         if (!CanAttach || topic is null)
         {
@@ -394,10 +394,7 @@ public sealed partial class DeskPage : HostPage
         bool Here() => member is not null && View == view && IsShowing(ViewName, agent);
         bool SameDesk() => Here() && topic?.Id == original && canSave && !isBusy && !isSending;
         void Refresh() { if (Here()) ShowState(); }
-        async Task<AttachmentBatch> Read() => content is null
-            ? new(await SystemFiles.PickFilesOrThrow(XamlRoot))
-            : await PastedFiles.Read(content);
-        var problem = await intake.Receive(Read, SameDesk, files =>
+        var problem = await intake.Receive(original, read, SameDesk, files =>
             Station.Ask<DeskFileIntake.Answer>("desk.attach", new { agent, topic = original, files = files.Select(SystemFiles.ToHost) }), Refresh);
         if (problem is not null) Station.Refuse(problem);
     }

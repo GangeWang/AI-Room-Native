@@ -1,28 +1,28 @@
-using System.Runtime.InteropServices;
 using AIROOM.Desktop.Backend;
 
 namespace AIROOM.Desktop.Pages;
 
-/// <summary>One selection belongs to the desk that requested it. Do not send a message while
-/// Windows is still resolving the selection or the host is importing the files.</summary>
+/// <summary>Only the topic receiving files waits for Windows and the host. Switching topics
+/// neither blocks the new draft nor lets a second selection start on returning.</summary>
 internal sealed class DeskFileIntake
 {
     internal sealed record Answer(int Added, string? Problem);
-    public bool Pending { get; private set; }
 
-    public async Task<string?> Receive(Func<Task<AttachmentBatch>> read, Func<bool> sameDesk,
+    readonly HashSet<Guid> pending = [];
+    public bool IsPending(Guid topic) => pending.Contains(topic);
+
+    public async Task<string?> Receive(Guid topic, Func<Task<AttachmentBatch>> read, Func<bool> sameDesk,
         Func<IReadOnlyList<string>, Task<Answer?>> attach, Action refresh)
     {
-        if (Pending) return null;
-        Pending = true;
+        if (!pending.Add(topic)) return null;
         try
         {
             refresh();
             AttachmentBatch batch;
             try { batch = await read(); }
             catch (OperationCanceledException) { return null; }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException
-                or ArgumentException or InvalidOperationException)
+            // File providers can report arbitrary errors. Keep this boundary around the read only.
+            catch (Exception)
             {
                 return T.Of("Windows 無法讀取這次的附件。請重新選取檔案。",
                     "Windows couldn't read the attachments. Select the files again.");
@@ -49,7 +49,7 @@ internal sealed class DeskFileIntake
         }
         finally
         {
-            Pending = false;
+            pending.Remove(topic);
             refresh();
         }
     }
