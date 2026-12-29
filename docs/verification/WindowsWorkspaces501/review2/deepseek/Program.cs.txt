@@ -1,0 +1,22 @@
+using System.Diagnostics;
+var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DeepSeek Harness");
+var path = Path.Combine(directory, "DeepSeek Harness.exe");
+if (!File.Exists(path)) return 114;
+var cli = Path.Combine(directory, @"resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js");
+var start = new ProcessStartInfo(path) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true, RedirectStandardOutput = true };
+start.Environment["ELECTRON_RUN_AS_NODE"] = "1";
+start.ArgumentList.Add("--expose-internals");
+start.ArgumentList.Add(cli);
+foreach (var arg in args) start.ArgumentList.Add(arg);
+using var process = Process.Start(start);
+if (process == null) return 115;
+var output = process.StandardOutput.BaseStream.CopyToAsync(Console.OpenStandardOutput());
+var errors = process.StandardError.BaseStream.CopyToAsync(Console.OpenStandardError());
+var input = Task.Run(async () => {
+    try { await Console.OpenStandardInput().CopyToAsync(process.StandardInput.BaseStream); }
+    catch (IOException) {}
+    finally { process.StandardInput.Close(); }
+});
+if (!process.WaitForExit(150000)) { process.Kill(entireProcessTree: true); return 116; }
+await Task.WhenAll(output, errors);
+return process.ExitCode;

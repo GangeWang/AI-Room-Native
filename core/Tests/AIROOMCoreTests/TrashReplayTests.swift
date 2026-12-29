@@ -30,7 +30,7 @@ final class TrashReplayTests: XCTestCase {
         flow.roomID = UUID()
         flow.paused = false
         let room = TeamRoom(id: try XCTUnwrap(flow.roomID), title: "room", projectID: id)
-        let folder = journal.copies(id)
+        let folder = try WorkspacePaths.project(root, id, create: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data([0, 42, 255]).write(to: folder.appendingPathComponent("未接受.txt"))
         XCTAssertTrue(try journal.begin(flow, room: room))

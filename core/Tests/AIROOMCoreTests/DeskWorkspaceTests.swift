@@ -9,7 +9,7 @@ final class DeskWorkspaceTests: XCTestCase {
 
     override func setUpWithError() throws {
         base = fm.temporaryDirectory.appendingPathComponent("airoom-desk-\(UUID())")
-        desk = try DeskWorkspace(root: base.appendingPathComponent("desk"))
+        desk = try WorkspaceRecyclePolicy.desk(in: base)
         original = base.appendingPathComponent("project")
         try fm.createDirectory(at: original, withIntermediateDirectories: true)
         try write("v1", to: original.appendingPathComponent("a.txt"))
@@ -147,9 +147,6 @@ final class DeskWorkspaceTests: XCTestCase {
     }
 
     func testDiscardDropsCopyAndLeavesOriginal() throws {
-        #if os(Windows)
-        try useFixtureTrash()
-        #endif
         let topic = UUID()
         let work = try desk.workingFolder(topic: topic, agent: .codex, original: original.path)
         try write("v2", to: work.appendingPathComponent("a.txt"))
@@ -157,7 +154,13 @@ final class DeskWorkspaceTests: XCTestCase {
         XCTAssertFalse(desk.hasCopy(topic: topic))
         XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
         #if os(Windows)
-        XCTAssertEqual(read(base.appendingPathComponent("fixture-trash/\(topic)/work/a.txt")), "v2")
+        let bin = WorkspaceRecycleBin(root: base)
+        let saved = try XCTUnwrap(bin.contents().first)
+        XCTAssertEqual(saved.original.path, desk.staging.stageDirectory(topic).path)
+        XCTAssertEqual(read(saved.location.appendingPathComponent("work/a.txt")), "v2")
+        try bin.restore(saved.id)
+        XCTAssertEqual(read(work.appendingPathComponent("a.txt")), "v2")
+        XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
         #endif
     }
 
@@ -287,7 +290,7 @@ extension DeskWorkspaceTests {
         try write("before", to: notes)
         try desk.beginRound(topic: topic, agent: .claude, original: "")
         try write("interrupted edit", to: notes)
-        let reopened = try DeskWorkspace(root: desk.root)
+        let reopened = try WorkspaceRecyclePolicy.desk(in: base)
         try reopened.recoverInterruptedRound(topic: topic, agent: .claude, original: "")
         XCTAssertTrue(reopened.canUndo(topic: topic))
         try reopened.undoRound(topic: topic, agent: .claude, original: "", reviewedPaths: ["notes.md"])
@@ -295,10 +298,10 @@ extension DeskWorkspaceTests {
         let next = UUID()
         try reopened.beginRound(topic: next, agent: .claude, original: "")
         try write("second interrupted edit", to: notes)
-        let reopenedAgain = try DeskWorkspace(root: desk.root)
+        let reopenedAgain = try WorkspaceRecyclePolicy.desk(in: base)
         try reopenedAgain.beginRound(topic: next, agent: .claude, original: "")
         let rounds = try fm.contentsOfDirectory(atPath: desk.root.appendingPathComponent("rounds").path)
-        XCTAssertFalse(rounds.contains(where: { $0.hasPrefix("retained-") }))
+        XCTAssertFalse(rounds.contains(where: { $0.hasPrefix("retained-") || $0.hasPrefix("keep-") }))
     }
 
     func testRecoveryFromPartiallyWrittenFilesUnblocksTopic() throws {
@@ -344,7 +347,7 @@ extension DeskWorkspaceTests {
         try write("v2", to: work.appendingPathComponent("a.txt"))
         try write("second after", to: work.appendingPathComponent("b.txt"))
         try desk.apply(topic: topic, original: original.path)
-        let round = desk.root.appendingPathComponent("rounds/\(topic.uuidString)")
+        let round = desk.roundDirectory(topic)
         let journal = round.appendingPathComponent("undo.json")
         let beforeRound = round.appendingPathComponent("baseline")
         let recovery = DeskRecovery(folder: original, journal: journal, targets: [.baseline: baseline, .work: work])
@@ -432,7 +435,7 @@ extension DeskWorkspaceTests {
         try desk.beginRound(topic: topic, agent: .claude, original: "")
         try write("interrupted edit", to: notes)
         try write("keep my separate file", to: external)
-        let reopened = try DeskWorkspace(root: desk.root)
+        let reopened = try WorkspaceRecyclePolicy.desk(in: base)
         try reopened.recoverInterruptedRound(topic: topic, agent: .claude, original: "")
         XCTAssertThrowsError(try reopened.undoRound(topic: topic, agent: .claude, original: ""))
         XCTAssertEqual(read(external), "keep my separate file")
@@ -448,7 +451,7 @@ extension DeskWorkspaceTests {
     func testRecoveryNoticeForOlderUndoPointsToFinderAndKeepsTheRecord() throws {
         let topic = UUID()
         try desk.beginRound(topic: topic, agent: .claude, original: original.path)
-        let journal = desk.root.appendingPathComponent("rounds/\(topic.uuidString)/undo.json")
+        let journal = desk.roundDirectory(topic).appendingPathComponent("undo.json")
         let record = try JSONSerialization.data(withJSONObject: ["destination": original.path, "edits": []])
         try record.write(to: journal)
 
@@ -568,7 +571,7 @@ extension DeskWorkspaceTests {
     func testManualRecoveryArchivesIncompleteCopyWithMissingTransaction() throws {
         let (topic, _, baseline, _, transaction) = try interruptedWriteBack()
         let stage = desk.staging.stageDirectory(topic)
-        let round = desk.root.appendingPathComponent("rounds/\(topic)")
+        let round = desk.roundDirectory(topic)
         try fm.removeItem(at: transaction)
         try fm.removeItem(at: baseline)
         let notice = try XCTUnwrap(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path))
@@ -592,10 +595,51 @@ extension DeskWorkspaceTests {
         try desk.beginRound(topic: topic, agent: .claude, original: original.path)
         XCTAssertTrue(desk.canUndo(topic: topic))
         XCTAssertEqual(read(desk.staging.workingDirectory(topic).appendingPathComponent("a.txt")), "v1")
-        let retained = try fm.contentsOfDirectory(at: round.deletingLastPathComponent(), includingPropertiesForKeys: nil)
-            .first { $0.lastPathComponent.hasPrefix("retained-\(topic)-") }
-        XCTAssertEqual(read(try XCTUnwrap(retained).appendingPathComponent("work/a.txt")), "previous round contents")
+        let retained = try retainedSnapshot(topic: topic, round: round)
+        XCTAssertEqual(read(retained.appendingPathComponent("work/a.txt")), "previous round contents")
     }
+
+    private func retainedSnapshot(topic: UUID, round: URL) throws -> URL {
+        let folders = try fm.contentsOfDirectory(at: round.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+        let previous = folders.filter {
+            let name = $0.lastPathComponent
+            #if os(Windows)
+            if name.hasPrefix("keep-\(round.lastPathComponent)-") { return WorkspaceRecyclePolicy.retained(name) }
+            #endif
+            return name.hasPrefix("retained-\(topic)-")
+        }
+        XCTAssertEqual(previous.count, 1)
+        return try XCTUnwrap(previous.first)
+    }
+
+    #if os(Windows)
+    func testRebuildingAnEmptyOrInterruptedStageNeverReactivatesOrOverwritesTheEarlierUndo() throws {
+        for interrupted in [false, true] {
+            let topic = UUID()
+            try desk.beginRound(topic: topic, agent: .claude, original: original.path)
+            let round = desk.roundDirectory(topic)
+            try write("old snapshot", to: round.appendingPathComponent("work/a.txt"))
+            let stage = desk.staging.stageDirectory(topic)
+            if interrupted {
+                try write("", to: stage.appendingPathComponent("preparing"))
+            } else {
+                try fm.removeItem(at: desk.staging.workingDirectory(topic))
+                try fm.removeItem(at: desk.staging.baselineDirectory(topic))
+            }
+            XCTAssertFalse(desk.canUndo(topic: topic))
+            let reopened = try WorkspaceRecyclePolicy.desk(in: base)
+            let work = try reopened.workingFolder(topic: topic, agent: .claude, original: original.path)
+            XCTAssertEqual(read(work.appendingPathComponent("a.txt")), "v1")
+            XCTAssertFalse(reopened.canUndo(topic: topic))
+            try reopened.beginRound(topic: topic, agent: .claude, original: original.path)
+            XCTAssertTrue(reopened.canUndo(topic: topic))
+            let retained = try retainedSnapshot(topic: topic, round: round)
+            XCTAssertEqual(read(retained.appendingPathComponent("work/a.txt")), "old snapshot")
+            XCTAssertEqual(read(round.appendingPathComponent("work/a.txt")), "v1")
+            XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
+        }
+    }
+    #endif
 
     func testManualRecoveryRejectsEditedJournalWithSameAction() throws {
         try useFixtureTrash()

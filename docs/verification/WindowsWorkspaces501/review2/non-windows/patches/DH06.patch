@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
++++ b/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
+@@ -85,3 +85,3 @@
+             // expired. Later pages can still contain this session.
+-            if !page.overflow { break }
++            if page.rows.count < Self.perPage { break }
+         }

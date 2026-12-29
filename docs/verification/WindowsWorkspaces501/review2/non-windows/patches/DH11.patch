@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
++++ b/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
+@@ -75,3 +75,3 @@
+             if let row = page.rows.first(where: { $0.tag == tag }) {
+-                guard row.binding == binding(row.slot), today - row.day < Self.lifetime else { throw SessionUnavailable() }
++                guard today - row.day < Self.lifetime else { throw SessionUnavailable() }
+                 guard save == row.slot, row.day != today else { return row.slot }

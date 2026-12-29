@@ -51,7 +51,9 @@ enum WindowsTree {
     }
 
     private static func checkForRecycle(_ path: Name, length: Int, checkingReaders: Bool) throws {
-        guard length < 260 else { throw WindowsRecycleFailure.Reason.pathTooLong }
+        // A reader diagnostic uses exact NTFS names after a refusal. A path
+        // the shell cannot restore must not hide a reader later in the tree.
+        guard checkingReaders || length < 260 else { throw WindowsRecycleFailure.Reason.pathTooLong }
         if checkingReaders {
             // Only after an actual refusal. Readers may allow a move, so a
             // watcher alone must not reject the initial recycle request.
@@ -75,14 +77,16 @@ enum WindowsTree {
             throw WindowsFileCalls.failure()
         }
         guard info.FileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 else { return }
-        guard length < 248 else { throw WindowsRecycleFailure.Reason.pathTooLong }
+        guard checkingReaders || length < 248 else { throw WindowsRecycleFailure.Reason.pathTooLong }
         if info.FileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0, WindowsFileCalls.isLink(tag: info.ReparseTag) { return }
         for entry in try entries(in: path) {
-            let component = String(decoding: entry.name, as: UTF16.self)
             let next = child(path, entry.name)
-            guard component.utf16.elementsEqual(entry.name),
-                  WindowsLandingPath.canRecycle(component, at: String(decoding: next, as: UTF16.self)) else {
-                throw WindowsRecycleFailure.Reason.unsafeName
+            if !checkingReaders {
+                let component = String(decoding: entry.name, as: UTF16.self)
+                guard component.utf16.elementsEqual(entry.name),
+                      WindowsLandingPath.canRecycle(component, at: String(decoding: next, as: UTF16.self)) else {
+                    throw WindowsRecycleFailure.Reason.unsafeName
+                }
             }
             try checkForRecycle(next, length: length + 1 + entry.name.count, checkingReaders: checkingReaders)
         }

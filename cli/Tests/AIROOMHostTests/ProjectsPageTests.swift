@@ -1,4 +1,4 @@
-import AIROOMCore
+@testable import AIROOMCore
 @testable import AIROOMHostKit
 import AIROOMIdentity
 import Foundation
@@ -23,7 +23,10 @@ final class ProjectsPageTests: XCTestCase {
     private static func edits(_ files: (name: String, text: String)...) -> (URL) throws -> Void {
         let left = Files(files)
         return { folder in
-            guard folder.path.contains("/tasks/"), let (name, text) = left.next() else { return }
+            let stages = folder.deletingLastPathComponent().deletingLastPathComponent()
+            let tasks = WorkspacePaths.stages(in: stages.deletingLastPathComponent(), tasks: true)
+            guard folder.lastPathComponent == "work", stages.path == tasks.path,
+                  let (name, text) = left.next() else { return }
             try Data(text.utf8).write(to: folder.appendingPathComponent(name))
         }
     }

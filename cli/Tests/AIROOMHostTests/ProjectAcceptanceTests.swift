@@ -135,7 +135,7 @@ final class ProjectAcceptanceTests: XCTestCase {
         state.projectFlows.removeFirst()
         state.rooms.removeFirst()
         bench = try await ProjectBench(state, key: "") { store in
-            let copies = store.projectJournal.copies(ProjectStates.siteID)
+            let copies = try WorkspacePaths.project(store.root, ProjectStates.siteID, create: true)
             try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
             XCTAssertTrue(try store.projectJournal.begin(whole.projectFlows[0], room: whole.rooms[0]))
             if !keepsCopies { try FileManager.default.moveItem(at: copies, to: store.root.appendingPathComponent("elsewhere")) }
@@ -158,10 +158,11 @@ final class ProjectAcceptanceTests: XCTestCase {
         XCTAssertEqual(bench.list("interrupted").first?["canDismiss"] as? Bool, true)
         try await bench.refused("recover", ["project": ProjectStates.siteID.uuidString], code: "failed")
         let root = try XCTUnwrap(bench.host.stateRoot)
-        try FileManager.default.moveItem(at: root.appendingPathComponent("elsewhere"), to: root.appendingPathComponent("flows/\(ProjectStates.siteID)"))
+        let copies = try WorkspacePaths.project(root, ProjectStates.siteID)
+        try FileManager.default.moveItem(at: root.appendingPathComponent("elsewhere"), to: copies)
         try await bench.call("projects.lookForInterrupted")
         try await bench.wait("found again") { bench.list("interrupted").first?["copies"] as? String != nil }
-        try FileManager.default.moveItem(at: root.appendingPathComponent("flows/\(ProjectStates.siteID)"), to: root.appendingPathComponent("elsewhere"))
+        try FileManager.default.moveItem(at: copies, to: root.appendingPathComponent("elsewhere"))
         try await bench.call("projects.lookForInterrupted")
         try await bench.wait("gone again") { bench.list("interrupted").first?["canDismiss"] as? Bool == true }
         try await bench.call("projects.dismiss", ["project": ProjectStates.siteID.uuidString])

@@ -96,7 +96,24 @@ public final class WindowsPrivateFiles: Sendable {
         let rules = PathRules.windows
         guard folder.isFileURL, let (drive, names) = rules.rooted(folder.path), !drive.hasPrefix("//"), !names.isEmpty,
               names.allSatisfy(rules.isPlainName), rules.isPlainName(fileName) else { throw CocoaError(.fileWriteInvalidFileName) }
+        return try write(data, named: fileName, in: folder, request: request, drive: drive, volume: nil, below: names)
+    }
 
+    /// Only the recycle service can supply a mounted prefix. Its handles
+    /// remain live until the private receipt has been flushed.
+    func write(_ data: Data, named fileName: String, in folder: URL, request: Foundation.UUID,
+               volume: WindowsRecycleFiles.MountedRoot, below parts: [String]) throws -> URL {
+        let rules = PathRules.windows
+        guard !parts.isEmpty, parts.allSatisfy(rules.isPlainName), rules.isPlainName(fileName),
+              parts.last?.utf16.elementsEqual(folder.lastPathComponent.utf16) == true else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        return try write(data, named: fileName, in: folder, request: request, drive: nil, volume: volume, below: parts)
+    }
+
+    private func write(_ data: Data, named fileName: String, in folder: URL, request: Foundation.UUID,
+                       drive: String?, volume: WindowsRecycleFiles.MountedRoot?, below names: [String]) throws -> URL {
+        let rules = PathRules.windows
         guard let length = DWORD(exactly: data.count) else { throw WindowsFileCalls.failure(DWORD(ERROR_FILE_TOO_LARGE)) }
         let user = try Self.account()
         var descriptor: PSECURITY_DESCRIPTOR?
@@ -109,8 +126,12 @@ public final class WindowsPrivateFiles: Sendable {
                                            lpSecurityDescriptor: descriptor, bInheritHandle: false)
         var pinned: [HANDLE] = []
         defer { for directory in pinned.reversed() { CloseHandle(directory) } }
-        var path = "\\\\?\\" + rules.native(drive)
-        pinned.append(try Self.pin(path))
+        var path: String
+        if let volume { path = volume.path }
+        else if let drive {
+            path = "\\\\?\\" + rules.native(drive)
+            pinned.append(try Self.pin(path))
+        } else { throw CocoaError(.fileWriteInvalidFileName) }
         for name in names.dropLast() {
             path += name
             pinned.append(try Self.pin(path))

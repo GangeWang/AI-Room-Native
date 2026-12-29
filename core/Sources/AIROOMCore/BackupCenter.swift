@@ -17,7 +17,7 @@ import Foundation
     private let fileAccess: any ScopedFileAccess
     private let report: @MainActor (BackupReport) -> Void
     /// Change observers and completion reports run synchronously on either host.
-    private(set) var isRestoring = false
+    package private(set) var isRestoring = false
 
     public init(state: ArchiveState, drafts: ChatDraftBook, fileAccess: (any ScopedFileAccess)? = nil,
                 report: @escaping @MainActor (BackupReport) -> Void) {

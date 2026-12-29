@@ -1,0 +1,13 @@
+platform	suite	total	pass	fail	skip	file	log_sha256
+mac	root	2296	2279	0	17	final-mac-full.log	b62af65a52d7bb34ce1c8ae5ab069a77abc493f44eb4ea713be4fef876a7fdf7
+mac	files	42	42	0	0	final-mac-files.log	737f853a544c28ecca0154255c6b5684129d185ad0e4d6d008611be6613f1cbd
+mac	crypto	4	4	0	0	final-mac-crypto.log	98e92753bf8383c4ff8d958939dd39de1c3d9ef796657c74ce8406396645f98d
+linux	root	1737	1728	0	9	final-linux-full.log	f130916c7a5137857e2f25179546250f44c9ebfa6ee0bb6492f286daca92fee7
+linux	files	42	42	0	0	final-linux-files.log	4fabaae7ac8ee490ad51d0dab8ecf11b4d442d9faf571f97f593144819426aae
+linux	crypto	4	4	0	0	final-linux-crypto.log	6ea6af908081ba894ad0b9b0b09c4eef54048c2973959b1eac9088f009e39ec4
+windows	root	2286	2277	0	9	rechecked/main-test.txt	cf2916ab9e58a51545b2462a98f6e8c260f400afb45015e02e703011b4c203bc
+windows	files	59	59	0	0	rechecked/AIROOMFiles-test.txt	bb4ffca096bb28e044635df12bd7fd6d55e42099d8a3adedda8d0d639eede696
+windows	crypto	4	4	0	0	rechecked/AIROOMCrypto-test.txt	18cc127ea0f2f2f93af97b58dd011d34bf09c6b8e6800ef579ed9297142ed908
+windows	client	151	151	0	0	rechecked/client.trx	d9bef0966cf80a0e9fdff38f9d88faa0545419f95383b19cd29c9807e88e9d23
+windows	checker	18	18	0	0	rechecked-checker.log	15ff4dc6d70493cfd5a43daccb14e9710b0d138a77c3e2affd0858d4b65c20dd
+windows	legacy	302	302	0	0	legacy2/offline.trx	a6d0d6472866fa547e061ca695414aed962b3c2d9a20c5f5a3934cd8a05b4c3b

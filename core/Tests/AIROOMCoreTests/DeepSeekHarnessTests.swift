@@ -85,12 +85,14 @@ final class DeepSeekHarnessTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let record = dir.appendingPathComponent("record.txt")
+        let patchPath = dir.appendingPathComponent("patch-path.txt")
         var script = dir.appendingPathComponent("dsh")
         let source = """
         #!/bin/sh
         input=$(cat)
         printf '%s\\n' "$*" > '\(record.path)'
         printf 'mode=%s\\n' "$DSH_PERMISSION_MODE" >> '\(record.path)'
+        printf '%s' "$4" > '\(patchPath.path)'
         printf 'patch=' >> '\(record.path)'; cat "$4" >> '\(record.path)'
         echo '{"type":"session","sessionId":"session-42","cwd":"/tmp"}'
         echo '{"type":"status","phase":"turn_start","turn":1}'
@@ -113,9 +115,13 @@ final class DeepSeekHarnessTests: XCTestCase {
         XCTAssertTrue(recorded.contains("--json -"))
         XCTAssertTrue(recorded.contains("mode=workspace-write"))
         XCTAssertTrue(recorded.contains(#"model: "deepseek-v4-pro""#))
-        // The per-run overlay is removed afterwards.
-        let leftovers = try FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory()).filter { $0.hasPrefix("airoom-dsh-") }
-        XCTAssertTrue(leftovers.isEmpty)
+        // Only this invocation's overlay belongs to the test. Other sessions
+        // and legacy airoom-dsh-slot-* hints can share the same temp folder.
+        let path = try String(contentsOf: patchPath, encoding: .utf8)
+        let overlay = URL(fileURLWithPath: path)
+        XCTAssertTrue(overlay.lastPathComponent.hasPrefix("airoom-dsh-"))
+        XCTAssertEqual(overlay.pathExtension, "yml")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
     }
 
     func testImagesArePreventedForDeepSeek() async throws {
@@ -146,12 +152,24 @@ final class DeepSeekHarnessTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         try Data("x".utf8).write(to: dir.appendingPathComponent("project/a.txt"))
         var script = dir.appendingPathComponent("dsh")
+        #if os(Windows)
+        // Git Bash may print the same directory as /tmp or /c/…/Temp.
+        // Ask the child for its actual Windows path, including for the cleanup check.
+        let source = """
+        #!/usr/bin/python3 -I
+        import json, os, sys
+        sys.stdin.read()
+        print(json.dumps({"type":"session","sessionId":"s","cwd":os.getcwd()}))
+        print(json.dumps({"type":"final","text":os.getcwd()}))
+        """
+        #else
         let source = """
         #!/bin/sh
         cat > /dev/null
         echo '{"type":"session","sessionId":"s","cwd":"/tmp"}'
         echo "{\\"type\\":\\"final\\",\\"text\\":\\"$(pwd -P)\\"}"
         """
+        #endif
         try Data(source.utf8).write(to: script)
         script = try TestProgram.startable(script)
         let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())

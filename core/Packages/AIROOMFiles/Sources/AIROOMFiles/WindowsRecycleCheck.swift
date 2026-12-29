@@ -11,6 +11,11 @@ public struct WindowsRecycleFailure: Error, Equatable, Sendable {
 
     public let reason: Reason
     public let path: String
+
+    public init(reason: Reason, path: String) {
+        self.reason = reason
+        self.path = path
+    }
 }
 
 /// Recycling must remain reversible in Explorer, which does not use the same

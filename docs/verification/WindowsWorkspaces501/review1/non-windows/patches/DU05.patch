@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/CLIExecutors.swift
++++ b/core/Sources/AIROOMCore/CLIExecutors.swift
+@@ -178,3 +178,3 @@
+         return CLICopy(deepSeekKey: key, release: { [self] in
+-            lock.withLock { _ = active.remove(key) }
++            lock.withLock { _ = active.contains(key) }
+         })

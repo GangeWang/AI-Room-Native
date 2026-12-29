@@ -1,0 +1,4 @@
+filter	source	note
+FullyQualifiedName!~ZCodeAppServerLiveTests	legacy504r2f.cmd	由 .NET 離線命令排除，沒有當成已執行或跳過
+FullyQualifiedName!~ProjectFlowLiveTests	legacy504r2f.cmd	由 .NET 離線命令排除，沒有當成已執行或跳過
+FullyQualifiedName!~RoundtableLiveTests	legacy504r2f.cmd	由 .NET 離線命令排除，沒有當成已執行或跳過

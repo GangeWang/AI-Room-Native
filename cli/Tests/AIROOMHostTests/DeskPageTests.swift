@@ -1,4 +1,7 @@
-import AIROOMCore
+@testable import AIROOMCore
+#if os(Windows)
+import AIROOMFiles
+#endif
 @testable import AIROOMHostKit
 import AIROOMIdentity
 import Foundation
@@ -320,102 +323,96 @@ final class DeskPageTests: XCTestCase {
         try await bench.wait("done") { bench.value("isBusy") as? Bool == false && bench.object("changes")["canUndo"] as? Bool == true }
     }
 
+    private var copyDirectory: URL {
+        WorkspacePaths.folder(bench.data.appendingPathComponent("desk/copies", isDirectory: true), SampleTestCase.id(1))
+    }
+
     #if os(Windows)
-    func testOnlyASecondCurrentConfirmationCanDiscardAfterARealRecycleRefusal() async throws {
-        var state = Self.state(Self.exchange)
-        state.settings.language = .english
-        bench = try await DeskBench(state)
+    func testDiscardRecyclesLongCopyAndUndoSnapshotWithoutAPermanentDeletionCommand() async throws {
+        bench = try await DeskBench(Self.state(Self.exchange))
         let source = try original()
         try await round(in: source)
         let topic = try XCTUnwrap(bench.object("topic")["id"] as? String)
-        let copy = bench.data.appendingPathComponent("desk/copies/\(SampleTestCase.id(1))", isDirectory: true)
+        let copy = copyDirectory
         let work = copy.appendingPathComponent("work", isDirectory: true)
         let note = work.appendingPathComponent("index.html")
         let before = try Data(contentsOf: note)
         let remove = try WindowsRecyclePageTests.addOversizedOutput(in: work)
         defer { remove() }
-        func ask() async throws -> String {
-            let response = try await bench.desk("discardReviewed", ["topic": topic])
-            XCTAssertEqual(response["discarded"] as? Bool, false)
-            let question = try XCTUnwrap(response["question"] as? [String: Any])
-            let message = try XCTUnwrap(question["message"] as? String)
-            XCTAssertTrue(message.contains(copy.path.replacingOccurrences(of: "/", with: "\\")), message)
-            XCTAssertTrue(message.contains("too long"), message)
-            return try XCTUnwrap(question["number"] as? String)
-        }
-        try await bench.refused("discard", ["topic": topic], code: "failed")
-        try await bench.refused("discardReviewed", ["topic": topic, "erase": true], code: "comparisonChanged")
-        let first = try await ask()
-        let cancelled = try await bench.desk("discardReviewed", ["topic": topic, "confirmation": first, "erase": false])
-        XCTAssertEqual(cancelled["discarded"] as? Bool, false)
-        try await bench.refused("discardReviewed", ["topic": topic, "confirmation": first, "erase": true], code: "comparisonChanged")
+        let build = work.appendingPathComponent(".build", isDirectory: true)
+        let deep = try XCTUnwrap(TransactionFiles().children(of: build).first)
+        XCTAssertGreaterThanOrEqual(deep.path.utf16.count, 262)
+        let bin = WorkspaceRecycleBin(root: bench.data)
+        try await bench.refused("discardReviewed", ["topic": topic], code: "unknownCall")
+        try await bench.refused("discardReviewed", ["topic": topic, "confirmation": UUID().uuidString, "erase": true],
+                                code: "unknownCall")
+        try await bench.refused("discard", ["topic": UUID().uuidString], code: "comparisonChanged")
+        XCTAssertTrue(try bin.contents().isEmpty)
         XCTAssertEqual(try Data(contentsOf: note), before)
         XCTAssertEqual(bench.object("changes")["canUndo"] as? Bool, true)
-        let during = try await ask()
-        do {
-            let close = try WindowsRecyclePageTests.watch(work)
-            defer { close() }
-            do {
-                _ = try await bench.desk("discardReviewed", ["topic": topic, "confirmation": during, "erase": true])
-                XCTFail("The copy became busy while deciding")
-            } catch let error as HostError {
-                XCTAssertTrue(error.message.contains("in use") && error.message.contains("Close"), error.message)
-                XCTAssertTrue(error.message.contains(copy.path.replacingOccurrences(of: "/", with: "\\")), error.message)
-            }
-        }
-        XCTAssertEqual(try Data(contentsOf: note), before)
-        let second = try await ask()
-        XCTAssertNotEqual(second, first)
-        try await bench.refused("discardReviewed", ["topic": UUID().uuidString, "confirmation": second, "erase": true],
-                                code: "comparisonChanged")
-        let third = try await ask()
+
+        // The most recent files, including ignored build output, must still be recoverable.
         let newer = Data("Edited during the question".utf8)
         try newer.write(to: note)
-        do {
-            _ = try await bench.desk("discardReviewed", ["topic": topic, "confirmation": third, "erase": true])
-            XCTFail("A changed task copy needs a new decision")
-        } catch let error as HostError {
-            XCTAssertEqual(error.code, "failed")
-            XCTAssertTrue(error.message.contains("Compare it again"), error.message)
-        }
-        try await bench.refused("discardReviewed", ["topic": topic, "confirmation": third, "erase": true], code: "comparisonChanged")
-        XCTAssertEqual(try Data(contentsOf: note), newer)
-        XCTAssertEqual(bench.object("changes")["canUndo"] as? Bool, true)
-        let approved = try await ask()
-        let confirmed = try await bench.desk("discardReviewed", ["topic": topic, "confirmation": approved, "erase": true])
-        XCTAssertEqual(confirmed["discarded"] as? Bool, true)
-        XCTAssertNil(confirmed["question"])
+        let answer = try await bench.desk("discard", ["topic": topic])
+        XCTAssertNil(answer["question"])
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        let items = try bin.contents()
+        let saved = try XCTUnwrap(items.first { $0.original.path == copy.path })
+        let snapshot = WorkspacePaths.folder(bench.data.appendingPathComponent("desk/rounds"), SampleTestCase.id(1))
+        XCTAssertTrue(items.contains { $0.original.path == snapshot.path && $0.canRestore })
+        XCTAssertTrue(saved.canRestore)
+        XCTAssertEqual(try Data(contentsOf: saved.location.appendingPathComponent("work/index.html")), newer)
+        try await bench.refused("discardReviewed", ["topic": topic, "confirmation": saved.id.uuidString, "erase": true],
+                                code: "unknownCall")
+        try bin.restore(saved.id)
+        XCTAssertEqual(try Data(contentsOf: note), newer)
+        XCTAssertEqual(try TransactionFiles().entry(at: deep)?.kind, .directory)
         XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("index.html")), Data("<h1>茶</h1>\n".utf8))
     }
 
-    func testRecycleRefusalKeepsTheReviewedDeskCopyAndTheDiscardAction() async throws {
+    func testBusyFileWinsOverLongPathAndDiscardCanRetryAfterRelease() async throws {
         var state = Self.state(Self.exchange)
         state.settings.language = .english
-        bench = try await DeskBench(state, useSystemTrash: true)
+        bench = try await DeskBench(state)
         let source = try original()
         try await round(in: source)
-        let copy = bench.data.appendingPathComponent("desk/copies/\(SampleTestCase.id(1))", isDirectory: true)
-        let note = copy.appendingPathComponent("work/index.html")
+        let copy = copyDirectory
+        let work = copy.appendingPathComponent("work", isDirectory: true)
+        let note = work.appendingPathComponent("index.html")
         let expected = "“\(copy.path.replacingOccurrences(of: "/", with: "\\"))”"
         let before = try Data(contentsOf: note)
-        let close = try WindowsRecyclePageTests.hold(note)
-        defer { close() }
+        let remove = try WindowsRecyclePageTests.addOversizedOutput(in: work)
+        defer { remove() }
         let topic = try XCTUnwrap(bench.object("topic")["id"] as? String)
-        try await bench.refused("discardReviewed", ["topic": topic], code: "failed")
-        for _ in 0..<2 {
-            do {
-                _ = try await bench.desk("discard")
-                XCTFail("Must report a refusal, not acknowledge a discard")
-            } catch let error as HostError {
-                XCTAssertEqual(error.code, "failed")
-                XCTAssertTrue(error.message.contains(expected), error.message)
-                XCTAssertTrue(error.message.contains("in use") && error.message.contains("try again"), error.message)
+        let bin = WorkspaceRecycleBin(root: bench.data)
+        do {
+            let close = try WindowsRecyclePageTests.hold(note)
+            defer { close() }
+            for _ in 0..<2 {
+                do {
+                    _ = try await bench.desk("discard", ["topic": topic])
+                    XCTFail("Must report a refusal, not acknowledge a discard")
+                } catch let error as HostError {
+                    XCTAssertEqual(error.code, "failed")
+                    XCTAssertTrue(error.message.contains(expected), error.message)
+                    XCTAssertTrue(error.message.contains("in use") && error.message.contains("try again"), error.message)
+                    XCTAssertFalse(error.message.contains("too long"), error.message)
+                    XCTAssertFalse(error.message.contains("permanently"), error.message)
+                }
+                XCTAssertTrue(try bin.contents().isEmpty)
+                XCTAssertEqual(try Data(contentsOf: note), before)
+                XCTAssertEqual(bench.object("changes")["count"] as? Int, 3)
+                XCTAssertEqual(bench.object("changes")["canUndo"] as? Bool, true)
+                XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("index.html")), Data("<h1>茶</h1>\n".utf8))
             }
-            XCTAssertEqual(try Data(contentsOf: note), before)
-            XCTAssertEqual(bench.object("changes")["count"] as? Int, 3)
-            XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("index.html")), Data("<h1>茶</h1>\n".utf8))
         }
+        try await bench.desk("discard", ["topic": topic])
+        let saved = try XCTUnwrap(bin.contents().first { $0.original.path == copy.path })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertEqual(try Data(contentsOf: saved.location.appendingPathComponent("work/index.html")), before)
+        try bin.restore(saved.id)
+        XCTAssertEqual(try Data(contentsOf: note), before)
     }
 
     private func skipOnlyDeletion(language: InterfaceLanguage, session: String?) async throws -> String {
@@ -605,7 +602,12 @@ final class DeskPageTests: XCTestCase {
     // MARK: Recovery
 
     private func leaveRecord(_ text: String) throws -> URL {
-        let round = bench.data.appendingPathComponent("desk/rounds/\(SampleTestCase.id(1).uuidString)", isDirectory: true)
+        let rounds = bench.data.appendingPathComponent("desk/rounds", isDirectory: true)
+        #if os(Windows)
+        let round = try WorkspacePaths.resolve(rounds, SampleTestCase.id(1), reserve: true)
+        #else
+        let round = WorkspacePaths.folder(rounds, SampleTestCase.id(1))
+        #endif
         try FileManager.default.createDirectory(at: round, withIntermediateDirectories: true)
         let record = round.appendingPathComponent("undo.json")
         try Data(text.utf8).write(to: record)
@@ -637,7 +639,7 @@ final class DeskPageTests: XCTestCase {
         try await open(saved)
         let folder = try original()
         try await round(in: folder)
-        let copy = bench.data.appendingPathComponent("desk/copies/\(SampleTestCase.id(1).uuidString)/work")
+        let copy = copyDirectory.appendingPathComponent("work")
         let extra = copy.appendingPathComponent(".env")
         // Stabilize the synthetic message IDs and dates before the host produces the samples.
         var topic = bench.host.archive.conversations[0]
@@ -800,7 +802,7 @@ final class DeskPageTests: XCTestCase {
         try await open(Self.state(Self.exchange))
         let folder = try original()
         try await round(in: folder)
-        let copy = bench.data.appendingPathComponent("desk/copies/\(SampleTestCase.id(1).uuidString)")
+        let copy = copyDirectory
         let baseline = copy.appendingPathComponent("baseline"), saved = bench.root.appendingPathComponent("saved")
         try FileManager.default.moveItem(at: baseline, to: saved)
         try await bench.desk("look")

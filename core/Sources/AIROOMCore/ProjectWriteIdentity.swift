@@ -38,7 +38,7 @@ struct ProjectWriteIdentity: Codable, Equatable {
     }
 
     func validate(_ folder: URL, journal: URL, files: any ProjectWriteFiles = TransactionFiles()) throws {
-        guard journal.deletingLastPathComponent().lastPathComponent == round.uuidString,
+        guard try WorkspacePaths.matches(journal.deletingLastPathComponent(), round),
               try matches(Self(folder, round: round, files: files)) else { throw WorkspaceError.unsafeFile(folder.path) }
     }
 

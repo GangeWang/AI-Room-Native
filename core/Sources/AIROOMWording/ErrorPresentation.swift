@@ -43,6 +43,14 @@ package struct ErrorPresentation: BilingualPresentation {
     #endif
 
     private func backup(_ error: LocalBackupError) -> String {
+        #if os(Windows)
+        // Format this typed error here. A caller may be preserving a literal
+        // path in the rest of the report, including words such as "this Mac".
+        if case .externalBackupTooLarge(let limit) = error {
+            return pick("外部備份超過 \(limit) MiB。若為這台電腦建立的備份，請從本機備份清單開啟。",
+                        "This external backup is over \(limit) MiB. If it was made on this computer, open it from the local backup list.")
+        }
+        #endif
         guard language == .english else {
             return switch error {
             case .couldNotPreserveCurrentState(let reason): LocalBackupError.couldNotPreserveCurrentState(failure(reason)).localizedDescription

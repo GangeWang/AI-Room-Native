@@ -102,7 +102,7 @@ final class HostWordsTests: SampleTestCase {
             let reasons: [(RecycleFailure.Reason, String, String)] = [
                 (.pathTooLong, "路徑太長", "too long"),
                 (.unsafeName, "原名", "original name"),
-                (.unavailable, "無法回收", "could not be recycled"),
+                (.unavailable, "無法移到", "could not be moved"),
                 (.accessDenied, "拒絕存取", "denied access")
             ]
             for (reason, zh, en) in reasons {
@@ -112,6 +112,7 @@ final class HostWordsTests: SampleTestCase {
                 let notice = words.desk(.snapshots(after: nil, result: result))
                 XCTAssertFalse(notice.isProblem)
                 XCTAssertTrue(notice.text.contains(english ? en : zh), notice.text)
+                XCTAssertTrue(notice.text.contains(english ? "AI Room Trash" : "AI Room 回收區"), notice.text)
                 XCTAssertTrue(notice.text.contains(english ? "no longer used for undo" : "不再用於撤銷"), notice.text)
                 XCTAssertEqual(notice.text.components(separatedBy: path).count, 2, notice.text)
                 XCTAssertFalse(notice.text.contains(english ? "try again" : "重試"), notice.text)
@@ -129,9 +130,9 @@ final class HostWordsTests: SampleTestCase {
         let kept = named.appendingPathComponent("kept")
         let result = DeskWorkspace.DiscardResult(trashedSnapshots: [old], remainingSnapshots: [kept])
         #if os(Windows)
-        let desk = try DeskWorkspace(root: named)
+        let desk = try WorkspaceRecyclePolicy.desk(in: named)
         let topic = UUID()
-        let round = named.appendingPathComponent("rounds/\(topic)", isDirectory: true)
+        let round = try WorkspacePaths.resolve(desk.root.appendingPathComponent("rounds"), topic, reserve: true)
         try FileManager.default.createDirectory(at: round, withIntermediateDirectories: true)
         let busy = round.appendingPathComponent("busy")
         try Data("held".utf8).write(to: busy)
@@ -154,12 +155,6 @@ final class HostWordsTests: SampleTestCase {
             #if os(Windows)
             XCTAssertTrue(partial.text.contains(failure.path))
             XCTAssertTrue(words.desk(.failure(failure)).text.contains(failure.path))
-            let remainder = WorkspaceStaging.IncompleteDiscard(path: kept.path)
-            let incomplete = words.desk(.failure(remainder))
-            XCTAssertTrue(incomplete.isProblem)
-            XCTAssertTrue(incomplete.text.contains(kept.path))
-            XCTAssertTrue(incomplete.text.contains(language == .english ? "remaining files" : "剩餘內容"))
-            XCTAssertTrue(incomplete.text.contains(language == .english ? "manually" : "自行移除"))
             var refused = DeskWorkspace.DiscardResult(trashedSnapshots: [], remainingSnapshots: [round])
             refused.refusals[round] = failure
             let notice = words.desk(.snapshots(after: nil, result: refused))
@@ -169,16 +164,76 @@ final class HostWordsTests: SampleTestCase {
             let project = try XCTUnwrap(words.notice(.project(.movingCopiesFailed(failure))))
             XCTAssertTrue(project.isProblem)
             XCTAssertTrue(project.text.contains(failure.path), project.text)
+            let destination = language == .english ? "AI Room Trash" : "AI Room 回收區"
+            XCTAssertTrue(project.text.contains(destination), project.text)
+            let generic = try XCTUnwrap(words.notice(.project(.movingCopiesFailed(CommandWorktreeError.gitDirectoryTooLong(failure.path)))))
+            XCTAssertTrue(generic.text.contains(destination), generic.text)
+            XCTAssertTrue(generic.text.contains(failure.path), generic.text)
+            let recovery = words.desk(.recovery(DeskRecoveryResult(outcome: .cleanupIncomplete, language: language)))
+            XCTAssertTrue(recovery.text.contains(destination), recovery.text)
             #endif
             XCTAssertTrue(partial.text.components(separatedBy: "\n").contains(moved.path))
             for notice in [partial, words.desk(.snapshots(after: nil, result: result))] {
                 let lines = notice.text.components(separatedBy: "\n")
                 XCTAssertTrue(lines.contains(old.path))
                 XCTAssertTrue(lines.contains(kept.path))
-                XCTAssertTrue(lines.first?.contains(language == .english ? "Recycle Bin" : "資源回收筒") == true)
+                XCTAssertTrue(lines.first?.contains(language == .english ? "AI Room Trash" : "AI Room 回收區") == true)
             }
         }
     }
+
+    func testCommandRoomLogsKeepTheActualTrashDestinationWhenTheLanguageChanges() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("room-words-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = #"E:\this Mac\移到垃圾桶\資源回收筒\to Trash\Recycle Bin\茶🍵 %@"#
+        let records: [(String, String)] = [
+            ("WIP 區和房間的 git 資料已移到垃圾桶。", "The worktree and the room's git data are in the Trash."),
+            ("工作樹和房間的 Git 資料已移到 AI Room 回收區。", "The worktree and the room’s Git data are in AI Room Trash."),
+            ("工作樹已移到資源回收筒。請先將它還原到「\(path)」，再重試清理。",
+             "The worktree is already in the Recycle Bin. Restore it to “\(path)” before retrying cleanup."),
+            ("工作樹已移到 AI Room 回收區。請先到「設定」將它還原到「\(path)」，再重試清理。",
+             "The worktree is in AI Room Trash. In Settings, restore it to “\(path)” before retrying cleanup.")
+        ]
+        for language in [InterfaceLanguage.zhTW, .english] {
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            let words = HostWords(host)
+            for (zh, en) in records {
+                let current = language == .english ? en : zh
+                for saved in [zh, en] {
+                    let entry = CommandEntry(kind: .system, body: saved)
+                    let reopened = try JSONDecoder().decode(CommandEntry.self, from: JSONEncoder().encode(entry))
+                    XCTAssertEqual(words.commandLine(reopened, of: nil), current)
+                    XCTAssertEqual(words.commandLine(CommandEntry(kind: .owner, body: saved), of: nil), saved)
+                    let header = CommandLogText.delivered.text("topic", "1234abcd", english: false)
+                    let report = CommandEntry(kind: .system, body: header + "\n" + saved)
+                    let shown = CommandLogText.delivered.text("topic", "1234abcd", english: language == .english)
+                    XCTAssertEqual(words.commandLine(report, of: nil), shown + "\n" + current)
+                }
+            }
+        }
+    }
+
+    #if os(Windows)
+    func testWorkingCopyLengthExplainsCharactersWithoutTranslatingTheFileName() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-length-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let name = #"E:\this Mac\to Trash\茶🍵"#
+        for language in [InterfaceLanguage.zhTW, .english] {
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            for count in [1, 3] {
+                let text = HostWords(host).error(WindowsCopyBudget(file: name, excess: count))
+                let expected = language == .english ? (count == 1 ? "1 character too long" : "3 characters too long") : "\(count) 個字元"
+                XCTAssertTrue(text.contains(expected), text)
+                XCTAssertTrue(text.hasSuffix(name), text)
+                XCTAssertFalse(text.contains("UTF-16"), text)
+            }
+        }
+    }
+    #endif
 
     func testTheGitDirectoryWarningNamesThePathAndExplainsTheDeletionRisk() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-words-\(UUID())", isDirectory: true)
@@ -219,7 +274,9 @@ final class HostWordsTests: SampleTestCase {
             ]
             for report in reports {
                 let text = try XCTUnwrap(words.notice(report)?.text, "\(report)")
-                XCTAssertNil(text.range(of: "Mac|Trash|垃圾桶|Terminal|終端機|Keychain|\\.app\\b", options: .regularExpression), text)
+                // Only the exact name of the app's own area is appropriate.
+                let other = text.replacingOccurrences(of: "\\bAI Room Trash\\b", with: "", options: .regularExpression)
+                XCTAssertNil(other.range(of: "Mac|Trash|垃圾桶|Recycle Bin|資源回收筒|Terminal|終端機|Keychain|\\.app\\b", options: .regularExpression), text)
             }
             for program in [Executor.claude, .codex, .antigravity] {
                 for text in [words.connection(program), words.setupNote(program)] + [OfficialCLIStatus.notLoggedIn, .notConfirmed, .missingExecutable].map({ words.signIn($0, program) }) {

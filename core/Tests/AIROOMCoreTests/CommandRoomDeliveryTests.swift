@@ -166,6 +166,20 @@ final class CommandRoomDeliveryTests: XCTestCase {
     }
 
     #if os(Windows)
+    /// Reproduce #487's two Explorer checks without sending any test data to
+    /// the shell. Old receipts still require the same cleanup/review defenses,
+    /// even though the default private bin no longer refuses long children.
+    private func legacyChecks(_ workspace: RoomWorkspace) -> @Sendable (URL) throws -> Void {
+        { first in
+            XCTAssertEqual(first.path, workspace.work.path)
+            let trash = SystemTrash()
+            try trash.checkForRecycle(workspace.work)
+            try trash.checkForRecycle(workspace.gitDirectory)
+            XCTFail("This fixture must reproduce the original shell refusal.")
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
     private func longWorktreeFolder(_ length: Int, in parent: URL) throws -> URL {
         let units = length - parent.path.utf16.count - 1
         guard (2...255).contains(units) else { throw CocoaError(.fileWriteInvalidFileName) }
@@ -297,7 +311,7 @@ final class CommandRoomDeliveryTests: XCTestCase {
         }
     }
 
-    func testLongWorktreeRootReportsTheOriginalBeforeGitLaunchCanFail() async throws {
+    func testLongWorktreeRootReportsTheGitLimitBeforeAnyRetirement() async throws {
         let (room, workspace) = try await makeRoom()
         let tree = CommandWorktree()
         let delivery = CommandRoomDelivery(worktree: tree)
@@ -317,21 +331,23 @@ final class CommandRoomDeliveryTests: XCTestCase {
                 let plan = try await delivery.plan(for: room, workspace: deep)
                 XCTAssertEqual(plan.head, room.head)
                 XCTAssertTrue(plan.uncommitted.isEmpty && plan.ignored.isEmpty)
-            } else {
                 do {
-                    _ = try await delivery.preview(for: room, workspace: deep)
-                    XCTFail("An unreadable Git status must not become a preview at \(length).")
+                    try await tree.retireWorkspace(deep, expectedHead: room.head, moveAside: legacyChecks(deep))
+                    XCTFail("The legacy Explorer policy must still reject a \(length)-unit directory.")
                 } catch let error as RecycleFailure {
                     XCTAssertEqual(error.reason, .pathTooLong)
                     XCTAssertEqual(error.path, WindowsRecycleFixture.path(folder))
                 }
-            }
-            do {
-                try await tree.retireWorkspace(deep, expectedHead: room.head)
-                XCTFail("The original worktree must stay at \(length).")
-            } catch let error as RecycleFailure {
-                XCTAssertEqual(error.reason, .pathTooLong)
-                XCTAssertEqual(error.path, WindowsRecycleFixture.path(folder))
+            } else {
+                let expected = CommandWorktreeError.gitDirectoryTooLong(WindowsRecycleFixture.path(folder))
+                do {
+                    _ = try await delivery.preview(for: room, workspace: deep)
+                    XCTFail("An unreadable Git status must not become a preview at \(length).")
+                } catch let error as CommandWorktreeError { XCTAssertEqual(error, expected) }
+                do {
+                    try await tree.retireWorkspace(deep, expectedHead: room.head)
+                    XCTFail("The original worktree must stay at \(length).")
+                } catch let error as CommandWorktreeError { XCTAssertEqual(error, expected) }
             }
             XCTAssertEqual(try WindowsRecycleFixture.read(folder.appendingPathComponent(note)), bytes)
             let originalHead = try await tree.head(of: workspace)
@@ -426,7 +442,8 @@ final class CommandRoomDeliveryTests: XCTestCase {
         let path = try WindowsRecycleFixture.makeLongFile(in: workspace.gitDirectory)
         let pulls = StandInPullRequests()
         let sender = CommandRoomDelivery(pullRequests: pulls)
-        room.delivery = try await sender.deliver(room, workspace: workspace, push: false, openPullRequest: false, title: "", body: "")
+        room.delivery = try await sender.deliver(room, workspace: workspace, push: false, openPullRequest: false,
+                                                 title: "", body: "", moveAside: legacyChecks(workspace))
         room.status = .finished
         XCTAssertTrue(room.isRetryingRecycle)
         try WindowsRecycleFixture.remove(path)
@@ -523,7 +540,8 @@ final class CommandRoomDeliveryTests: XCTestCase {
                                                        expectedHead: XCTUnwrap(room.head))
         let pulls = StandInPullRequests()
         let sender = CommandRoomDelivery(pullRequests: pulls)
-        let refusal = try await sender.deliver(room, workspace: workspace, push: push, openPullRequest: push, title: "T", body: "")
+        let refusal = try await sender.deliver(room, workspace: workspace, push: push, openPullRequest: push,
+                                               title: "T", body: "", moveAside: legacyChecks(workspace))
         XCTAssertEqual(refusal.pushed, push)
         XCTAssertNotNil(refusal.worktreeMove)
         XCTAssertTrue(refusal.problems.last?.contains("整個移到") == true, "\(refusal.problems)")
@@ -643,7 +661,8 @@ final class CommandRoomDeliveryTests: XCTestCase {
         var room = initial
         let long = try WindowsRecycleFixture.makeLongFile(in: workspace.gitDirectory)
         let sender = CommandRoomDelivery(pullRequests: StandInPullRequests())
-        room.delivery = try await sender.deliver(room, workspace: workspace, push: true, openPullRequest: true, title: "T", body: "")
+        room.delivery = try await sender.deliver(room, workspace: workspace, push: true, openPullRequest: true,
+                                                 title: "T", body: "", moveAside: legacyChecks(workspace))
         room.status = .finished
         XCTAssertTrue(room.delivery?.problems.last?.contains("路徑太長") == true)
         try WindowsRecycleFixture.remove(long)
@@ -692,7 +711,7 @@ final class CommandRoomDeliveryTests: XCTestCase {
         let long = try WindowsRecycleFixture.makeLongFile(in: workspace.gitDirectory)
         let before = try Data(contentsOf: workspace.work.appendingPathComponent("notes.md"))
         let outcome = try await sender.deliver(room, workspace: workspace, push: true,
-                                               openPullRequest: true, title: "T", body: "b")
+                                               openPullRequest: true, title: "T", body: "b", moveAside: legacyChecks(workspace))
         XCTAssertTrue(outcome.pushed)
         XCTAssertFalse(outcome.retired)
         XCTAssertEqual(outcome.recyclePending, true)

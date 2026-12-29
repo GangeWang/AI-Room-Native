@@ -218,8 +218,8 @@ final class DeskRecovery {
         guard Set(digests.keys) == Set(frozenItems(record, transaction).map(\.lastPathComponent)) else { return false }
         let stage = journal.deletingLastPathComponent()
         let paths = Set(reported.map(\.path))
-        guard stage.lastPathComponent == round.uuidString, record.edits.allSatisfy({ paths.contains($0.path) }) else { return false }
-        let staging = WorkspaceStaging(reading: stage.deletingLastPathComponent(), copies: copies)
+        guard try WorkspacePaths.matches(stage, round), record.edits.allSatisfy({ paths.contains($0.path) }) else { return false }
+        let staging = WorkspaceStaging(reading: stage.deletingLastPathComponent(), copies: copies, shortNames: true)
         return try staging.matchesFirstWrite(id: round, original: folder, reported: reported, files: files) { target, work in
             for edit in fileEdits(record, transaction) {
                 guard let after = edit.after else {

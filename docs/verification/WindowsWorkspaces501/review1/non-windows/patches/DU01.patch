@@ -1,0 +1,6 @@
+--- a/core/Sources/AIROOMCore/WorkspaceStaging.swift
++++ b/core/Sources/AIROOMCore/WorkspaceStaging.swift
+@@ -263,2 +263,3 @@
+             for path in approved.keys.sorted() {
++                if path.utf16.count == 180 { continue }
+                 try checkCancellation()

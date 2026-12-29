@@ -190,7 +190,7 @@ final class WindowsDownloadUndoTests: XCTestCase {
         try desk().apply(topic: id, original: source.path)
         // An absent current file alone would also appear to undo correctly.
         // The next Apply must no longer consider this name our addition.
-        let versions = try DeskWrittenVersions(round: workspace.root.appendingPathComponent("rounds/\(id.uuidString)"),
+        let versions = try DeskWrittenVersions(round: workspace.roundDirectory(id),
                                                baseline: workspace.staging.baselineDirectory(id), copies: WorkspaceCopies())
         XCTAssertEqual(versions.paths, ["keep.txt"])
         XCTAssertTrue(versions.added.isEmpty)
@@ -310,7 +310,7 @@ final class WindowsDownloadUndoTests: XCTestCase {
     func testDownloadReceiptRequiresAnAdditionWithAnInstalledCopy() throws {
         let installed = try renameOnDesk(editSibling: true)
         let workspace = try desk()
-        let round = workspace.root.appendingPathComponent("rounds/\(id.uuidString)")
+        let round = workspace.roundDirectory(id)
         let written = round.appendingPathComponent("written")
         let manifest = written.appendingPathComponent("added-downloads.json")
         let receipts = try Data(contentsOf: manifest)
@@ -342,7 +342,7 @@ final class WindowsDownloadUndoTests: XCTestCase {
         try set(hidden, on: old)
         let installed = try renameOnDesk()
         try unblock(installed)
-        let written = try desk().root.appendingPathComponent("rounds/\(id.uuidString)/written")
+        let written = try desk().roundDirectory(id).appendingPathComponent("written")
         let saved = written.appendingPathComponent("current/installer.txt")
         try unblock(saved)
         // A damaged receipt could match the bytes of an unmarked snapshot.
@@ -401,7 +401,7 @@ final class WindowsDownloadUndoTests: XCTestCase {
         let hidden = DWORD(FILE_ATTRIBUTE_HIDDEN)
         try set(hidden, on: installed)
         let workspace = try desk()
-        let current = workspace.root.appendingPathComponent("rounds/\(id.uuidString)/written/current/installer.txt")
+        let current = workspace.roundDirectory(id).appendingPathComponent("written/current/installer.txt")
         try set(hidden, on: current)
         let baseline = workspace.staging.baselineDirectory(id).appendingPathComponent("installer.txt")
         try set(hidden, on: baseline)
@@ -480,7 +480,7 @@ final class WindowsDownloadUndoTests: XCTestCase {
         let work = workspace.staging.workingDirectory(id), baseline = workspace.staging.baselineDirectory(id)
         let name = "installer.txt"
         try fm.removeItem(at: work.appendingPathComponent(name))
-        let versions = try DeskWrittenVersions(round: workspace.root.appendingPathComponent("rounds/\(id.uuidString)"),
+        let versions = try DeskWrittenVersions(round: workspace.roundDirectory(id),
                                                baseline: baseline, copies: copies)
         let edit = WorkspaceDirectory.Edit(path: name, before: baseline.appendingPathComponent(name), after: nil)
         let plan = try DeletionPlan([edit], for: id, work: work, destination: source, review: DeletionReview(),
@@ -670,7 +670,7 @@ final class WindowsDownloadUndoTests: XCTestCase {
 
     func testAdditionWithoutMarkReceiptCannotAuthorizeDeletingAMarkedFile() throws {
         let installed = try renameOnDesk()
-        let written = try desk().root.appendingPathComponent("rounds/\(id.uuidString)/written")
+        let written = try desk().roundDirectory(id).appendingPathComponent("written")
         try fm.removeItem(at: written.appendingPathComponent("added-downloads.json"))
         XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path)) {
             XCTAssertEqual(($0 as? WindowsUndoRefusal)?.reason, .streams)
@@ -918,7 +918,7 @@ final class WindowsDownloadUndoTests: XCTestCase {
         try workspace.beginRound(topic: id, agent: .claude, original: source.path)
         try change(workspace.staging.workingDirectory(id))
         try workspace.apply(topic: id, original: source.path)
-        let original = workspace.root.appendingPathComponent("rounds/\(id.uuidString)/written/originals/old.txt")
+        let original = workspace.roundDirectory(id).appendingPathComponent("written/originals/old.txt")
         _ = try stream(original, writing: Data([0]))
         XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path))
         XCTAssertFalse(fm.fileExists(atPath: old.path))

@@ -54,7 +54,7 @@ internal sealed partial class InterruptedCard : UserControl
         title.Text = next.Title;
         AutomationProperties.SetName(this, T.Of($"專案刪除中斷：{next.Title}", $"Interrupted deletion: {next.Title}"));
         note.Text = next.CanDismiss
-            ? T.Of("找不到原副本。若在資源回收筒，請還原這個資料夾，再重新檢查。", "Original copies not found. If this folder is in the Recycle Bin, restore it, then check again.")
+            ? T.Of("找不到原副本。請到「設定與連接」的「資料與備份」，從 AI Room 回收區還原專案副本，再回來重新檢查。", "Original copies not found. In Settings & Connections → Data & Backup, restore the project copies from AI Room Trash, then check again.")
             : T.Of("無法確認原副本。請檢查資料夾和讀取權限，再重新檢查。", "Could not verify the original copies. Check the folder and read permissions, then try again.");
         id.Text = next.Id.ToString().ToUpperInvariant();
         var hasCopies = next.Copies is not null;
@@ -67,8 +67,8 @@ internal sealed partial class InterruptedCard : UserControl
     async void Dismiss()
     {
         if (item is not { } known) return;
-        var text = T.Of($"移除後就無法再用這筆紀錄復原「{known.Title}」及其會議室。所有資料夾和資源回收筒內容都會保留。",
-            $"You will no longer be able to recover “{known.Title}” and its room from this record. All folders and Recycle Bin contents will be kept.");
+        var text = T.Of($"移除後就無法再用這筆紀錄復原「{known.Title}」及其會議室。所有資料夾和 AI Room 回收區內容都會保留。",
+            $"You will no longer be able to recover “{known.Title}” and its room from this record. All folders and items in AI Room Trash will be kept.");
         if (await Dialogs.Confirm(XamlRoot, T.Of("移除這筆復原紀錄？", "Discard this recovery record?"), $"{text}\n\n{known.Id.ToString().ToUpperInvariant()}", T.Of("移除紀錄", "Discard record")))
             await station.Do("projects.dismiss", new { project = known.Id });
     }

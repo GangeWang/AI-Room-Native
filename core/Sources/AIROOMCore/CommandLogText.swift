@@ -24,7 +24,11 @@ package enum CommandLogText: CaseIterable, Sendable {
     // A task's report, after its first line.
     case result, commits, unclaimed, uncommitted
 
-    private var words: (zh: String, english: String) {
+    private typealias Words = (zh: String, english: String)
+
+    /// These words are also the record of *where* an older delivery went.
+    /// Never relabel an existing Explorer or Finder move as an app move.
+    private var words: Words {
         switch self {
         case .movedToRepositoryRoot:
             ("指揮室要從 repo 的最上層開，已改用「%@」。", "A command room works from the top of the repository, so it uses %@.")
@@ -126,6 +130,43 @@ package enum CommandLogText: CaseIterable, Sendable {
         }
     }
 
+    /// Written only by Windows. Other hosts still need both translations
+    /// when they open a room that used AI Room's private recycle area.
+    private var appTrash: Words? {
+        switch self {
+        case .retired:
+            ("工作樹和房間的 Git 資料已移到 AI Room 回收區。",
+             "The worktree and the room’s Git data are in AI Room Trash.")
+        case .recycledGitData:
+            ("房間的 Git 資料已移到 AI Room 回收區。自行移走的工作樹未變動。",
+             "The room’s Git data is in AI Room Trash. The moved worktree was left untouched.")
+        case .retireFailed:
+            ("工作樹未能移到 AI Room 回收區。%@", "The worktree could not be moved to AI Room Trash. %@")
+        case .recycleLongPath:
+            ("路徑太長，無法從 AI Room 回收區安全還原。已保留在「%@」。請先備份，再縮短過長的路徑後重試。",
+             "A path is too long to restore safely from AI Room Trash. The item remains at “%@”. Back it up, shorten the long path and try again.")
+        case .recycleBusy:
+            ("檔案正被使用，無法移到 AI Room 回收區。已保留在「%@」。請關閉占用檔案的程式後重試。",
+             "A file is in use. The item could not be moved to AI Room Trash and remains at “%@”. Close the program using the file and try again.")
+        case .recycleDenied:
+            ("權限不足，無法移到 AI Room 回收區。已保留在「%@」。請確認存取權限後重試。",
+             "Access was denied. The item could not be moved to AI Room Trash and remains at “%@”. Check permissions and try again.")
+        case .recycleName:
+            ("無法確認 AI Room 回收區能還原原名。已保留在「%@」。請確認名稱與連結後重試。",
+             "AI Room Trash may not restore the original name. The item remains at “%@”. Check the names and links and try again.")
+        case .recycleUnavailable:
+            ("無法移到 AI Room 回收區。已保留在「%@」。請確認磁碟可用且空間足夠後重試。",
+             "The item could not be moved to AI Room Trash. It remains at “%@”. Check that the drive is available and has space, then try again.")
+        case .recycleUnconfirmed:
+            ("無法確認回收結果。請先檢查原位置「%@」和設定中的 AI Room 回收區，確認原件後再重試。",
+             "The move could not be verified. Check the original location “%@” and AI Room Trash in Settings before trying again.")
+        case .restoreWorktree:
+            ("工作樹已移到 AI Room 回收區。請先到「設定」將它還原到「%@」，再重試清理。",
+             "The worktree is in AI Room Trash. In Settings, restore it to “%@” before retrying cleanup.")
+        default: nil
+        }
+    }
+
     package static let whyNotRun: Set<CommandLogText> = [.pathsRefused, .quotaUntil, .quotaUnknown, .quotaSampleEmpty]
 
     package static func isRecycleNotice(_ text: String) -> Bool {
@@ -141,18 +182,33 @@ package enum CommandLogText: CaseIterable, Sendable {
     package func text(_ details: String..., english: Bool) -> String { text(details, english: english) }
 
     package func text(_ details: [String], english: Bool) -> String {
-        SentenceTemplate(english ? words.english : words.zh).text(details)
+        #if os(Windows)
+        text(details, english: english, usingAppTrash: true)
+        #else
+        text(details, english: english, usingAppTrash: false)
+        #endif
+    }
+
+    package func text(_ details: [String], english: Bool, usingAppTrash: Bool) -> String {
+        let pair = usingAppTrash ? appTrash ?? words : words
+        return SentenceTemplate(english ? pair.english : pair.zh).text(details)
     }
 
     /// The details when `saved` is this whole line in either language.
-    package func details(in saved: String) -> (values: [String], english: Bool)? {
-        SentenceTemplate(words.zh).details(in: saved).map { ($0, false) }
-            ?? SentenceTemplate(words.english).details(in: saved).map { ($0, true) }
+    package func details(in saved: String) -> (values: [String], english: Bool, usingAppTrash: Bool)? {
+        func match(_ pair: Words, app: Bool) -> ([String], Bool, Bool)? {
+            if let values = SentenceTemplate(pair.zh).details(in: saved) { return (values, false, app) }
+            if let values = SentenceTemplate(pair.english).details(in: saved) { return (values, true, app) }
+            return nil
+        }
+        return match(words, app: false) ?? appTrash.flatMap { match($0, app: true) }
     }
 
     /// The line `saved` was written from, its details, and the language it was saved in.
-    package static func read(_ saved: String) -> (line: CommandLogText, details: [String], english: Bool)? {
-        for line in allCases { if let found = line.details(in: saved) { return (line, found.values, found.english) } }
+    package static func read(_ saved: String) -> (line: CommandLogText, details: [String], english: Bool, usingAppTrash: Bool)? {
+        for line in allCases {
+            if let found = line.details(in: saved) { return (line, found.values, found.english, found.usingAppTrash) }
+        }
         return nil
     }
 }

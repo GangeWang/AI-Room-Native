@@ -78,6 +78,47 @@ final class SavedErrorWordingTests: XCTestCase {
         })
     }
 
+    private func recycleExamples(_ issue: Int) throws -> [String: String] {
+        let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
+        let url = directory.appendingPathComponent("recycle-log-\(issue).json")
+        return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+    }
+
+    /// A platform change must not redirect the owner of an existing log to
+    /// another bin. Exercise both readers even on a host writing only one.
+    func testRecycleLogsRetainTheirDestinationAndRetryMeaningInBothLanguages() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/saved-errors-834d5dd.json")
+        let baseline = try JSONDecoder().decode([String: [String: String]].self, from: Data(contentsOf: url))
+        var historical = try XCTUnwrap(baseline["log"])
+        historical.merge(try recycleExamples(471)) { original, _ in original }
+        let current = try recycleExamples(501)
+        let changes: [CommandLogText] = [.retired, .retireFailed, .recycledGitData, .recycleLongPath, .recycleBusy,
+                                         .recycleDenied, .recycleName, .recycleUnavailable, .recycleUnconfirmed, .restoreWorktree]
+        let notRetryNotices: Set<CommandLogText> = [.retired, .retireFailed, .recycledGitData]
+        XCTAssertEqual(current.count, changes.count * 2)
+        let path = #"E:\to Trash\垃圾桶\資源回收筒\AI Room Trash\茶🍵 %@"#
+        for line in changes + [.moveWorktree] {
+            for app in [false, true] {
+                if app && line == .moveWorktree { continue } // Legacy instruction, not an app-bin move.
+                let examples = app ? current : historical
+                for english in [false, true] {
+                    let key = "\(line)-\(english ? "en" : "zh")"
+                    let other = "\(line)-\(english ? "zh" : "en")"
+                    let saved = try XCTUnwrap(examples[key]).replacingOccurrences(of: "<0>", with: path)
+                    let translated = try XCTUnwrap(examples[other]).replacingOccurrences(of: "<0>", with: path)
+                    let match = try XCTUnwrap(CommandLogText.read(saved), key)
+                    XCTAssertEqual(match.line, line)
+                    XCTAssertEqual(match.english, english)
+                    XCTAssertEqual(match.usingAppTrash, app)
+                    XCTAssertEqual(match.details, Array(repeating: path, count: line.detailCount))
+                    XCTAssertEqual(line.text(match.details, english: english, usingAppTrash: match.usingAppTrash), saved)
+                    XCTAssertEqual(line.text(match.details, english: !english, usingAppTrash: match.usingAppTrash), translated)
+                    XCTAssertEqual(CommandLogText.isRecycleNotice(saved), !notRetryNotices.contains(line))
+                }
+            }
+        }
+    }
+
     @MainActor func testInterruptedWorkKeepsItsWording() throws {
         func interrupted(_ reason: String) -> (String, String) {
             var room = TeamRoom(title: "a")
@@ -134,15 +175,37 @@ final class SavedErrorWordingTests: XCTestCase {
         try encoder.encode(all).write(to: url)
         #else
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/saved-errors-834d5dd.json")
-        var saved = try XCTUnwrap(JSONDecoder().decode([String: [String: String]].self, from: Data(contentsOf: url))[group])
+        let baseline = try JSONDecoder().decode([String: [String: String]].self, from: Data(contentsOf: url))
+        var saved = try XCTUnwrap(baseline[group])
         // Keep the original baseline untouched. New saved lines must also
         // compare exactly, and cannot replace any historical key.
         if group == "log" {
-            let additions = url.deletingLastPathComponent().appendingPathComponent("recycle-log-471.json")
-            let notices = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: additions))
+            let notices = try recycleExamples(471)
             XCTAssertTrue(Set(saved.keys).isDisjoint(with: notices.keys))
             saved.merge(notices) { original, _ in original }
         }
+        #if os(Windows)
+        // The original fixtures remain immutable and are replayed above.
+        // New Windows reports change only the standalone retirement line.
+        if group == "log" {
+            let app = try recycleExamples(501)
+            XCTAssertTrue(Set(app.keys).isSubset(of: saved.keys))
+            saved.merge(app) { _, current in current }
+        } else if group == "reports" {
+            let app = try recycleExamples(501)
+            for language in ["en", "zh"] {
+                let key = "retired-" + language
+                let original = try XCTUnwrap(baseline["log"]?[key])
+                let replacement = try XCTUnwrap(app[key])
+                for suffix in ["-delivery", "-delivery-pr"] {
+                    let name = language + suffix
+                    let lines = try XCTUnwrap(saved[name]).components(separatedBy: "\n")
+                    XCTAssertEqual(lines.filter { $0 == original }.count, 1)
+                    saved[name] = lines.map { $0 == original ? replacement : $0 }.joined(separator: "\n")
+                }
+            }
+        }
+        #endif
         XCTAssertEqual(actual.keys.sorted(), saved.keys.sorted(), file: file, line: line)
         for (key, text) in saved { XCTAssertEqual(actual[key], text, key, file: file, line: line) }
         #endif

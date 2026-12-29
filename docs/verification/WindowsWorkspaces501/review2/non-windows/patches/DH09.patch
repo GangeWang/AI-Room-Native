@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
++++ b/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
+@@ -93,3 +93,3 @@
+         if page.rows.count == Self.perPage { page.overflow = true }
+-        try snapshot.save(encode(page))
++        try? snapshot.save(encode(page))
+         return save

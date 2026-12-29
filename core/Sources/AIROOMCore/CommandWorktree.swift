@@ -365,13 +365,9 @@ public actor CommandWorktree {
     }
 
     #if os(Windows)
-    /// Verify the original before promising that it stayed in place. Shorter
-    /// roots can still hand back their branch even if recycling later fails.
+    /// Git has a working-directory limit independent of the recycling policy.
     func checkDeliveryDirectory(_ workspace: RoomWorkspace) throws {
-        if let issue = CommandGit.directoryFailure(workspace.work) {
-            try SystemTrash(manager: files).checkForRecycle(workspace.work)
-            throw issue
-        }
+        if let issue = CommandGit.directoryFailure(workspace.work) { throw issue }
     }
 
     /// No .git pointer is available after the owner moved the worktree.
@@ -403,7 +399,13 @@ public actor CommandWorktree {
         try Task.checkCancellation()
         guard try receipt.isAbsent(workspace) else { throw CommandDeliveryError.planChanged }
         if let moveAside { try moveAside(workspace.gitDirectory) }
-        else { try SystemTrash(manager: files).move(workspace.gitDirectory) }
+        else {
+            try WindowsRoomRetirement(workspace).finishGitOnly {
+                try checkRemainingGitData(workspace, receipt: receipt, keptBy: keptBy)
+                try keptBy.recheck(using: commands)
+                guard try receipt.isAbsent(workspace) else { throw CommandDeliveryError.planChanged }
+            }
+        }
     }
     #endif
 
@@ -428,16 +430,14 @@ public actor CommandWorktree {
             let actual = try head(of: workspace)
             guard expectedHead == actual else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }
         }
-        let bin = SystemTrash(manager: files)
-        let move = moveAside ?? { _ = try bin.move($0) }
         try Task.checkCancellation()
         #if os(Windows)
-        // Find known blockers in both trees before starting either move.
-        if moveAside == nil {
-            try bin.checkForRecycle(workspace.work)
-            try bin.checkForRecycle(workspace.gitDirectory)
-            try Task.checkCancellation()
+        guard let move = moveAside else {
+            return try WindowsRoomRetirement(workspace).retire(beforeMove: beforeMove)
         }
+        #else
+        let bin = SystemTrash(manager: files)
+        let move = moveAside ?? { _ = try bin.move($0) }
         #endif
         try beforeMove()
         try Task.checkCancellation()

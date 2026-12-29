@@ -62,7 +62,7 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         let stage = try roundCopy(b), round = try XCTUnwrap(b.flow.activeRound)
         let source = b.source, folder = stage.deletingLastPathComponent()
         if prior {
-            let staging = try WorkspaceStaging(storage: folder)
+            let staging = try ProjectWorkspace(root: store.root, flowID: b.id).rounds
             try staging.writeBack(id: round.id, original: source, remembers: true)
             try fm.copyItem(at: stage.appendingPathComponent("written"), to: root.appendingPathComponent("prior"))
             try write("A2", to: staging.workingDirectory(round.id).appendingPathComponent("kept/keep.txt"))
@@ -76,7 +76,7 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         try store.save(b.state.archive)
         let failure = HalfwayRemoval()
         failure.fails = true
-        let writer = try WorkspaceStaging(storage: folder, copies: WorkspaceCopies(manager: failure))
+        let writer = try WorkspaceStaging(storage: folder, copies: WorkspaceCopies(manager: failure), shortNames: true)
         let journal = stage.appendingPathComponent("write-back.json")
         try beforeWrite(source)
         XCTAssertThrowsError(try interruptCleanup(writer, round: round.id, source: source)) { error in
@@ -776,7 +776,7 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         let folder = try roundCopy(b).deletingLastPathComponent()
         let failure = HalfwayRemoval()
         failure.fails = true
-        let writer = try WorkspaceStaging(storage: folder, copies: WorkspaceCopies(manager: failure))
+        let writer = try WorkspaceStaging(storage: folder, copies: WorkspaceCopies(manager: failure), shortNames: true)
         try write("owner", to: b.source.appendingPathComponent("extra.txt"))
         XCTAssertThrowsError(try interruptCleanup(writer, round: XCTUnwrap(b.flow.activeRound?.id), source: b.source))
         XCTAssertNil(b.text("sample.txt"))
@@ -978,7 +978,7 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         let notice = try XCTUnwrap(recovery.notice())
         XCTAssertFalse(notice.canRecover)
         XCTAssertFalse(notice.canFinishManually)
-        XCTAssertEqual(notice.journal.lastPathComponent, "rounds")
+        XCTAssertEqual(notice.journal.path, a.stage.deletingLastPathComponent().path)
         XCTAssertThrowsError(try recovery.requireClear())
         XCTAssertTrue(exists(a.journal))
     }

@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
++++ b/core/Sources/AIROOMCore/DeepSeekCopyHints.swift
+@@ -29,3 +29,3 @@
+
+-    static let pages = 64, perPage = 16, lifetime = 30
++    static let pages = 16, perPage = 16, lifetime = 30
+     private static let format = "airoom-dsh-v2"

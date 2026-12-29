@@ -1,0 +1,90 @@
+#if os(Windows)
+import AIROOMFiles
+import Foundation
+import XCTest
+@testable import AIROOMCore
+
+/// Install only in a disposable test copy, after the owner has approved the two small requests.
+/// Do not print a request, tool result, path, session ID, underlying error, or environment.
+final class LiveDeepSeek504Tests: XCTestCase {
+    private let fm = FileManager.default
+    private var phase = "setup"
+
+    func testLiveSyntheticReadOnlyDeepSeek504() async throws {
+        guard let executable = ProcessInfo.processInfo.environment["AIROOM_QA_DSH_EXE"],
+              PathRules.windows.isAbsolute(executable), executable.lowercased().hasSuffix(".exe"),
+              fm.fileExists(atPath: executable) else { throw XCTSkip("Explicit live probe and dsh.exe required") }
+        do { try await exercise(executable) }
+        catch { print("deepseek504 error=\(String(describing: type(of: error)))"); XCTFail("Live DeepSeek check failed during \(phase). Sensitive diagnostics withheld.") }
+    }
+
+    private func exercise(_ executable: String) async throws {
+        let root = fm.temporaryDirectory.appendingPathComponent("ds5-\(UUID().uuidString.prefix(12))", isDirectory: true)
+        try TransactionFiles().createPrivateDirectory(root)
+        defer { try? WorkspaceCopies().remove(root) }
+        let source = root.appendingPathComponent("s", isDirectory: true)
+        let relative = String(repeating: "a", count: 60) + "/" + String(repeating: "b", count: 115) + ".txt"
+        guard relative.utf16.count == 180 else { throw ProbeFailure() }
+        let file = source.appendingPathComponent(relative)
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let settings = NativeSettings(deepseekPath: executable, workspacePath: source.path)
+        let temporary = root.appendingPathComponent("tmp", isDirectory: true)
+        try TransactionFiles().createPrivateDirectory(temporary)
+        let prompt = "Use your file reader to read only the following relative file in this workspace. Do not run shell commands or edit anything. Reply only with the short code it contains.\n" + relative
+        func ask(_ member: MemberID, _ text: String, resume: String? = nil) async throws -> CLIRunResult {
+            let runner = CLIProcessRunner(executors: CLIExecutors(
+                codex: CodexAppServerRunner(renderer: UnexpectedPDFRenderer()),
+                zcode: ZCodeCLI(inspector: UnexpectedInspector()), deepSeekTemporary: temporary))
+            runner.setDefaults(member, executor: .deepseek, model: DeepSeekHarness.defaultModel, effort: "")
+            var options = CLIRunOptions()
+            // An empty fallback fails validation, preventing an extra prompt on a refused resume.
+            if let resume { options.session = SessionPlan(resumeID: resume, fallbackPrompt: "") }
+            guard options.session?.resumeID == resume else { throw ProbeFailure() }
+            return try await runner.runDetailed(agent: member, prompt: text, settings: settings, fallbackWorkspace: source,
+                                                access: .readFiles, options: options, onUpdate: { _ in })
+        }
+        func exact(_ reply: CLIRunResult, _ value: String) -> Bool {
+            reply.text.trimmingCharacters(in: .whitespacesAndNewlines) == value
+        }
+
+        let second = MemberID(rawValue: "m-\(UUID().uuidString.lowercased())")
+        let code1 = String(UUID().uuidString.prefix(8)), code2 = String(UUID().uuidString.prefix(8))
+        try Data(code1.utf8).write(to: file)
+        phase = "1/2 occupied 17 names"
+        let key = DeepSeekHarness.copyKey(member: second, folder: source)
+        let stale = CLICopy(temporary: temporary, deepSeekKey: key)
+        let other = (1...16).map { temporary.appendingPathComponent("ad\($0)-\(key)", isDirectory: true) }
+        for slot in other {
+            try TransactionFiles().createPrivateDirectory(slot)
+            try Data(code1.utf8).write(to: slot.appendingPathComponent("keep"))
+        }
+        let reply: CLIRunResult
+        do {
+            defer { stale.remove() }
+            let oldWork = try stale.prepare(source: source, cancellation: CLIRunCancellation())
+            try Data(code2.utf8).write(to: file)
+            reply = try await ask(second, prompt)
+            print("deepseek504 nonempty=\(!reply.text.isEmpty) matches=\(exact(reply, code2)) session=\(reply.sessionID != nil)")
+            guard exact(reply, code2), let old = try? WorkspaceRoot.readRegularFile(oldWork.appendingPathComponent(relative)).data,
+                  old == Data(code1.utf8) else { throw ProbeFailure() }
+            for slot in other {
+                guard try Data(contentsOf: slot.appendingPathComponent("keep")) == Data(code1.utf8) else { throw ProbeFailure() }
+            }
+            print("deepseek504 occupied17=true child180=true retained=true")
+        }
+        phase = "2/2 resume after freeing the original folder"
+        guard let session = reply.sessionID, !session.isEmpty else { throw ProbeFailure() }
+        let scope = second.rawValue + "\0" + source.standardizedFileURL.path
+        guard try WindowsDeepSeekCopies(temporary: temporary).route(session, scope: scope) > 16 else { throw ProbeFailure() }
+        print("deepseek504 newSlot=true")
+        // The file no longer contains the expected code. Only the previous conversation has it.
+        try Data("removed".utf8).write(to: file)
+        let next = try await ask(second, "Reply only with the short code you gave me in your previous answer. Do not use tools.", resume: session)
+        print("deepseek504 didResume=\(next.resumed) sameSession=\(next.sessionID == session) matches=\(exact(next, code2))")
+        guard next.resumed, next.sessionID == session, exact(next, code2) else { throw ProbeFailure() }
+        print("deepseek504 resumed=true sameSession=true previousCode=true")
+    }
+
+    private struct ProbeFailure: Error {}
+}
+#endif

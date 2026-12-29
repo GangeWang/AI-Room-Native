@@ -16,6 +16,9 @@ final class SettingsPage: HostPage {
     private let backups: BackupSettings
     private let portable: PortableSettings
     private let workbench: WorkbenchSettings
+    #if os(Windows)
+    private let recycle: RecycleSettings
+    #endif
 
     init(host: WorkstationHost, reports: HostReports, version: String, updates: WorkbenchSettings.Updates = .github,
          loginFolder: URL = LoginScript.defaultFolder, studio: HostStudio? = nil) {
@@ -25,6 +28,9 @@ final class SettingsPage: HostPage {
         backups = BackupSettings(host: host, actions: actions, reports: reports)
         portable = PortableSettings(host: host, actions: actions)
         workbench = WorkbenchSettings(host: host, version: version, updates: updates)
+        #if os(Windows)
+        recycle = RecycleSettings(host: host, actions: actions, reports: reports)
+        #endif
         // The Mac app looks for a new version at the same moment.
         reports.beforeOpening = { [weak workbench] now in workbench?.checkDaily(now: now) }
     }
@@ -42,7 +48,13 @@ final class SettingsPage: HostPage {
 
     func add(to views: HostViews, _ commands: HostCommands) {
         let changed: @MainActor () -> Void = { [weak views] in views?.changed() }
-        views.add("settings") { [host, connections, backups, portable, workbench, actions] _ in
+        #if os(Windows)
+        recycle.add(to: commands, changed: changed)
+        let closeList: ((String) -> Void)? = { [recycle] _ in recycle.close() }
+        #else
+        let closeList: ((String) -> Void)? = nil
+        #endif
+        views.add("settings", onClose: closeList) { [host, connections, backups, portable, workbench, actions] _ in
             let archive = host.archive
             var values: [String: any Encodable & Equatable] = [
                 "ownerName": archive.settings.userName, "language": archive.settings.language.rawValue,
@@ -79,6 +91,7 @@ final class SettingsPage: HostPage {
         }
         // What was opened to look at does not stay in memory after the owner left the page.
         commands.on("settings.leave") { [backups, portable] (_: Nothing) in
+            closeList?("")
             backups.closePreview()
             portable.close()
             changed()

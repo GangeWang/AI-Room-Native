@@ -114,7 +114,7 @@ final class WindowsRecycleTests: XCTestCase {
             moves.append(item)
             return kept
         }
-        let stage = desk.staging.stageDirectory(topic)
+        let stage = try WorkspacePaths.resolve(desk.staging.storage, topic, reserve: true)
         try fm.createDirectory(at: stage, withIntermediateDirectories: true)
         let release = try WindowsFileFixture.denyDeletion(of: locked)
         let result: DeskWorkspace.DiscardResult
@@ -156,7 +156,7 @@ final class WindowsRecycleTests: XCTestCase {
             attempted.append(url.path)
             throw CocoaError(.featureUnsupported)
         }
-        let stage = desk.staging.stageDirectory(topic)
+        let stage = try WorkspacePaths.resolve(desk.staging.storage, topic, reserve: true)
         try fm.createDirectory(at: stage, withIntermediateDirectories: true)
         let note = stage.appendingPathComponent("changes")
         try WindowsRecycleFixture.payload.write(to: note)
@@ -178,7 +178,7 @@ final class WindowsRecycleTests: XCTestCase {
         let source = root.appendingPathComponent("source")
         try fm.createDirectory(at: source, withIntermediateDirectories: true)
         let id = try XCTUnwrap(flows.create(title: "Recycle", folder: source.path, members: [.claude, .codex], reviewLevel: .standard))
-        let copies = store.projectJournal.copies(id)
+        let copies = try WorkspacePaths.project(store.root, id, create: true)
         try fm.createDirectory(at: copies, withIntermediateDirectories: true)
         let long = try WindowsRecycleFixture.makeLongFile(in: copies, length: 300)
         try store.save(state.archive)

@@ -293,7 +293,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         let fm = FileManager.default
         var other = pending.flow
         other.id = UUID() // Two records with the same title.
-        let folder = journal.copies(other.id)
+        let folder = try WorkspacePaths.project(pending.store.root, other.id, create: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)
         XCTAssertTrue(try journal.begin(other, room: nil))
         let disk = pending.store.root.appendingPathComponent("state.aesgcm")

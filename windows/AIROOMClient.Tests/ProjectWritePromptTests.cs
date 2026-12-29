@@ -68,7 +68,8 @@ public sealed class ProjectWritePromptTests
         Assert.StartsWith(label, ProjectWriteText.ManualButton(prompt));
         var question = ProjectWriteText.Question(prompt, manual: true);
         Assert.Contains(detail, question.Note);
-        Assert.Contains("資源回收筒", question.Note);
+        Assert.Contains("AI Room 回收區", question.Note);
+        Assert.DoesNotContain("資源回收筒", question.Note);
         Assert.Equal("封存紀錄", question.Action);
         if (action == "archiveOnly")
         {
@@ -111,7 +112,8 @@ public sealed class ProjectWritePromptTests
             var question = ProjectWriteText.Question(prompt, manual: true);
             Assert.Equal("Archive record", question.Action);
             Assert.Contains(detail, question.Note);
-            Assert.Contains("Recycle Bin", question.Note);
+            Assert.Contains("AI Room Trash", question.Note);
+            Assert.DoesNotContain("Recycle Bin", question.Note);
             Assert.Equal(mode != "archiveOnly", question.Note.Contains("index.html", StringComparison.Ordinal));
             Assert.DoesNotContain("full list", question.Note);
             Assert.Contains("File Explorer", ProjectWriteText.Explanation(shown with { CanRecover = false }));
@@ -139,6 +141,23 @@ public sealed class ProjectWritePromptTests
         Assert.True(missing.Allows(missing.Project, true, false, manual: false));
         Assert.Contains("無法讀取寫入紀錄", ProjectWriteText.Explanation(shown with { CanRecover = false }));
         Assert.Contains("完成清理", ProjectWriteText.Question(shown with { CleanupOnly = true }, false).Title);
+    }
+
+    [Theory]
+    [InlineData(false, "AI Room 回收區", "資源回收筒")]
+    [InlineData(true, "AI Room Trash", "Recycle Bin")]
+    public void CleanupAfterRestoreNamesTheSameDestination(bool english, string expected, string oldName)
+    {
+        var previous = Desktop.T.English;
+        try
+        {
+            Desktop.T.English = english;
+            var prompt = shown with { CleanupOnly = true };
+            var question = ProjectWriteText.Question(prompt, manual: false);
+            Assert.Contains(expected, question.Note);
+            Assert.DoesNotContain(oldName, question.Note);
+        }
+        finally { Desktop.T.English = previous; }
     }
 
     [Fact]
