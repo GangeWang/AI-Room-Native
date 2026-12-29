@@ -30,7 +30,15 @@ struct HostWords: BilingualPresentation {
         case .room(let report):
             let isProblem = if case .reminder = report { false } else { true }
             return HostNotice(text: onWindows(RoomPresentation(language: language).text(report)), isProblem: isProblem)
-        case .project(let report): return report.map { problem(onWindows(ProjectPresentation(language: language).report($0))) }
+        case .project(let report):
+            return report.map {
+                let text = ProjectPresentation(language: language).report($0)
+                #if os(Windows)
+                // The retained path itself may contain a phrase such as “to Trash”.
+                if case .movingCopiesFailed(is RecycleFailure) = $0 { return problem(text) }
+                #endif
+                return problem(onWindows(text))
+            }
         case .legacyProject(let report): return problem(onWindows(ProjectPresentation(language: language).legacy(report)))
         case .live(let report):
             let isProblem = switch report { case .interjectionAccepted, .missingBody: false; default: true }

@@ -61,6 +61,18 @@ public enum WindowsLandingPath {
         }
     }
 
+    /// For a name already present on disk, not a name to create or write.
+    /// Some Windows versions preserve AUX.txt and CON.log as ordinary files.
+    /// Only let the shell see such a name if it resolves to the exact spelling.
+    static func canRecycle(_ component: String, at path: @autoclosure () -> String) -> Bool {
+        if PathRules.windows.isPlainName(component) { return true }
+        guard component.contains("."), PathRules.windows.isPlainName("_" + component),
+              ("/" + component).first == "/" else { return false }
+        let supplied = path()
+        let native = PathRules.windows.native(plain(supplied) ?? supplied)
+        return fullPath(native)?.utf16.elementsEqual(native.utf16) == true
+    }
+
     private enum Followed { case landed(String), absent, refused }
 
     /// The absolute spelling, with `.` and `..` worked out by Windows.

@@ -12,7 +12,9 @@ package struct DeskPresentation: BilingualPresentation {
         return pick("無法比對工作副本，尚未確認變更。\(reason)", "Could not compare the task copy. Changes are unknown. \(reason)")
     }
 
-    package func text(_ report: DeskReport) -> String {
+    /// A host can change the name of its trash facility. Apply that vocabulary
+    /// to labels before inserting paths, never to the completed message.
+    package func text(_ report: DeskReport, trashLabel: (String) -> String = { $0 }) -> String {
         switch report {
         case .inputTooLong(let limit):
             let maximum = limit.formatted(.number.locale(Locale(identifier: "en_US")))
@@ -46,13 +48,14 @@ package struct DeskPresentation: BilingualPresentation {
             return Self.recovery(summary)
         case let .snapshots(summary, result):
             var lines: [String] = []
-            if let summary { lines.append(Self.recovery(summary)) }
-            lines.append(contentsOf: snapshotLines(result))
+            if let summary { lines.append(trashLabel(Self.recovery(summary))) }
+            lines.append(contentsOf: snapshotLines(result, label: trashLabel))
             return lines.joined(separator: "\n")
         case let .copyMovedToTrash(copy, result, error):
-            var lines = [pick("無法確認工作副本有沒有改動，整份已移到垃圾桶",
-                              "Could not check the working copy for changes, so all of it was moved to Trash"), copy.path]
-            lines.append(contentsOf: snapshotLines(result))
+            let label = pick("無法確認工作副本有沒有改動，整份已移到垃圾桶",
+                             "Could not check the working copy for changes, so all of it was moved to Trash")
+            var lines = [trashLabel(label), copy.path]
+            lines.append(contentsOf: snapshotLines(result, label: trashLabel))
             if let error {
                 lines.append(pick("舊快照沒有清除，工作資料夾沒有更換: \(failure(error))",
                                   "The old snapshots were not cleared and the working folder was not changed: \(failure(error))"))
@@ -78,18 +81,54 @@ package struct DeskPresentation: BilingualPresentation {
         }
     }
 
-    private func snapshotLines(_ result: DeskWorkspace.DiscardResult) -> [String] {
+    private func snapshotLines(_ result: DeskWorkspace.DiscardResult, label: (String) -> String) -> [String] {
         var lines: [String] = []
         if !result.trashedSnapshots.isEmpty {
-            lines.append(pick("舊快照已移到垃圾桶", "Old snapshots moved to Trash"))
+            lines.append(label(pick("舊快照已移到垃圾桶", "Old snapshots moved to Trash")))
             lines.append(contentsOf: result.trashedSnapshots.map(\.path))
         }
-        if !result.remainingSnapshots.isEmpty {
-            lines.append(pick("無法移到垃圾桶，舊快照保留在原處", "Old snapshots could not be moved to Trash and remain in place"))
-            lines.append(contentsOf: result.remainingSnapshots.map(\.path))
+        var remaining = result.remainingSnapshots
+        #if os(Windows)
+        if !result.refusals.isEmpty {
+            lines.append(pick("舊快照的回收結果", "Previous snapshot cleanup"))
+            let kept = Set(remaining)
+            var locations = [String: [String]]()
+            for (url, refusal) in result.refusals.sorted(by: { $0.value.path < $1.value.path }) {
+                if kept.contains(url), let reason = snapshotReason(refusal) {
+                    locations[reason, default: []].append(refusal.path)
+                } else {
+                    lines.append(refusal.message(english: language == .english))
+                }
+            }
+            if !locations.isEmpty {
+                lines.append(pick("以下舊快照已保留，不再用於撤銷。", "These snapshots were kept and are no longer used for undo."))
+                for reason in locations.keys.sorted() {
+                    lines.append(reason)
+                    lines.append(contentsOf: locations[reason] ?? [])
+                }
+            }
+            remaining.removeAll { result.refusals[$0] != nil }
+        }
+        #endif
+        if !remaining.isEmpty {
+            lines.append(label(pick("無法移到垃圾桶，舊快照保留在原處", "Old snapshots could not be moved to Trash and remain in place")))
+            lines.append(contentsOf: remaining.map(\.path))
         }
         return lines
     }
+
+    #if os(Windows)
+    /// The main action has succeeded. Do not ask the owner to repeat it.
+    private func snapshotReason(_ refusal: RecycleFailure) -> String? {
+        switch refusal.reason {
+        case .pathTooLong: pick("路徑太長，無法回收。", "The path is too long for the Recycle Bin.")
+        case .unsafeName: pick("資源回收筒可能無法還原檔案原名。", "The Recycle Bin may not restore the original name.")
+        case .unavailable: pick("Windows 無法回收這些快照。", "These snapshots could not be recycled by Windows.")
+        case .accessDenied: pick("Windows 拒絕存取。", "Windows denied access.")
+        case .inUse, .unconfirmed: nil
+        }
+    }
+    #endif
 
     private static func recovery(_ summary: DeskRecoveryResult) -> String {
         let pick = DeskPresentation(language: summary.language).pick

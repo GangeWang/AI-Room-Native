@@ -1,4 +1,7 @@
 import AIROOMCore
+#if os(Windows)
+import AIROOMFiles
+#endif
 @testable import AIROOMHostKit
 import AIROOMIdentity
 import Foundation
@@ -88,7 +91,7 @@ final class DeskBench {
     private var lastID = 10
     let agent: MemberID
 
-    init(_ state: SavedState, agent: MemberID = .claude, restoringDesk: URL? = nil) async throws {
+    init(_ state: SavedState, agent: MemberID = .claude, restoringDesk: URL? = nil, useSystemTrash: Bool = false) async throws {
         self.agent = agent
         root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-desk-\(UUID())", isDirectory: true)
         try HostBench.store(data).save(state)
@@ -99,7 +102,9 @@ final class DeskBench {
         session = HostSession(output: output, version: "test") { [self] _, outlets in
             var services = WorkstationServices(stage: { QuietStage() }, broadcast: QuietStage(), home: root, environment: [:])
             services.accountProbe = { _, _ in .authenticated }
-            services.deskWorkspace = try DeskWorkspace(root: data.appendingPathComponent("desk", isDirectory: true), trashSnapshot: trash)
+            if !useSystemTrash {
+                services.deskWorkspace = try DeskWorkspace(root: data.appendingPathComponent("desk", isDirectory: true), trashSnapshot: trash)
+            }
             host = WorkstationHost(store: try HostBench.store(data), runner: runner, services: services, startsBackgroundWork: false, outlets: outlets)
             return host
         }
@@ -122,7 +127,12 @@ final class DeskBench {
 
     /// Nothing of the test reaches the computer's own Recycle Bin.
     private nonisolated func trash(_ item: URL) throws -> URL {
-        let bin = root.appendingPathComponent("trash", isDirectory: true)
+        #if os(Windows)
+        // Use the real shell limits, but keep accepted moves in this test's bin.
+        try SystemTrash().checkForRecycle(item)
+        #endif
+        // The round and the copy share a UUID. Like a real bin, keep both.
+        let bin = root.appendingPathComponent("trash/\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let place = bin.appendingPathComponent(item.lastPathComponent)
         try FileManager.default.moveItem(at: item, to: place)

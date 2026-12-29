@@ -1,5 +1,8 @@
 @testable import AIROOMCore
 import AIROOMCommandWire
+#if os(Windows)
+import AIROOMFiles
+#endif
 @testable import AIROOMHostKit
 import AIROOMGit
 import AIROOMIdentity
@@ -71,7 +74,7 @@ final class CommandBench {
     var data: URL { root.appendingPathComponent("data", isDirectory: true) }
 
     init(_ state: SavedState? = nil, tool: @escaping () -> URL? = { URL(fileURLWithPath: "/not-started/airoom-command") },
-         delivery: CommandRoomDelivery? = nil) async throws {
+         delivery: CommandRoomDelivery? = nil, useSystemTrash: Bool = false) async throws {
         // Without links on the way, as Git names it.
         #if os(Windows)
         let temporary = FileManager.default.temporaryDirectory
@@ -97,7 +100,14 @@ final class CommandBench {
             }
             services.commandRooms.delivery = delivery ?? CommandRoomDelivery(pullRequests: NoPullRequests())
             // Nothing of the test reaches the computer's own Recycle Bin.
-            services.commandRooms.moveAside = { [root] in try FileManager.default.moveItem(at: $0, to: root.appendingPathComponent("aside-\(UUID())")) }
+            if !useSystemTrash {
+                services.commandRooms.moveAside = { [root] item in
+                    #if os(Windows)
+                    try SystemTrash().checkForRecycle(item)
+                    #endif
+                    try FileManager.default.moveItem(at: item, to: root.appendingPathComponent("aside-\(UUID())"))
+                }
+            }
             host = WorkstationHost(store: try HostBench.store(data), runner: runner, services: services, startsBackgroundWork: false, outlets: outlets)
             return host
         }

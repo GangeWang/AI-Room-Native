@@ -10,6 +10,7 @@ package struct ErrorPresentation: BilingualPresentation {
     package func text(_ error: any Error) -> String {
         switch error {
         #if os(Windows)
+        case let error as RecycleFailure: error.message(english: language == .english)
         case let error as WindowsUndoRefusal: originalKept(error)
         #endif
         case let error as LocalBackupError: backup(error)

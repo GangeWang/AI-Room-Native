@@ -16,6 +16,7 @@ package enum CommandFailurePresentation {
         case .invalidWithheldPath: "The withheld file path “\(d[0])” is not valid. The initial commit was stopped."
         case .withheldPathStaged: "Git's staging area holds a sensitive file that should be left out. The initial commit was stopped."
         case .temporaryCodexWorkspace: "A Codex worker can't use a command room inside a temporary folder: “\(d[0])”."
+        case .gitDirectoryTooLong: "The working path “\(d[0])” is too long. Git on Windows could mistake existing files for deletions. The operation stopped. Back up your work and try again with a shorter path."
         case .gitFailed: "git failed: \(d[0])"
 
         case .notRepository: "“\(d[0])” is not a git repository. Let AI Room initialize it, then open the command room."
@@ -24,6 +25,7 @@ package enum CommandFailurePresentation {
         case .nothingToDeliver: "This command room's branch has no commits yet. There is nothing to hand back."
         case .notStarted: "This command room has not started. There is no branch to hand back."
         case .planChanged: "What would be handed back has changed. Look it over again, then confirm."
+        case .localCopyUnverified: "Cleanup stopped. Check that a local branch still contains the delivered commit “\(d[0])” before retrying."
         case .busy: "This command room is preparing to hand back its branch. Please wait."
 
         case .gitTimedOut: "git \(d[0]) did not finish in time and was stopped."

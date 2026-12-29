@@ -1,0 +1,20 @@
+{
+  "moveWorktree-en": "Branch handed back. A path in the worktree is too long to recycle safely. Move the entire folder “<0>” elsewhere, verify its contents and retry. Only the room’s Git data will be recycled.",
+  "moveWorktree-zh": "分支已交回。工作樹內的路徑太長，無法安全回收。請將「<0>」整個移到其他位置並確認內容完整，再重試。只會回收房間的 Git 資料。",
+  "recycledGitData-en": "The room’s Git data was recycled. The moved worktree was left untouched.",
+  "recycledGitData-zh": "已回收房間的 Git 資料。自行移走的工作樹未變動。",
+  "recycleBusy-en": "A file is in use. The item remains at “<0>”. Close the program using the file and try again.",
+  "recycleBusy-zh": "檔案正被使用，無法移到資源回收筒。已保留在「<0>」。請關閉占用檔案的程式後重試。",
+  "recycleDenied-en": "Access was denied. The item remains at “<0>”. Check permissions and try again.",
+  "recycleDenied-zh": "權限不足，無法移到資源回收筒。已保留在「<0>」。請確認存取權限後重試。",
+  "recycleLongPath-en": "A path is too long to restore safely from the Recycle Bin. The item remains at “<0>”. Back it up, shorten the long path and try again.",
+  "recycleLongPath-zh": "資料夾或其中的項目路徑太長，無法確保從資源回收筒還原。已保留在「<0>」。請先備份，再縮短過長的路徑後重試。",
+  "recycleName-en": "The Recycle Bin may not restore the original name. The item remains at “<0>”. Check the names and links and try again.",
+  "recycleName-zh": "無法確認資源回收筒能還原原名。已保留在「<0>」。請確認名稱與連結後重試。",
+  "recycleUnavailable-en": "Windows could not recycle the item. It remains at “<0>”. Check that the Recycle Bin is available and has space, then try again.",
+  "recycleUnavailable-zh": "Windows 未能將項目移到資源回收筒。已保留在「<0>」。請確認資源回收筒可用且空間足夠後重試。",
+  "recycleUnconfirmed-en": "The move could not be verified. Check the original location “<0>” and the Recycle Bin before trying again.",
+  "recycleUnconfirmed-zh": "無法確認回收結果。請先檢查原位置「<0>」和資源回收筒，確認原件後再重試。",
+  "restoreWorktree-en": "The worktree is already in the Recycle Bin. Restore it to “<0>” before retrying cleanup.",
+  "restoreWorktree-zh": "工作樹已移到資源回收筒。請先將它還原到「<0>」，再重試清理。"
+}

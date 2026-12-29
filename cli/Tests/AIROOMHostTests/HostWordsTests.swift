@@ -3,6 +3,9 @@
 import AIROOMIdentity
 import Foundation
 import XCTest
+#if os(Windows)
+@testable import AIROOMFiles
+#endif
 
 @MainActor
 final class HostWordsTests: SampleTestCase {
@@ -82,6 +85,120 @@ final class HostWordsTests: SampleTestCase {
         XCTAssertGreaterThan(client.views("desk").count + client.views("home").count, 1)
         XCTAssertEqual(found.sorted(), [])
         client.leave()
+    }
+
+    #if os(Windows)
+    func testRetainedSnapshotExplainsTheReasonAndLocationWithoutAskingToRepeatTheAction() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-words-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let round = root.appendingPathComponent("快照 %s tea 🍵", isDirectory: true)
+        let path = PathRules.windows.native(round.path)
+        for language in [InterfaceLanguage.zhTW, .english] {
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            let words = HostWords(host)
+            let english = language == .english
+            let reasons: [(RecycleFailure.Reason, String, String)] = [
+                (.pathTooLong, "路徑太長", "too long"),
+                (.unsafeName, "原名", "original name"),
+                (.unavailable, "無法回收", "could not be recycled"),
+                (.accessDenied, "拒絕存取", "denied access")
+            ]
+            for (reason, zh, en) in reasons {
+                let refusal = RecycleFailure(reason: reason, path: path)
+                var result = DeskWorkspace.DiscardResult(trashedSnapshots: [], remainingSnapshots: [round])
+                result.refusals[round] = refusal
+                let notice = words.desk(.snapshots(after: nil, result: result))
+                XCTAssertFalse(notice.isProblem)
+                XCTAssertTrue(notice.text.contains(english ? en : zh), notice.text)
+                XCTAssertTrue(notice.text.contains(english ? "no longer used for undo" : "不再用於撤銷"), notice.text)
+                XCTAssertEqual(notice.text.components(separatedBy: path).count, 2, notice.text)
+                XCTAssertFalse(notice.text.contains(english ? "try again" : "重試"), notice.text)
+                XCTAssertTrue(words.desk(.failure(refusal)).isProblem, "A refused copy is still a real failure.")
+            }
+        }
+    }
+    #endif
+
+    func testDeskRecyclingTranslatesLabelsWithoutChangingAnyLocation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-words-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let named = root.appendingPathComponent("this Mac/to Trash/這台 Mac/移到垃圾桶", isDirectory: true)
+        let moved = named.appendingPathComponent("copy"), old = named.appendingPathComponent("old")
+        let kept = named.appendingPathComponent("kept")
+        let result = DeskWorkspace.DiscardResult(trashedSnapshots: [old], remainingSnapshots: [kept])
+        #if os(Windows)
+        let desk = try DeskWorkspace(root: named)
+        let topic = UUID()
+        let round = named.appendingPathComponent("rounds/\(topic)", isDirectory: true)
+        try FileManager.default.createDirectory(at: round, withIntermediateDirectories: true)
+        let busy = round.appendingPathComponent("busy")
+        try Data("held".utf8).write(to: busy)
+        let release = try WindowsRecyclePageTests.hold(busy)
+        defer { release() }
+        let failure: RecycleFailure
+        do { try desk.discard(topic: topic); return XCTFail("An open snapshot must stay in place") }
+        catch let error as RecycleFailure { failure = error }
+        XCTAssertEqual(failure.reason, .inUse)
+        #else
+        let failure = CocoaError(.fileWriteNoPermission)
+        #endif
+        for language in [InterfaceLanguage.zhTW, .english] {
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            let words = HostWords(host)
+            let partial = words.desk(.copyMovedToTrash(moved, snapshots: result, failure: failure))
+            XCTAssertTrue(partial.isProblem)
+            #if os(Windows)
+            XCTAssertTrue(partial.text.contains(failure.path))
+            XCTAssertTrue(words.desk(.failure(failure)).text.contains(failure.path))
+            let remainder = WorkspaceStaging.IncompleteDiscard(path: kept.path)
+            let incomplete = words.desk(.failure(remainder))
+            XCTAssertTrue(incomplete.isProblem)
+            XCTAssertTrue(incomplete.text.contains(kept.path))
+            XCTAssertTrue(incomplete.text.contains(language == .english ? "remaining files" : "剩餘內容"))
+            XCTAssertTrue(incomplete.text.contains(language == .english ? "manually" : "自行移除"))
+            var refused = DeskWorkspace.DiscardResult(trashedSnapshots: [], remainingSnapshots: [round])
+            refused.refusals[round] = failure
+            let notice = words.desk(.snapshots(after: nil, result: refused))
+            XCTAssertTrue(notice.text.contains(failure.path))
+            XCTAssertTrue(notice.text.contains(language == .english ? "in use" : "正被使用"))
+            XCTAssertFalse(notice.text.contains(language == .english ? "remain in place" : "舊快照保留在原處"))
+            let project = try XCTUnwrap(words.notice(.project(.movingCopiesFailed(failure))))
+            XCTAssertTrue(project.isProblem)
+            XCTAssertTrue(project.text.contains(failure.path), project.text)
+            #endif
+            XCTAssertTrue(partial.text.components(separatedBy: "\n").contains(moved.path))
+            for notice in [partial, words.desk(.snapshots(after: nil, result: result))] {
+                let lines = notice.text.components(separatedBy: "\n")
+                XCTAssertTrue(lines.contains(old.path))
+                XCTAssertTrue(lines.contains(kept.path))
+                XCTAssertTrue(lines.first?.contains(language == .english ? "Recycle Bin" : "資源回收筒") == true)
+            }
+        }
+    }
+
+    func testTheGitDirectoryWarningNamesThePathAndExplainsTheDeletionRisk() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-words-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = #"E:\this Mac\to Trash\茶🍵"#
+        let error = CommandWorktreeError.gitDirectoryTooLong(path)
+        XCTAssertEqual(error.localizedDescription, "工作路徑「\(path)」太長，Windows 上的 Git 可能誤判檔案已刪除。已停止操作，請先備份，再改用較短的路徑重試。")
+        for language in [InterfaceLanguage.zhTW, .english] {
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            let message = HostWords(host).commandFailure(error)
+            XCTAssertTrue(message.contains(path))
+            let commit = String(repeating: "a3", count: 20)
+            let missing = HostWords(host).commandFailure(CommandDeliveryError.localCopyUnverified(commit))
+            XCTAssertTrue(missing.contains(commit))
+            XCTAssertTrue(missing.contains(language == .english ? "a local branch" : "本機分支"))
+            XCTAssertTrue(message.contains(language == .english ? "mistake existing files for deletions" : "誤判檔案已刪除"))
+            XCTAssertTrue(message.contains(language == .english ? "shorter path" : "較短的路徑"))
+        }
     }
 
     func testEveryReportHasWordsThatDoNotNameAMac() async throws {

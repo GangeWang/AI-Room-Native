@@ -56,7 +56,7 @@
                             <TextBox x:Name="TitleBox" TextChanged="OnTitle" />
                             <TextBox x:Name="BodyBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="148" MaxHeight="320" FontFamily="Consolas, Microsoft JhengHei UI" ScrollViewer.VerticalScrollBarVisibility="Auto" />
                         </StackPanel>
-                        <TextBlock x:Name="Afterwards" Style="{StaticResource StudioCaption}" />
+                        <TextBlock x:Name="Afterwards" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
                     </StackPanel>
                 </StackPanel>
             </controls:CenteredContent>
@@ -70,7 +70,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="Promise" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="Promise" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" VerticalAlignment="Center" />
                     <ProgressRing x:Name="Working" Grid.Column="1" Width="16" Height="16" MinWidth="16" MinHeight="16" IsActive="False" Visibility="Collapsed" />
                     <Button x:Name="LeaveButton" Grid.Column="2" Click="OnLeave" />
                     <Button x:Name="DeliverButton" Grid.Column="3" Style="{StaticResource StudioPrimaryButton}" Click="OnDeliver" />

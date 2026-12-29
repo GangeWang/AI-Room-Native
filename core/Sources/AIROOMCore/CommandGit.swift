@@ -1,5 +1,8 @@
 import Dispatch
 import Foundation
+#if os(Windows)
+import AIROOMFiles
+#endif
 
 /// Shared Git safeguards and one serial executor per `CommandWorktree` instance.
 /// The owner's repository and all rooms served by that instance share its queue.
@@ -19,11 +22,32 @@ struct CommandGit: Sendable {
     /// Checked out paths can pass 260 characters. Names that reach `.git` in
     /// another spelling stay refused, whatever the configuration says.
     static let system = ["-c", "core.longpaths=true", "-c", "core.protectNTFS=true"]
+
+    /// The current directory is not just a long argument. On Git for Windows
+    /// 2.56.1, status and add can succeed at 257–258 UTF-16 units while
+    /// treating existing files as deleted. At 259 CreateProcess itself fails.
+    /// A short checkout with long children does not have this limitation.
+    static func directoryFailure(_ folder: URL) -> CommandWorktreeError? {
+        // Git changes to the resolved directory. A junction or an 8.3 name
+        // can be short even when the checkout it reaches is too long.
+        let supplied = folder.path
+        let resolved = WindowsLandingPath.of(supplied) ?? supplied
+        let longer = resolved.utf16.count > supplied.utf16.count ? resolved : supplied
+        guard longer.utf16.count >= 257 else { return nil }
+        return .gitDirectoryTooLong(PathRules.windows.native(longer))
+    }
     #else
     static let noHooks = "/dev/null"
     static let system: [String] = []
     #endif
     static let fallbackIdentity = ["-c", "user.name=AI Room", "-c", "user.email=airoom@localhost"]
+
+    static func checkedArguments(_ arguments: [String], in directory: URL) throws -> [String] {
+        #if os(Windows)
+        if let issue = directoryFailure(directory) { throw issue }
+        #endif
+        return guarded + arguments
+    }
 
     /// Names the room's git data and work tree, so a `.git` pointer is never followed.
     static func scoped(_ workspace: RoomWorkspace) -> [String] {
@@ -39,7 +63,7 @@ struct CommandGit: Sendable {
 
     func run(_ arguments: [String], in directory: URL, input: Data? = nil,
                      environment: [String: String] = [:]) throws -> GitResult {
-        try git.run(Self.guarded + arguments, in: directory, input: input, environment: environment)
+        try git.run(Self.checkedArguments(arguments, in: directory), in: directory, input: input, environment: environment)
     }
 
     @discardableResult

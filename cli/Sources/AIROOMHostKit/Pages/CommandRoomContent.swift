@@ -37,6 +37,7 @@ struct CommandRoomContent {
         /// Working since the app was opened; without it, starting begins a new conversation.
         let isOpen: Bool
         let canPause: Bool, canStart: Bool, isStarting: Bool, canStop: Bool, canDeliver: Bool, canUpgrade: Bool
+        let cleanupOnly: Bool
     }
     struct Delivery: Encodable, Equatable {
         let branch: String, head: String, isPushed: Bool, pullRequest: String?, compare: String?, isRetired: Bool, problems: [String]
@@ -94,7 +95,7 @@ struct CommandRoomContent {
         return Controls(isOpen: isOpen, canPause: runs && !isLeaving,
                         canStart: !hasEnded && !runs && !isStarting && !isLeaving && !(room.status == .preparing && !room.branch.isEmpty),
                         isStarting: isStarting, canStop: !hasEnded && hub.hasWorkToStop(room.id),
-                        canDeliver: hub.canDeliver(room.id), canUpgrade: hub.canUpgrade(room.id))
+                        canDeliver: hub.canDeliver(room.id), canUpgrade: hub.canUpgrade(room.id), cleanupOnly: room.isRetryingRecycle)
     }
 
     private func delivery(_ outcome: CommandDeliveryOutcome) -> Delivery {

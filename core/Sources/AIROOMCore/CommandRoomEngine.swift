@@ -304,6 +304,21 @@ public final class CommandRoomEngine {
         log(.system, replies.delivery(outcome))
     }
 
+    func recycled(_ outcome: CommandDeliveryOutcome, gitDataOnly: Bool) {
+        room.delivery = outcome
+        log(.system, line(gitDataOnly ? .recycledGitData : .retired))
+    }
+
+    #if os(Windows)
+    func recordRecycleFailure(_ error: any Error, in workspace: RoomWorkspace, english: Bool) -> [String]? {
+        guard var delivery = room.delivery, room.isRetryingRecycle,
+              let notes = delivery.recordRefusal(error, workspace: workspace, english: english) else { return nil }
+        room.delivery = delivery
+        for note in notes { log(.system, note) }
+        return notes
+    }
+    #endif
+
     /// Produces the project's room record after the caller has stopped and drained the engine.
     public func upgradedRecord(to project: UUID, title: String) -> CommandRoom {
         var record = room

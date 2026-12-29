@@ -147,12 +147,18 @@ final class DeskWorkspaceTests: XCTestCase {
     }
 
     func testDiscardDropsCopyAndLeavesOriginal() throws {
+        #if os(Windows)
+        try useFixtureTrash()
+        #endif
         let topic = UUID()
         let work = try desk.workingFolder(topic: topic, agent: .codex, original: original.path)
         try write("v2", to: work.appendingPathComponent("a.txt"))
         try desk.discard(topic: topic)
         XCTAssertFalse(desk.hasCopy(topic: topic))
         XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
+        #if os(Windows)
+        XCTAssertEqual(read(base.appendingPathComponent("fixture-trash/\(topic)/work/a.txt")), "v2")
+        #endif
     }
 
     func testWriteBackAddsFilesAndUndoRestoresDeletedFiles() throws {
@@ -399,7 +405,12 @@ extension DeskWorkspaceTests {
         try fm.createDirectory(at: trash, withIntermediateDirectories: true)
         let manager = fm
         desk = try DeskWorkspace(root: desk.root) { item in
-            let destination = trash.appendingPathComponent(item.lastPathComponent)
+            var destination = trash.appendingPathComponent(item.lastPathComponent)
+            if manager.fileExists(atPath: destination.path) {
+                let bin = trash.appendingPathComponent(UUID().uuidString)
+                try manager.createDirectory(at: bin, withIntermediateDirectories: false)
+                destination = bin.appendingPathComponent(item.lastPathComponent)
+            }
             try manager.moveItem(at: item, to: destination)
             return destination
         }

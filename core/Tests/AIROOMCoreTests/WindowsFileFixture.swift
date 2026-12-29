@@ -6,8 +6,25 @@ import WinSDK
 enum WindowsFileFixture {
     static let sharingViolation = Int(ERROR_SHARING_VIOLATION)
 
+    /// A directory watcher may share every operation while still preventing
+    /// a parent directory rename. This passes the recycle preflight.
+    static func watchFolder(_ folder: URL) throws -> () -> Void {
+        let handle = native(folder).withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(FILE_LIST_DIRECTORY), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE),
+                        nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
+        return { CloseHandle(handle) }
+    }
+
     static func denyDeletion(of url: URL) throws -> () -> Void {
         let handle = try open(url, share: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE))
+        return { CloseHandle(handle) }
+    }
+
+    /// A reader such as an indexer can stay open while a name is removed.
+    static func sharingReader(of url: URL) throws -> () -> Void {
+        let handle = try open(url, share: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE))
         return { CloseHandle(handle) }
     }
 

@@ -14,6 +14,7 @@ package enum CommandFailureNote: String, NoteTemplate {
     case invalidWithheldPath = "無法排除無效的敏感檔路徑「%@」，已停止建立初始提交。"
     case withheldPathStaged = "Git 暫存區內有應排除的敏感檔，已停止建立初始提交。"
     case temporaryCodexWorkspace = "Codex 工作者不能使用暫存資料夾內的指揮室路徑「%@」。"
+    case gitDirectoryTooLong = "工作路徑「%@」太長，Windows 上的 Git 可能誤判檔案已刪除。已停止操作，請先備份，再改用較短的路徑重試。"
     case gitFailed = "git 失敗：%@"
 
     // Starting the room and handing its branch back.
@@ -23,6 +24,7 @@ package enum CommandFailureNote: String, NoteTemplate {
     case nothingToDeliver = "這間指揮室的分支上還沒有任何 commit，沒有東西可以交回。"
     case notStarted = "這間指揮室還沒開始，沒有分支可以交回。"
     case planChanged = "交回內容已有變更，請重新查看後再確認。"
+    case localCopyUnverified = "無法確認本機分支仍保留交回的 commit「%@」，已停止清理。請先確認本機分支包含這個 commit，再重試。"
     case busy = "這間指揮室正在準備交回，請稍候。"
 
     // Worded by AIROOMGit and AIROOMTransport, which cannot import this module.

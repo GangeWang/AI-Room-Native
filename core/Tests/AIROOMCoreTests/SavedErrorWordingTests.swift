@@ -134,7 +134,15 @@ final class SavedErrorWordingTests: XCTestCase {
         try encoder.encode(all).write(to: url)
         #else
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/saved-errors-834d5dd.json")
-        let saved = try XCTUnwrap(JSONDecoder().decode([String: [String: String]].self, from: Data(contentsOf: url))[group])
+        var saved = try XCTUnwrap(JSONDecoder().decode([String: [String: String]].self, from: Data(contentsOf: url))[group])
+        // Keep the original baseline untouched. New saved lines must also
+        // compare exactly, and cannot replace any historical key.
+        if group == "log" {
+            let additions = url.deletingLastPathComponent().appendingPathComponent("recycle-log-471.json")
+            let notices = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: additions))
+            XCTAssertTrue(Set(saved.keys).isDisjoint(with: notices.keys))
+            saved.merge(notices) { original, _ in original }
+        }
         XCTAssertEqual(actual.keys.sorted(), saved.keys.sorted(), file: file, line: line)
         for (key, text) in saved { XCTAssertEqual(actual[key], text, key, file: file, line: line) }
         #endif

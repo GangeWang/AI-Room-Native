@@ -107,6 +107,11 @@ package struct ProjectPresentation: BilingualPresentation {
         case let .restoringDeletionFailed(copies, error):
             return "\(text("專案紀錄未能寫回磁碟，請勿結束 App。副本位置")): \(copies.path) · \(failure(error))"
         case .movingCopiesFailed(let error):
+            #if os(Windows)
+            if let error = error as? RecycleFailure {
+                return pick("已保留專案。", "The project was kept. ") + failure(error)
+            }
+            #endif
             return "\(text("專案副本沒有移到垃圾桶，專案保留")): \(failure(error))"
         }
     }

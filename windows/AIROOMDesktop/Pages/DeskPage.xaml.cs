@@ -455,14 +455,27 @@ public sealed partial class DeskPage : HostPage
         IsLoaded && View.IsCurrent && !View.IsGone && !isBusy && canSave && topic?.Id == id &&
         comparison == issue && issue is not { Number: null };
 
+    bool discarding;
     async void Discard()
     {
-        if (topic is not { } shown) return;
+        if (discarding || topic is not { } shown) return;
         var issue = comparison;
-        if (await Dialogs.Confirm(XamlRoot, T.Of("丟棄工作副本？", "Discard the task copy?"),
-                T.Of("丟棄這份工作副本的所有改動？原資料夾不受影響。", "Discard every change in this task copy? The original folder is untouched."), T.Of("丟棄工作副本", "Discard task copy"))
-            && StillShown(shown.Id, issue))
-            await Tell("desk.discard", new { agent = Target.Key, topic = shown.Id, comparison = issue?.Number });
+        var agent = Target.Key;
+        bool Current() => Target.Key == agent && StillShown(shown.Id, issue) && recovery is null;
+        discarding = true;
+        try
+        {
+            if (!await Dialogs.Confirm(XamlRoot, T.Of("丟棄工作副本？", "Discard the task copy?"),
+                T.Of("將工作副本移到資源回收筒？原資料夾不受影響。", "Move this task copy to the Recycle Bin? The original folder is untouched."),
+                T.Of("丟棄工作副本", "Discard task copy"))) return;
+            var answer = await DiscardReview.Run(Current,
+                (confirmation, erase) => Station.Ask<DiscardReview.Reply>("desk.discardReviewed",
+                    new { agent, topic = shown.Id, comparison = issue?.Number, confirmation, erase }),
+                question => Dialogs.Confirm(XamlRoot, T.Of("無法回收工作副本", "Cannot recycle this task copy"),
+                    question.Warning, T.Of("永久刪除副本", "Permanently delete copy")));
+            if (answer?.Notice is { Length: > 0 } words) Station.Tell(words);
+        }
+        finally { discarding = false; }
     }
 
     bool applying;

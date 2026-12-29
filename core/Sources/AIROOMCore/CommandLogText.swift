@@ -11,9 +11,12 @@ package enum CommandLogText: CaseIterable, Sendable {
     case ownerContinued, stillOutOfBudget, budgetUsedUp, keepsBranch
 
     // Handing the branch back: one entry, one line for each step.
-    case delivered, pushed, pullRequest, compare, retired
+    case delivered, pushed, pullRequest, compare, retired, moveWorktree, recycledGitData
     case noOrigin, noGitHubTool, deliveryStopped, keptWithChanges, keptForRetry
     case upstreamFailed, pushFailed, pullRequestFailed, retireFailed, ignoredFiles
+    // Saved Windows cleanup notices. A different host may reopen this log.
+    case recycleLongPath, recycleBusy, recycleDenied, recycleName, recycleUnavailable, recycleUnconfirmed
+    case restoreWorktree
 
     // Why a task did not run. Saved as its result.
     case pathsRefused, quotaUntil, quotaUnknown, quotaSampleEmpty
@@ -72,6 +75,11 @@ package enum CommandLogText: CaseIterable, Sendable {
         case .pullRequest: ("PR：%@", "Pull request: %@")
         case .compare: ("開 PR 的連結：%@", "Open a pull request: %@")
         case .retired: ("WIP 區和房間的 git 資料已移到垃圾桶。", "The worktree and the room's git data are in the Trash.")
+        case .moveWorktree:
+            ("分支已交回。工作樹內的路徑太長，無法安全回收。請將「%@」整個移到其他位置並確認內容完整，再重試。只會回收房間的 Git 資料。",
+             "Branch handed back. A path in the worktree is too long to recycle safely. Move the entire folder “%@” elsewhere, verify its contents and retry. Only the room’s Git data will be recycled.")
+        case .recycledGitData:
+            ("已回收房間的 Git 資料。自行移走的工作樹未變動。", "The room’s Git data was recycled. The moved worktree was left untouched.")
         case .noOrigin: ("這個 repo 沒有 origin，分支只留在本機。", "The repository has no origin; the branch stays local.")
         case .noGitHubTool: ("找不到 gh，請用比較連結自己開 PR。", "gh was not found; open the pull request from the compare link.")
         case .deliveryStopped: ("交回已中止，WIP 區保留在原處。", "Delivery was stopped. The worktree stays in place.")
@@ -82,6 +90,27 @@ package enum CommandLogText: CaseIterable, Sendable {
         case .pushFailed: ("推送失敗：%@", "The push failed: %@")
         case .pullRequestFailed: ("開 PR 失敗：%@", "Opening the pull request failed: %@")
         case .retireFailed: ("WIP 區沒有移到垃圾桶：%@", "The worktree was not moved to the Trash: %@")
+        case .recycleLongPath:
+            ("資料夾或其中的項目路徑太長，無法確保從資源回收筒還原。已保留在「%@」。請先備份，再縮短過長的路徑後重試。",
+             "A path is too long to restore safely from the Recycle Bin. The item remains at “%@”. Back it up, shorten the long path and try again.")
+        case .recycleBusy:
+            ("檔案正被使用，無法移到資源回收筒。已保留在「%@」。請關閉占用檔案的程式後重試。",
+             "A file is in use. The item remains at “%@”. Close the program using the file and try again.")
+        case .recycleDenied:
+            ("權限不足，無法移到資源回收筒。已保留在「%@」。請確認存取權限後重試。",
+             "Access was denied. The item remains at “%@”. Check permissions and try again.")
+        case .recycleName:
+            ("無法確認資源回收筒能還原原名。已保留在「%@」。請確認名稱與連結後重試。",
+             "The Recycle Bin may not restore the original name. The item remains at “%@”. Check the names and links and try again.")
+        case .recycleUnavailable:
+            ("Windows 未能將項目移到資源回收筒。已保留在「%@」。請確認資源回收筒可用且空間足夠後重試。",
+             "Windows could not recycle the item. It remains at “%@”. Check that the Recycle Bin is available and has space, then try again.")
+        case .recycleUnconfirmed:
+            ("無法確認回收結果。請先檢查原位置「%@」和資源回收筒，確認原件後再重試。",
+             "The move could not be verified. Check the original location “%@” and the Recycle Bin before trying again.")
+        case .restoreWorktree:
+            ("工作樹已移到資源回收筒。請先將它還原到「%@」，再重試清理。",
+             "The worktree is already in the Recycle Bin. Restore it to “%@” before retrying cleanup.")
         case .ignoredFiles:
             (CommandFailureNote.ignoredFiles.rawValue, "The worktree stays in place. Git ignores %@ local entries.%@")
 
@@ -98,6 +127,14 @@ package enum CommandLogText: CaseIterable, Sendable {
     }
 
     package static let whyNotRun: Set<CommandLogText> = [.pathsRefused, .quotaUntil, .quotaUnknown, .quotaSampleEmpty]
+
+    package static func isRecycleNotice(_ text: String) -> Bool {
+        guard let line = read(text)?.line else { return false }
+        switch line {
+        case .recycleLongPath, .recycleBusy, .recycleDenied, .recycleName, .recycleUnavailable, .recycleUnconfirmed, .restoreWorktree, .moveWorktree: return true
+        default: return false
+        }
+    }
 
     package var detailCount: Int { SentenceTemplate(words.zh).detailCount }
 

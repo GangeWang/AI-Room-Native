@@ -44,6 +44,50 @@ enum WindowsTree {
         }
     }
 
+    /// Inspect the exact names the shell must be able to put back. The
+    /// extended prefix used for inspection does not count toward either limit.
+    static func checkForRecycle(_ url: URL, checkingReaders: Bool = false) throws {
+        try checkForRecycle(name(url), length: url.path.utf16.count, checkingReaders: checkingReaders)
+    }
+
+    private static func checkForRecycle(_ path: Name, length: Int, checkingReaders: Bool) throws {
+        guard length < 260 else { throw WindowsRecycleFailure.Reason.pathTooLong }
+        if checkingReaders {
+            // Only after an actual refusal. Readers may allow a move, so a
+            // watcher alone must not reject the initial recycle request.
+            let probe = call(path) {
+                CreateFileW($0, DWORD(FILE_READ_ATTRIBUTES) | DWORD(DELETE), 0, nil, DWORD(OPEN_EXISTING),
+                            DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT), nil)
+            }
+            guard let probe, probe != INVALID_HANDLE_VALUE else { throw WindowsFileCalls.failure() }
+            CloseHandle(probe)
+        }
+        // Check sharing restrictions without changing the item. Pin each
+        // directory until its children have been examined; never traverse a link.
+        let handle = call(path) {
+            CreateFileW($0, DWORD(FILE_READ_ATTRIBUTES) | DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE),
+                        nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else { throw WindowsFileCalls.failure() }
+        defer { CloseHandle(handle) }
+        var info = FILE_ATTRIBUTE_TAG_INFO()
+        guard GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &info, DWORD(MemoryLayout<FILE_ATTRIBUTE_TAG_INFO>.size)) else {
+            throw WindowsFileCalls.failure()
+        }
+        guard info.FileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 else { return }
+        guard length < 248 else { throw WindowsRecycleFailure.Reason.pathTooLong }
+        if info.FileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0, WindowsFileCalls.isLink(tag: info.ReparseTag) { return }
+        for entry in try entries(in: path) {
+            let component = String(decoding: entry.name, as: UTF16.self)
+            let next = child(path, entry.name)
+            guard component.utf16.elementsEqual(entry.name),
+                  WindowsLandingPath.canRecycle(component, at: String(decoding: next, as: UTF16.self)) else {
+                throw WindowsRecycleFailure.Reason.unsafeName
+            }
+            try checkForRecycle(next, length: length + 1 + entry.name.count, checkingReaders: checkingReaders)
+        }
+    }
+
     static func remove(_ url: URL) throws {
         let path = try name(url)
         try remove(path, entry(at: path))
@@ -79,6 +123,12 @@ enum WindowsTree {
     }
 
     private static func child(_ folder: Name, _ name: Name) -> Name { folder + [0x5C] + name }
+
+    /// Keep the exact on-disk spelling, including names such as "nul" that a
+    /// normal Win32 path cannot address. The caller holds the parent open.
+    static func names(in folder: [WCHAR]) throws -> [[WCHAR]] {
+        try entries(in: folder).map(\.name)
+    }
 
     private static func entries(in folder: Name) throws -> [Entry] {
         var data = WIN32_FIND_DATAW()
@@ -119,8 +169,19 @@ enum WindowsTree {
 
     private static func delete(_ path: Name, _ entry: Entry, _ body: (UnsafePointer<WCHAR>) -> Bool) throws {
         if entry.attributes & DWORD(FILE_ATTRIBUTE_READONLY) != 0 {
-            // Git writes its objects read-only.
-            _ = call(path) { SetFileAttributesW($0, entry.isFolder ? DWORD(FILE_ATTRIBUTE_DIRECTORY) : DWORD(FILE_ATTRIBUTE_NORMAL)) }
+            // A clean task copy may contain read-only Git objects sharing an
+            // identity with a file outside the copy. Leave its flags alone.
+            let handle = call(path) {
+                CreateFileW($0, DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
+                            DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS), nil)
+            }
+            guard let handle, handle != INVALID_HANDLE_VALUE else {
+                let code = GetLastError()
+                if WindowsFileCalls.isMissing(code) { return }
+                throw WindowsFileCalls.failure(code)
+            }
+            defer { CloseHandle(handle) }
+            return try WindowsRemoval.unlinkCopy(handle)
         }
         if call(path, body) { return }
         let code = GetLastError()

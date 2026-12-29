@@ -20,6 +20,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
     case invalidWithheldPath(String)
     case withheldPathStaged
     case temporaryCodexWorkspace(String)
+    case gitDirectoryTooLong(String)
     case gitFailed(String)
 
     public var errorDescription: String? {
@@ -37,6 +38,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
         case .invalidWithheldPath(let path): return CommandFailureNote.invalidWithheldPath.text(path)
         case .withheldPathStaged: return CommandFailureNote.withheldPathStaged.text()
         case .temporaryCodexWorkspace(let path): return CommandFailureNote.temporaryCodexWorkspace.text(path)
+        case .gitDirectoryTooLong(let path): return CommandFailureNote.gitDirectoryTooLong.text(path)
         case .gitFailed(let message): return CommandFailureNote.gitFailed.text(message)
         }
     }
@@ -121,6 +123,10 @@ public actor CommandWorktree {
     @discardableResult
     public func createWorkspace(_ workspace: RoomWorkspace, from repository: URL, branch: String,
                                 workerExecutors: Set<Executor>) throws -> String {
+        #if os(Windows)
+        // Reject before changing the owner's exclude file or creating a clone.
+        if let issue = CommandGit.directoryFailure(workspace.work) { throw issue }
+        #endif
         if workerExecutors.contains(.codex) {
             try validateCodexWorkerLocations([repository, workspace.work, workspace.gitDirectory])
         }
@@ -354,11 +360,66 @@ public actor CommandWorktree {
         return raw[body.upperBound...].trimmingCharacters(in: .newlines) == message.trimmingCharacters(in: .newlines)
     }
 
+    func deliveredBranch(in owner: URL, branch: String, head: String) throws -> DeliveredBranch {
+        try DeliveredBranch(owner: owner, branch: branch, head: head, commands: commands)
+    }
+
+    #if os(Windows)
+    /// Verify the original before promising that it stayed in place. Shorter
+    /// roots can still hand back their branch even if recycling later fails.
+    func checkDeliveryDirectory(_ workspace: RoomWorkspace) throws {
+        if let issue = CommandGit.directoryFailure(workspace.work) {
+            try SystemTrash(manager: files).checkForRecycle(workspace.work)
+            throw issue
+        }
+    }
+
+    /// No .git pointer is available after the owner moved the worktree.
+    /// Require the recorded directory, the exact private tip and a clean index.
+    /// All Git reads use the owner's existing folder as their working directory.
+    func checkRemainingGitData(_ workspace: RoomWorkspace, receipt: WorktreeMoveReceipt, keptBy: DeliveredBranch) throws {
+        guard try receipt.isAbsent(workspace) else { throw CommandDeliveryError.planChanged }
+        let owner = keptBy.owner, head = keptBy.head
+        let args = ["--git-dir=\(workspace.gitDirectory.path)", "--work-tree=\(owner.path)"]
+        let ref = "refs/heads/\(keptBy.branch)"
+        func read(_ arguments: [String]) throws -> String {
+            try commands.check(arguments, in: owner).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard try read(args + ["symbolic-ref", "HEAD"]) == ref,
+              try read(args + ["rev-parse", "--verify", "HEAD"]) == head,
+              try commands.run(args + ["diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", head, "--"],
+                               in: owner).succeeded else { throw CommandDeliveryError.planChanged }
+    }
+
+    func retryRetirement(_ workspace: RoomWorkspace, receipt: WorktreeMoveReceipt?, keptBy: DeliveredBranch,
+                         moveAside: (@Sendable (URL) throws -> Void)?) throws {
+        guard let receipt else {
+            return try retireWorkspace(workspace, expectedHead: keptBy.head, moveAside: moveAside) {
+                try keptBy.recheck(using: commands)
+            }
+        }
+        try checkRemainingGitData(workspace, receipt: receipt, keptBy: keptBy)
+        try keptBy.recheck(using: commands)
+        try Task.checkCancellation()
+        guard try receipt.isAbsent(workspace) else { throw CommandDeliveryError.planChanged }
+        if let moveAside { try moveAside(workspace.gitDirectory) }
+        else { try SystemTrash(manager: files).move(workspace.gitDirectory) }
+    }
+    #endif
+
     /// Moves the WIP folder and the room's git data to the Trash (or where
     /// `moveAside` puts them), after checking for uncommitted and ignored files.
     /// Deliver the branch first. Never deletes outright.
     public func retireWorkspace(_ workspace: RoomWorkspace, expectedHead: String? = nil,
                                 moveAside: ((URL) throws -> Void)? = nil) throws {
+        try retireWorkspace(workspace, expectedHead: expectedHead, moveAside: moveAside, beforeMove: {})
+    }
+
+    private func retireWorkspace(_ workspace: RoomWorkspace, expectedHead: String?,
+                                 moveAside: ((URL) throws -> Void)?, beforeMove: () throws -> Void) throws {
+        #if os(Windows)
+        try checkDeliveryDirectory(workspace)
+        #endif
         let pending = try changes(in: workspace)
         guard pending.isEmpty else { throw CommandWorktreeError.uncommittedChanges(pending.map(\.path)) }
         let ignored = try ignoredFiles(in: workspace)
@@ -367,11 +428,31 @@ public actor CommandWorktree {
             let actual = try head(of: workspace)
             guard expectedHead == actual else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }
         }
-        let files = self.files
-        let move = moveAside ?? { _ = try SystemTrash(manager: files).move($0) }
+        let bin = SystemTrash(manager: files)
+        let move = moveAside ?? { _ = try bin.move($0) }
+        try Task.checkCancellation()
+        #if os(Windows)
+        // Find known blockers in both trees before starting either move.
+        if moveAside == nil {
+            try bin.checkForRecycle(workspace.work)
+            try bin.checkForRecycle(workspace.gitDirectory)
+            try Task.checkCancellation()
+        }
+        #endif
+        try beforeMove()
         try Task.checkCancellation()
         try move(workspace.work)
-        try move(workspace.gitDirectory)
+        do { try move(workspace.gitDirectory) }
+        catch {
+            #if os(Windows)
+            // The shell cannot move two roots atomically. A refusal after
+            // preflight requires restoring the work folder before another review.
+            if let refusal = error as? RecycleFailure {
+                throw PartialRetirement(work: PathRules.windows.native(workspace.work.path), refusal: refusal)
+            }
+            #endif
+            throw error
+        }
     }
 
     // MARK: The work area's link

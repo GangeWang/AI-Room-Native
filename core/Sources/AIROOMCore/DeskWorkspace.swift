@@ -8,11 +8,23 @@ public final class DeskWorkspace {
     public let staging: WorkspaceStaging
     private let copies: WorkspaceCopies
     private let trashSnapshot: (URL) throws -> URL
+    private let checkTrash: ((URL) throws -> Void)?
     private var runningPersonalRounds: Set<UUID> = []
 
     public struct DiscardResult: Equatable, Sendable {
         public let trashedSnapshots: [URL]
         public let remainingSnapshots: [URL]
+        #if os(Windows)
+        /// A move the shell could not verify is reported, never listed as retained.
+        package var refusals: [URL: RecycleFailure] = [:]
+        #endif
+
+        var hasReport: Bool {
+            #if os(Windows)
+            if !refusals.isEmpty { return true }
+            #endif
+            return !trashedSnapshots.isEmpty || !remainingSnapshots.isEmpty
+        }
     }
 
     public struct RecoveryNotice: Equatable {
@@ -24,7 +36,12 @@ public final class DeskWorkspace {
     }
 
     public convenience init(root: URL) throws {
+        #if os(Windows)
+        let bin = SystemTrash()
+        try self.init(root: root, copies: WorkspaceCopies(), checkTrash: bin.checkForRecycle, trashSnapshot: bin.move)
+        #else
         try self.init(root: root, trashSnapshot: SystemTrash().move)
+        #endif
     }
 
     /// A host may provide its own reversible move. Return the destination only after success.
@@ -32,8 +49,10 @@ public final class DeskWorkspace {
         try self.init(root: root, copies: WorkspaceCopies(), trashSnapshot: trashSnapshot)
     }
 
-    init(root: URL, copies: WorkspaceCopies, trashSnapshot: @escaping (URL) throws -> URL) throws {
+    init(root: URL, copies: WorkspaceCopies, checkTrash: ((URL) throws -> Void)? = nil,
+         trashSnapshot: @escaping (URL) throws -> URL) throws {
         self.root = root.standardizedFileURL
+        self.checkTrash = checkTrash
         self.trashSnapshot = trashSnapshot
         #if os(Windows)
         self.copies = copies.keepingFileDates()
@@ -110,6 +129,16 @@ public final class DeskWorkspace {
         guard !original.isEmpty else { return try personalFolder(agent) }
         try checkTopicPaths(topic)
         if staging.isComplete(topic) { return staging.workingDirectory(topic) }
+        #if os(Windows)
+        // A partial discard may already have moved the copy aside. Even a
+        // direct rebuild (before beginRound) must not revive its undo point.
+        let round = roundDirectory(topic)
+        if try TransactionFiles().entry(at: staging.stageDirectory(topic)) == nil,
+           isRegularDirectory(round.appendingPathComponent("baseline")) {
+            try checkJournal(topic)
+            try retainRound(round)
+        }
+        #endif
         return try staging.prepare(id: topic, source: URL(fileURLWithPath: original))
     }
 
@@ -224,9 +253,32 @@ public final class DeskWorkspace {
         return DeskRecovery(folder: folder, journal: journal, targets: targets, copies: copies)
     }
 
+    /// An unrecyclable snapshot can remain at its original path until the
+    /// next turn archives it. It must not attach to a rebuilt task copy.
+    private func isActive(_ round: URL) throws -> Bool {
+        #if os(Windows)
+        let marker = round.appendingPathComponent("retained")
+        if let entry = try TransactionFiles().entry(at: marker) {
+            guard entry.kind == .regular else { throw WorkspaceError.unsafeFile(marker.path) }
+            return false
+        }
+        return true
+        #else
+        return true
+        #endif
+    }
+
+    #if os(Windows)
+    private func retainRound(_ round: URL) throws {
+        if try isActive(round) {
+            try TransactionFiles().writeNew(Data(), to: round.appendingPathComponent("retained"))
+        }
+    }
+    #endif
+
     public func canUndo(topic: UUID) -> Bool {
         let round = roundDirectory(topic)
-        guard (try? checkJournal(topic)) != nil,
+        guard (try? checkJournal(topic)) != nil, (try? isActive(round)) == true,
               !exists(round.appendingPathComponent("applied.json")),
               isRegularDirectory(round.appendingPathComponent("work")) else { return false }
         if isRegularDirectory(round.appendingPathComponent("baseline")) { return hasCompleteCopy(topic: topic) }
@@ -269,7 +321,7 @@ public final class DeskWorkspace {
         defer { runningPersonalRounds.remove(topic) }
         try checkTopicPaths(topic)
         let round = roundDirectory(topic)
-        guard exists(round.appendingPathComponent("work")) else { throw WorkspaceError.invalidPhase }
+        guard try isActive(round), exists(round.appendingPathComponent("work")) else { throw WorkspaceError.invalidPhase }
         try WorkspaceStaging.replaceSnapshots([(round.appendingPathComponent("personal-after"), try personalFolder(agent))], copies: copies)
     }
 
@@ -279,7 +331,7 @@ public final class DeskWorkspace {
         try checkTopicPaths(topic)
         guard existingJournal(topic) == nil else { return }
         let round = roundDirectory(topic)
-        guard exists(round.appendingPathComponent("work")), !exists(round.appendingPathComponent("personal-after")),
+        guard try isActive(round), exists(round.appendingPathComponent("work")), !exists(round.appendingPathComponent("personal-after")),
               !exists(round.appendingPathComponent("baseline")) else { return }
         // The after snapshot may include edits made while AI Room was closed.
         try copies.snapshots.write(Data(), to: round.appendingPathComponent("interrupted-personal"), atomic: true)
@@ -434,10 +486,24 @@ public final class DeskWorkspace {
         let stage = staging.stageDirectory(topic)
         guard exists(stage) else { return .cleared(try discard(topic: topic)) }
         if hasCompleteCopy(topic: topic), let changes = try? changes(topic: topic) {
-            return changes.isEmpty ? .cleared(try discard(topic: topic)) : .unappliedChanges
+            guard changes.isEmpty else { return .unappliedChanges }
+            #if os(Windows)
+            // A verified clean stage may contain ignored build output with
+            // names the shell cannot restore. Use normal staging cleanup only
+            // in this branch. Unknown or unapplied changes never enter it.
+            let retained = try retainedSnapshots(topic)
+            try checkRecycling(topic, includeStage: false)
+            try removingCopy(topic) { try staging.discard(id: topic) }
+            return .cleared(try clearSnapshots(topic, retained: retained))
+            #else
+            return .cleared(try discard(topic: topic))
+            #endif
         }
         if changesListed { return .unappliedChanges }
         let retained = try retainedSnapshots(topic)
+        #if os(Windows)
+        try checkRecycling(topic)
+        #endif
         let copy = try trashSnapshot(stage)
         // From here on the copy is no longer in its place: the caller needs its location even if the rest fails.
         do {
@@ -451,9 +517,63 @@ public final class DeskWorkspace {
     public func discard(topic: UUID) throws -> DiscardResult {
         try checkJournal(topic)
         let retained = try retainedSnapshots(topic)
+        #if os(Windows)
+        // A shell refusal can occur even after preflight. Keep undo intact
+        // until the copy has actually been moved.
+        try checkRecycling(topic)
+        let stage = staging.stageDirectory(topic)
+        if try TransactionFiles().entry(at: stage) != nil {
+            try checkJournal(topic)
+            _ = try trashSnapshot(stage)
+        }
+        return try clearSnapshots(topic, retained: retained)
+        #else
         try staging.discard(id: topic)
         return try clearSnapshots(topic, retained: retained)
+        #endif
     }
+
+    #if os(Windows)
+    package struct BusyCopy: Error { package let path: String }
+
+    /// Clean staging and permanent discard do not use the shell. A refusal
+    /// while the same copy is open needs a retry, not another deletion choice.
+    private func removingCopy(_ topic: UUID, _ remove: () throws -> Void) throws {
+        let stage = staging.stageDirectory(topic)
+        let files = TransactionFiles()
+        let original = try files.entry(at: stage)
+        do { try remove() }
+        catch {
+            if let original, files.hasSharingConflict(at: stage, matching: original) {
+                throw BusyCopy(path: PathRules.windows.native(stage.path))
+            }
+            throw error
+        }
+    }
+
+    func confirmDiscard(topic: UUID, review: WindowsDiscardReview) throws -> DiscardResult {
+        try checkJournal(topic)
+        let retained = try retainedSnapshots(topic)
+        try checkRecycling(topic, includeStage: false)
+        try removingCopy(topic) { try staging.discardReviewed(id: topic, review: review) }
+        return try clearSnapshots(topic, retained: retained)
+    }
+
+    private func checkRecycling(_ topic: UUID, includeStage: Bool = true) throws {
+        try staging.requireNoWriteBack(topic)
+        guard let checkTrash else { return }
+        // A refusal for the copy itself must reach the confirmation flow.
+        // An older retained snapshot is never a prerequisite for moving it.
+        let stage = staging.stageDirectory(topic)
+        if includeStage, try TransactionFiles().entry(at: stage) != nil { try checkTrash(stage) }
+        let round = roundDirectory(topic)
+        guard try TransactionFiles().entry(at: round) != nil, try isActive(round) else { return }
+        do { try checkTrash(round) }
+        catch let failure as RecycleFailure where failure.canRetainSnapshot(at: round) {
+            // Keep this undo point intact until the copy has actually gone.
+        }
+    }
+    #endif
 
     private func retainedSnapshots(_ topic: UUID) throws -> [URL] {
         let directory = roundDirectory(topic).deletingLastPathComponent()
@@ -467,12 +587,42 @@ public final class DeskWorkspace {
 
     private func clearSnapshots(_ topic: UUID, retained: [URL]) throws -> DiscardResult {
         let round = roundDirectory(topic)
-        if exists(round) { try copies.remove(round) }
         var trashed: [URL] = [], remaining: [URL] = []
+        #if os(Windows)
+        let files = TransactionFiles()
+        var refusals: [URL: RecycleFailure] = [:]
+        if let identity = try files.entry(at: round) {
+            do { _ = try trashSnapshot(round) }
+            catch let failure as RecycleFailure {
+                guard identity.kind == .directory, try files.entry(at: round) == identity else { throw failure }
+                if try isActive(round) {
+                    guard failure.canRetainSnapshot(at: round),
+                          try files.entry(at: staging.stageDirectory(topic)) == nil else { throw failure }
+                    try retainRound(round)
+                }
+                refusals[round] = failure
+                if failure.reason != .unconfirmed { remaining.append(round) }
+            }
+        }
+        #else
+        if exists(round) { try copies.remove(round) }
+        #endif
         for snapshot in retained {
             do { trashed.append(try trashSnapshot(snapshot)) }
-            catch { remaining.append(snapshot) }
+            catch {
+                #if os(Windows)
+                if let refusal = error as? RecycleFailure {
+                    refusals[snapshot] = refusal
+                    if refusal.reason == .unconfirmed { continue }
+                }
+                #endif
+                remaining.append(snapshot)
+            }
         }
-        return DiscardResult(trashedSnapshots: trashed, remainingSnapshots: remaining)
+        var result = DiscardResult(trashedSnapshots: trashed, remainingSnapshots: remaining)
+        #if os(Windows)
+        result.refusals = refusals
+        #endif
+        return result
     }
 }

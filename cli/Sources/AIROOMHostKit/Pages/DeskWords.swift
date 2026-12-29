@@ -11,7 +11,27 @@ extension HostWords {
         case .inputTooLong, .textOnly, .unreadableText, .omittedText, .attachmentFailed, .failure, .workspaceFailed,
              .stopNotAccepted, .unappliedChanges, .applyFailed, .undoFailed: true
         }
-        return HostNotice(text: onWindows(DeskPresentation(language: language).text(report)), isProblem: isProblem)
+        let presentation = DeskPresentation(language: language)
+        switch report {
+        case .copyMovedToTrash, .snapshots:
+            return HostNotice(text: presentation.text(report, trashLabel: onWindows), isProblem: isProblem)
+        #if os(Windows)
+        case .failure(let busy as DeskWorkspace.BusyCopy):
+            let message = pick("工作副本正被使用，已保留在「\(busy.path)」。請關閉占用程式後重試。",
+                               "The task copy is in use. It remains at “\(busy.path)”. Close the program using it and try again.")
+            return HostNotice(text: message, isProblem: isProblem)
+        case .failure(let remainder as WorkspaceStaging.IncompleteDiscard):
+            let message = pick("工作副本未能完全刪除。剩餘內容位於「\(remainder.path)」，請先檢查，再自行移除。",
+                               "The task copy could not be fully deleted. Check the remaining files at “\(remainder.path)” before removing them manually.")
+            return HostNotice(text: message, isProblem: isProblem)
+        case .failure(is WorkspaceStaging.StaleDiscard):
+            return HostNotice(text: deskRefusal(.comparisonChanged), isProblem: isProblem)
+        case .failure(is RecycleFailure):
+            return HostNotice(text: presentation.text(report), isProblem: isProblem)
+        #endif
+        default:
+            return HostNotice(text: onWindows(presentation.text(report)), isProblem: isProblem)
+        }
     }
 
     /// Only this host has no reader for these yet.
