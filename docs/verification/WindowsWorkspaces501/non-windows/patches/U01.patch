@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/CLIExecutors.swift
++++ b/core/Sources/AIROOMCore/CLIExecutors.swift
+@@ -89,3 +89,3 @@
+         #else
+-        storage = temporary.appendingPathComponent(previous ?? "airoom-readonly-\(UUID())", isDirectory: true)
++        storage = temporary.appendingPathComponent(previous ?? "ar-\(UUID())", isDirectory: true)
+         if deepSeekKey != nil { try? FileManager.default.removeItem(at: storage) }

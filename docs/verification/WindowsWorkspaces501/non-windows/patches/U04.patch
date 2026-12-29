@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/WorkspacePaths.swift
++++ b/core/Sources/AIROOMCore/WorkspacePaths.swift
+@@ -12,3 +12,3 @@
+         #endif
+-        return parent.appendingPathComponent(id.uuidString, isDirectory: true)
++        return parent.appendingPathComponent(String(id.uuidString.suffix(8)), isDirectory: true)
+     }

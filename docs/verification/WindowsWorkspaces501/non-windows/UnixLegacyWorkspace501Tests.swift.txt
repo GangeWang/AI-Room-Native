@@ -1,0 +1,68 @@
+#if !os(Windows)
+import Foundation
+import XCTest
+@testable import AIROOMCore
+
+/// Independent fixture for this isolated comparison only. Use fixed old-format
+/// addresses as the oracle rather than asking the resolver what it just wrote.
+final class UnixLegacyWorkspace501Tests: XCTestCase {
+    private let fm = FileManager.default
+    private let root = FileManager.default.temporaryDirectory.appendingPathComponent("unix501-\(UUID())", isDirectory: true)
+    private let first = UUID(uuidString: "12345678-1111-2222-3333-000000001234")!
+    private let second = UUID(uuidString: "ABCDEF00-2222-3333-4444-000000001234")!
+    private let third = UUID(uuidString: "34567890-3333-4444-5555-000000001234")!
+    private var original: URL { root.appendingPathComponent("original", isDirectory: true) }
+
+    override func setUpWithError() throws { try write("source", to: original) }
+    override func tearDownWithError() throws { try fm.removeItem(at: root) }
+
+    private func write(_ text: String, to directory: URL) throws {
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: directory.appendingPathComponent("note.txt"))
+    }
+
+    private func text(_ folder: URL) throws -> String {
+        try String(contentsOf: folder.appendingPathComponent("note.txt"), encoding: .utf8)
+    }
+
+    private func seed(_ stage: URL, edit: String) throws -> URL {
+        let work = stage.appendingPathComponent("work", isDirectory: true)
+        try write("source", to: stage.appendingPathComponent("baseline", isDirectory: true))
+        try write(edit, to: work)
+        return work
+    }
+
+    func testDeskReopensTheOriginalUUIDAndUndoRestoresThePreexistingEdit() throws {
+        let expected = try seed(root.appendingPathComponent("desk/copies/\(first)"), edit: "old desk")
+        let desk = try WorkspaceRecyclePolicy.desk(in: root)
+        let work = try desk.workingFolder(topic: first, agent: .codex, original: original.path)
+        XCTAssertEqual(work.path, expected.path, "legacy desk work address")
+        XCTAssertEqual(try text(work), "old desk")
+        try desk.beginRound(topic: first, agent: .codex, original: original.path)
+        XCTAssertEqual(try text(root.appendingPathComponent("desk/rounds/\(first)/work")), "old desk")
+        try write("next desk", to: work)
+        try desk.finishRound(topic: first, agent: .codex, original: original.path)
+        let reopened = try WorkspaceRecyclePolicy.desk(in: root)
+        XCTAssertTrue(reopened.canUndo(topic: first))
+        try reopened.undoRound(topic: first, agent: .codex, original: original.path)
+        XCTAssertEqual(try text(expected), "old desk")
+        XCTAssertEqual(try text(original), "source")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.appendingPathComponent("desk/copies").path), [first.uuidString])
+    }
+
+    func testProjectReopensTheOriginalRoundAndTaskWithoutReplacingPendingWork() throws {
+        let flow = root.appendingPathComponent("flows/\(first)")
+        let integrated = try seed(flow.appendingPathComponent("rounds/\(second)"), edit: "old round")
+        let pending = try seed(flow.appendingPathComponent("tasks/\(third)"), edit: "pending work")
+        let reopened = try ProjectWorkspace(root: root, flowID: first)
+        let work = try reopened.roundFolder(second, original: original.path)
+        XCTAssertEqual(work.path, integrated.path, "legacy project round address")
+        XCTAssertEqual(try text(work), "old round")
+        XCTAssertEqual(reopened.existingTaskFolder(third)?.path, pending.path, "legacy project task address")
+        XCTAssertEqual(try text(pending), "pending work")
+        XCTAssertEqual(reopened.taskChanges(third).map(\.path), ["note.txt"])
+        XCTAssertEqual(try text(original), "source")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: flow.path).sorted(), ["rounds", "tasks"])
+    }
+}
+#endif

@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/WorkspacePaths.swift
++++ b/core/Sources/AIROOMCore/WorkspacePaths.swift
+@@ -30,3 +30,3 @@
+         #endif
+-        return project.appendingPathComponent(tasks ? "tasks" : "rounds", isDirectory: true)
++        return project.appendingPathComponent(tasks ? "t" : "r", isDirectory: true)
+     }

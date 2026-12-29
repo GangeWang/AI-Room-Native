@@ -1,0 +1,6 @@
+--- a/core/Sources/AIROOMCore/CLIExecutors.swift
++++ b/core/Sources/AIROOMCore/CLIExecutors.swift
+@@ -112,2 +112,3 @@
+         #else
++        if storage.path.utf16.count > 258 { throw CocoaError(.fileWriteInvalidFileName) }
+         return try WorkspaceStaging(storage: storage).prepare(id: id, source: source, checkCancellation: cancellation.check)

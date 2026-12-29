@@ -1,0 +1,7 @@
+--- a/core/Sources/AIROOMCore/CLIExecutors.swift
++++ b/core/Sources/AIROOMCore/CLIExecutors.swift
+@@ -74,3 +74,3 @@
+         let id = deepSeekKey == nil ? UUID() : DeepSeekHarness.stableCopyID
+-        let previous = deepSeekKey.map { "airoom-readonly-dsh-\($0)" }
++        let previous = deepSeekKey.map { "ad-\($0)" }
+         #if os(Windows)
