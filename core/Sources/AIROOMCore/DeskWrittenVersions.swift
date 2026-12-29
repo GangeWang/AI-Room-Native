@@ -35,9 +35,13 @@ struct DeskWrittenVersions {
         let downloads = written.appendingPathComponent(Self.downloads)
         if modern, try TransactionFiles().entry(at: downloads) != nil {
             let data = try WorkspaceDirectory.readRegularFile(downloads).data
-            addedDownloads = try JSONDecoder().decode([String: Data].self, from: data)
-            guard Set(addedDownloads.keys).isSubset(of: added.intersection(current.keys)) else {
-                throw WorkspaceError.recoveryRequired(written.path)
+            let receipts = try JSONDecoder().decode([String: Data].self, from: data)
+            let additions = added
+            for (path, receipt) in receipts {
+                guard additions.contains(path), let installed = current[path] else {
+                    throw WorkspaceError.recoveryRequired(written.path)
+                }
+                addedDownloads[path] = .init(receipt: receipt, installed: installed)
             }
         }
         #endif
@@ -49,7 +53,7 @@ struct DeskWrittenVersions {
     /// Only marks installed with an addition can be removed with it.
     /// Previous formats recorded no such marks. Never infer ownership from
     /// a later edit, which might carry a stream added by the owner.
-    private(set) var addedDownloads: [String: Data] = [:]
+    private(set) var addedDownloads: [String: RecoveryIntegrity.AddedDownload] = [:]
     private static let downloads = "added-downloads.json"
     #endif
 
@@ -76,27 +80,26 @@ struct DeskWrittenVersions {
                 // A download mark can arrive between an edit and a later deletion.
                 let metadata = latest == nil ? edit?.before ?? original : original
                 details[path] = try RecoveryIntegrity.undoDetails(metadata)
-                if metadata != original {
-                    let file = first.appendingPathComponent(path)
-                    try copies.create(file.deletingLastPathComponent())
-                    try workspaceIO { try WorkspaceRoot.saveUndoVersion(original, details: metadata, to: file) }
-                } else {
-                    try copy(original, into: first, path: path)
-                }
+                try copy(original, into: first, path: path, details: metadata)
                 #else
                 try copy(original, into: first, path: path)
                 #endif
             }
             if let latest {
-                try copy(latest, into: last, path: path)
                 #if os(Windows)
+                // A later edit only supplies new bytes. Keep the installed
+                // mark and flags with those bytes for a future unblock check.
+                let prior = edit?.before == nil ? nil : addedDownloads[path]?.installed
+                try copy(latest, into: last, path: path, details: prior)
                 if original == nil {
                     if let edit, edit.before == nil {
                         downloads[path] = try RecoveryIntegrity.addedDownload(latest)
                     } else {
-                        downloads[path] = addedDownloads[path]
+                        downloads[path] = addedDownloads[path]?.receipt
                     }
                 }
+                #else
+                try copy(latest, into: last, path: path)
                 #endif
             }
         }
@@ -110,9 +113,15 @@ struct DeskWrittenVersions {
         return written
     }
 
-    private func copy(_ source: URL, into directory: URL, path: String) throws {
+    private func copy(_ source: URL, into directory: URL, path: String, details: URL? = nil) throws {
         let file = directory.appendingPathComponent(path)
         try copies.create(file.deletingLastPathComponent())
+        #if os(Windows)
+        if let details, details != source {
+            try workspaceIO { try WorkspaceRoot.saveUndoVersion(source, details: details, to: file) }
+            return
+        }
+        #endif
         try copies.copy(source, to: file)
     }
 }

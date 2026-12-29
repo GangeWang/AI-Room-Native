@@ -20,18 +20,32 @@ struct RecoveryIntegrity {
         return value.marked ? value.digest : nil
     }
 
-    /// Only for removing an addition with a recorded download mark. The owner
-    /// can unblock it, but may not lose a replacement stream or new attributes.
-    /// The integrity checks on originals and recovery journals stay exact.
-    static func matchesAddition(_ file: URL, receipt: Data) throws -> Bool {
-        let value = try details(file)
-        return value.marked ? value.digest == receipt : !value.hasAttributes
+    /// The original receipt and the private version installed by the desk.
+    /// A later work copy is not evidence of which attributes we installed.
+    struct AddedDownload {
+        let receipt: Data
+        let installed: URL
+
+        func matches(_ file: URL) throws -> Bool {
+            let value = try details(file)
+            if value.marked { return value.digest == receipt }
+            switch value.attributes {
+            case .none: return true
+            case .ownerManaged: return false
+            case .hiddenOnly:
+                // Unblocking removes the mark, not Hidden. Verify the saved
+                // mark and flags before treating Hidden as ours to remove.
+                let original = try details(installed)
+                return original.marked && original.attributes == .hiddenOnly && original.digest == receipt
+            }
+        }
     }
 
-    private static func details(_ file: URL) throws -> (digest: Data, marked: Bool, hasAttributes: Bool) {
+    private static func details(_ file: URL) throws
+        -> (digest: Data, marked: Bool, attributes: WorkspaceRoot.UndoAttributes) {
         let stream = ContentHash.sha256Stream()
-        let metadata = try workspaceIO { try WorkspaceRoot.inspectUndoDetails(file, receive: stream.update) }
-        return (stream.finalize(), metadata.marked, metadata.hasAttributes)
+        let metadata = try workspaceIO { try WorkspaceRoot.readUndoMetadata(file, receive: stream.update) }
+        return (stream.finalize(), metadata.marked, metadata.attributes)
     }
 
     static func checkUndoVersions(_ folder: URL, files: [String: URL]) throws {

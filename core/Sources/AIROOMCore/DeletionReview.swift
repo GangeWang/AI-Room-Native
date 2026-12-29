@@ -110,8 +110,8 @@ struct DeletionPlan {
             // Its newly acquired metadata must stay with the owner.
             let receipt = previous?.addedDownloads[edit.path]
             let canRestore = !previouslyAdded.contains(edit.path) || receipt != nil
-            let matches = receipt.map { digest in
-                { (file: URL) in (try? RecoveryIntegrity.matchesAddition(file, receipt: digest)) == true }
+            let matches = receipt.map { download in
+                { (file: URL) in (try? download.matches(file)) == true }
             }
             if let reason = try workspaceIO({
                 try target.protection(edit.path, before: expected, savingDownload: canRestore, matchesAddition: matches)

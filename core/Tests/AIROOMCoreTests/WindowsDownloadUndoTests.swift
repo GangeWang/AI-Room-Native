@@ -235,18 +235,19 @@ final class WindowsDownloadUndoTests: XCTestCase {
         XCTAssertEqual(try stream(installer), data)
     }
 
-    private func renameOnDesk(editSibling: Bool = false) throws -> URL {
-        _ = try stream(old, writing: mark)
+    private func renameOnDesk(editSibling: Bool = false, download: Data? = nil) throws -> URL {
+        let data = download ?? mark
+        _ = try stream(old, writing: data)
         let workspace = try desk()
         try workspace.beginRound(topic: id, agent: .claude, original: source.path)
         let work = workspace.staging.workingDirectory(id)
-        try renameDownload(in: work, data: mark)
+        try renameDownload(in: work, data: data)
         if editSibling { try Data("after".utf8).write(to: work.appendingPathComponent("keep.txt")) }
         try workspace.apply(topic: id, original: source.path)
         XCTAssertFalse(fm.fileExists(atPath: old.path))
         let installer = source.appendingPathComponent("installer.txt")
         XCTAssertEqual(try Data(contentsOf: installer), Data("old".utf8))
-        XCTAssertEqual(try stream(installer), mark)
+        XCTAssertEqual(try stream(installer), data)
         return installer
     }
 
@@ -259,11 +260,11 @@ final class WindowsDownloadUndoTests: XCTestCase {
     }
 
     /// The operation performed by Explorer's Unblock checkbox / Unblock-File.
-    private func unblock(_ file: URL) throws {
+    private func unblock(_ file: URL, content: String = "old") throws {
         let removed = (native(file) + ":Zone.Identifier").withCString(encodedAs: UTF16.self) { DeleteFileW($0) }
         guard removed else { throw NSError(domain: "unblock", code: Int(GetLastError())) }
         XCTAssertThrowsError(try stream(file))
-        XCTAssertEqual(try Data(contentsOf: file), Data("old".utf8))
+        XCTAssertEqual(try Data(contentsOf: file), Data(content.utf8))
     }
 
     func testUnblockingRenamedDownloadAllowsUndoOfWholeRoundAfterReopen() throws {
@@ -276,6 +277,187 @@ final class WindowsDownloadUndoTests: XCTestCase {
         XCTAssertEqual(try stream(old), mark)
         XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
         XCTAssertFalse(try desk().canUndo(topic: id))
+    }
+
+    func testUnblockingRenamedHiddenDownloadRestoresHiddenOriginalAndWholeRound() throws {
+        let hidden = DWORD(FILE_ATTRIBUTE_HIDDEN)
+        try set(hidden, on: old)
+        let installed = try renameOnDesk(editSibling: true)
+        XCTAssertEqual(try attributes(installed), hidden)
+        try unblock(installed)
+        XCTAssertEqual(try attributes(installed), hidden)
+
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertFalse(fm.fileExists(atPath: installed.path))
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try attributes(old), hidden)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+        XCTAssertFalse(try desk().canUndo(topic: id))
+    }
+
+    func testUnblockingHiddenRenameRestoresAPresentEmptyMark() throws {
+        let hidden = DWORD(FILE_ATTRIBUTE_HIDDEN)
+        try set(hidden, on: old)
+        let installed = try renameOnDesk(download: Data())
+        try unblock(installed)
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertFalse(fm.fileExists(atPath: installed.path))
+        XCTAssertEqual(try attributes(old), hidden)
+        XCTAssertEqual(try stream(old), Data())
+    }
+
+    func testDownloadReceiptRequiresAnAdditionWithAnInstalledCopy() throws {
+        let installed = try renameOnDesk(editSibling: true)
+        let workspace = try desk()
+        let round = workspace.root.appendingPathComponent("rounds/\(id.uuidString)")
+        let written = round.appendingPathComponent("written")
+        let manifest = written.appendingPathComponent("added-downloads.json")
+        let receipts = try Data(contentsOf: manifest)
+        let saved = written.appendingPathComponent("current/installer.txt")
+        let parked = root.appendingPathComponent("parked.txt")
+        func checkRefusal() {
+            XCTAssertThrowsError(try DeskWrittenVersions(round: round, baseline: workspace.staging.baselineDirectory(id),
+                                                         copies: WorkspaceCopies())) {
+                guard case WorkspaceError.recoveryRequired(let path) = $0 else { return XCTFail("\($0)") }
+                XCTAssertEqual(path, written.path)
+            }
+        }
+
+        let wrongPath = ["keep.txt": try RecoveryIntegrity.undoDetails(saved)]
+        try JSONEncoder().encode(wrongPath).write(to: manifest)
+        checkRefusal()
+        try receipts.write(to: manifest)
+        try fm.moveItem(at: saved, to: parked)
+        checkRefusal()
+        try fm.moveItem(at: parked, to: saved)
+        XCTAssertEqual(try stream(installed), mark)
+        try workspace.undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+    }
+
+    func testHiddenSnapshotWithoutAMarkIsNotAValidDownloadReceipt() throws {
+        let hidden = DWORD(FILE_ATTRIBUTE_HIDDEN)
+        try set(hidden, on: old)
+        let installed = try renameOnDesk()
+        try unblock(installed)
+        let written = try desk().root.appendingPathComponent("rounds/\(id.uuidString)/written")
+        let saved = written.appendingPathComponent("current/installer.txt")
+        try unblock(saved)
+        // A damaged receipt could match the bytes of an unmarked snapshot.
+        let receipts = ["installer.txt": try RecoveryIntegrity.undoDetails(saved)]
+        try JSONEncoder().encode(receipts).write(to: written.appendingPathComponent("added-downloads.json"))
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path)) {
+            guard case WorkspaceError.conflict(let paths) = $0 else { return XCTFail("\($0)") }
+            XCTAssertEqual(paths, ["installer.txt"])
+        }
+        XCTAssertEqual(try attributes(installed), hidden)
+        XCTAssertEqual(try Data(contentsOf: installed), Data("old".utf8))
+        XCTAssertTrue(try desk().canUndo(topic: id))
+    }
+
+    func testDeletingUnblockedHiddenRenameKeepsOriginalForUndo() throws {
+        let hidden = DWORD(FILE_ATTRIBUTE_HIDDEN)
+        try set(hidden, on: old)
+        let installed = try renameOnDesk()
+        try unblock(installed)
+        try fm.removeItem(at: desk().staging.workingDirectory(id).appendingPathComponent("installer.txt"))
+        let review = DeletionReview()
+        try desk().apply(topic: id, original: source.path, review: review)
+        XCTAssertNil(review.request)
+        XCTAssertFalse(fm.fileExists(atPath: installed.path))
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try attributes(old), hidden)
+    }
+
+    func testUnblockingHiddenRenameDoesNotAllowNewPinnedOrIndexingFlags() throws {
+        let hidden = DWORD(FILE_ATTRIBUTE_HIDDEN)
+        try set(hidden, on: old)
+        let installed = try renameOnDesk(editSibling: true)
+        try unblock(installed)
+        try fm.removeItem(at: desk().staging.workingDirectory(id).appendingPathComponent("installer.txt"))
+        for flag in [pinned, unindexed, pinned | unindexed] {
+            try set(hidden | flag, on: installed)
+            let review = DeletionReview()
+            XCTAssertThrowsError(try desk().apply(topic: id, original: source.path, review: review))
+            XCTAssertEqual(review.request?.protected.map(\.reason), [.attributes])
+            XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path))
+            XCTAssertEqual(try attributes(installed), hidden | flag)
+            XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+            XCTAssertTrue(try desk().canUndo(topic: id))
+        }
+        try set(hidden, on: installed)
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try attributes(old), hidden)
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+    }
+
+    func testHiddenPrivateCopyCannotAuthorizeRemovingOwnerHiddenAttribute() throws {
+        let installed = try renameOnDesk(editSibling: true)
+        try unblock(installed)
+        let hidden = DWORD(FILE_ATTRIBUTE_HIDDEN)
+        try set(hidden, on: installed)
+        let workspace = try desk()
+        let current = workspace.root.appendingPathComponent("rounds/\(id.uuidString)/written/current/installer.txt")
+        try set(hidden, on: current)
+        let baseline = workspace.staging.baselineDirectory(id).appendingPathComponent("installer.txt")
+        try set(hidden, on: baseline)
+        try fm.removeItem(at: workspace.staging.workingDirectory(id).appendingPathComponent("installer.txt"))
+
+        let review = DeletionReview()
+        XCTAssertThrowsError(try desk().apply(topic: id, original: source.path, review: review))
+        XCTAssertEqual(review.request?.protected.map(\.reason), [.attributes])
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path)) {
+            guard case WorkspaceError.conflict(let paths) = $0 else { return XCTFail("\($0)") }
+            XCTAssertEqual(paths, ["installer.txt"])
+        }
+        XCTAssertEqual(try attributes(installed), hidden)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        XCTAssertTrue(try desk().canUndo(topic: id))
+    }
+
+    private func editHiddenRenameThenUnblock() throws -> URL {
+        let hidden = DWORD(FILE_ATTRIBUTE_HIDDEN)
+        try set(hidden, on: old)
+        let installed = try renameOnDesk()
+        let work = try desk().staging.workingDirectory(id).appendingPathComponent("installer.txt")
+        // Later work may lack the original stream. An edit keeps the owner's
+        // existing streams independently of what the work copy carries.
+        try unblock(work)
+        let handle = try FileHandle(forWritingTo: work)
+        try handle.write(contentsOf: Data("new".utf8))
+        try handle.close()
+        try desk().apply(topic: id, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: installed), Data("new".utf8))
+        XCTAssertEqual(try stream(installed), mark)
+        try unblock(installed, content: "new")
+        XCTAssertEqual(try attributes(installed), hidden)
+        return installed
+    }
+
+    func testUnblockingHiddenRenameAllowsUndoAfterAnotherEdit() throws {
+        let installed = try editHiddenRenameThenUnblock()
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertFalse(fm.fileExists(atPath: installed.path))
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try attributes(old), DWORD(FILE_ATTRIBUTE_HIDDEN))
+    }
+
+    func testDeletingEditedHiddenRenameUsesInstalledMarkInsteadOfWorkCopy() throws {
+        let installed = try editHiddenRenameThenUnblock()
+        try fm.removeItem(at: desk().staging.workingDirectory(id).appendingPathComponent("installer.txt"))
+        let review = DeletionReview()
+        try desk().apply(topic: id, original: source.path, review: review)
+        XCTAssertNil(review.request)
+        XCTAssertFalse(fm.fileExists(atPath: installed.path))
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try attributes(old), DWORD(FILE_ATTRIBUTE_HIDDEN))
     }
 
     func testDeletingUnblockedRenameDoesNotRequestConsentForAMissingStream() throws {
