@@ -51,7 +51,7 @@ final class FilePublicationTests: XCTestCase {
         }
         XCTAssertEqual(recorder.recorded, ["state.aesgcm"] + names + ["state.aesgcm"])
         XCTAssertEqual(try Data(contentsOf: main), oldBytes)
-        XCTAssertEqual(good.attachmentIDs(), [oldID])
+        XCTAssertEqual(try good.attachmentIDs(), [oldID])
         XCTAssertEqual(try good.loadAttachment(id: oldID), Data([0]))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted(),
                        expectedAfterMaterialLock(["attachments", "state.aesgcm"]))

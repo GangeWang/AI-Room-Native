@@ -226,22 +226,13 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                                              language: archive.settings.language, canWrite: true,
                                              userName: archive.settings.userName,
                                              persona: persona, profile: profile)
-        let scratch = FileManager.default.temporaryDirectory
-            .appendingPathComponent("airoom-attachments-\(UUID().uuidString)", isDirectory: true)
-        var prepared: [PreparedAttachment] = []
+        let scratch: URL?
+        let prepared: [PreparedAttachment]
         do {
-            if !files.isEmpty {
-                try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true,
-                                                        attributes: [.posixPermissions: 0o700])
-            }
-            for item in files {
-                let ext = item.kind == .pdf ? "pdf" : (item.fileName as NSString).pathExtension.lowercased()
-                let file = scratch.appendingPathComponent("\(item.id.uuidString).\(ext)")
-                try persistence.loadAttachment(id: item.id).write(to: file, options: .atomic)
-                prepared.append(PreparedAttachment(attachment: item, file: file))
-            }
+            let batch = try AttachmentPreparation.prepare(files, from: persistence)
+            scratch = batch.scratch
+            prepared = batch.files
         } catch {
-            try? FileManager.default.removeItem(at: scratch)
             services.report(.failure(error))
             return false
         }
@@ -282,7 +273,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 folder = try desk.workingFolder(topic: topic.id, agent: agent, original: topic.workFolder)
             }
         } catch {
-            try? FileManager.default.removeItem(at: scratch)
+            AttachmentPreparation.removeScratch(scratch)
             // The save already reported its own failure. A failed rollback
             // must still reach the owner as a separate workspace problem.
             if !(error is SubmissionNotSaved) { services.report(.workspaceFailed(error)) }
@@ -309,7 +300,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         settings.workspacePath = folder.path
         let topicID = topic.id
         Task { [self] in
-            defer { try? FileManager.default.removeItem(at: scratch) }
+            defer { AttachmentPreparation.removeScratch(scratch) }
             defer { refresh(topicID) }
             do {
                 // A task copy of another folder: say what it lacks (the personal folder isn't filtered).

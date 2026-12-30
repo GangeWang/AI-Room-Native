@@ -13,6 +13,55 @@ final class HostWordsTests: SampleTestCase {
     private static let typed = ["柑橘", "首頁改版", "整理發版清單", "先跑測試", "都過了", "喜歡先看到結論", "喜歡短句", "做事俐落。",
                                 "先弄懂，再動手", "茶歇室", "橘色還是墨綠色？", "泡茶", "老搭檔", "寫到一半", "先看數字"]
 
+    func testRepairedAttachmentPathIsNeverRewordedAsPlatformText() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("retained-words-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("這台 Mac/this Mac/to Trash/資料 🍵+/attachment-recovery-\(UUID())")
+        for language in [InterfaceLanguage.zhTW, .english] {
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            let report = BackupReport.restored(.repairedAttachments(at: folder, confirmed: false),
+                                                previousLanguage: language, paused: true)
+            let notice = try XCTUnwrap(HostWords(host).notice(.backup(report)))
+            XCTAssertFalse(notice.isProblem)
+            XCTAssertTrue(notice.text.contains(language == .english ? "this computer" : "這台電腦"))
+            XCTAssertTrue(notice.text.contains(language == .english ? "are paused" : "已暫停"))
+            XCTAssertTrue(notice.text.hasSuffix("\n" + folder.path))
+        }
+    }
+
+    func testTransferredAttachmentsExplainHowToRetryInBothLanguages() async throws {
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("moved-words-\(UUID())", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            let moved = MaterialTransaction.Transferred(id: UUID(), folder: root,
+                directory: .init(kind: .directory, volume: 1, number: 3),
+                marker: .init(kind: .regular, volume: 1, number: 4), ids: [UUID()])
+            let text = HostWords(host).error(moved)
+            XCTAssertTrue(text.contains(language == .english ? "complete password-protected export" : "完整密碼匯出檔"))
+        }
+    }
+
+    func testRedirectedAttachmentFolderExplainsWhereToMoveTheFilesInBothLanguages() async throws {
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("attachment-words-\(UUID())", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            try HostBench.store(root).save(Self.studio(language))
+            let host = try HostBench.workstation(root)
+            try await wait { host.isLoaded }
+            let words = HostWords(host)
+            let text = words.error(AttachmentError.redirectedFolder)
+            XCTAssertTrue(text.contains("attachments"))
+            XCTAssertTrue(text.contains(language == .english ? "link" : "連結"))
+            XCTAssertTrue(text.contains(language == .english ? "move" : "搬回"))
+            XCTAssertEqual(words.desk(.failure(AttachmentError.redirectedFolder)).text, text)
+        }
+    }
+
     private static func studio(_ language: InterfaceLanguage) -> SavedState {
         var state = empty()
         state.settings.language = language

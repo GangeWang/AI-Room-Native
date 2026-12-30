@@ -25,6 +25,32 @@ final class BackupPresentationTests: XCTestCase {
         return (archive, status, backups)
     }
 
+    func testRepairedAttachmentNoticeKeepsTheOriginalLanguageAndFullLocation() throws {
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        let (archive, status, backups) = make(store)
+        let previous = SavedState(settings: NativeSettings(language: .english, userName: "Previous"))
+        try store.save(previous)
+        archive.acceptLoadedState(previous)
+        let id = UUID(), old = Data("damaged fixture".utf8)
+        try store.storeAttachment(Data([1]), id: id)
+        try old.write(to: root.appendingPathComponent("attachments/\(id).aesgcm"))
+        var incoming = SavedState(settings: NativeSettings(language: .zhTW, userName: "Restored"))
+        incoming.schedules = [ScheduledActivity(name: "Tea", action: .reminder, text: "Note", hour: 12, minute: 0)]
+        let source = PortableExport(state: incoming, attachments: [id.uuidString: Data([2])])
+        backups.replace(from: .portable(source), using: Host())
+        // A listing can expand /var into /private/var. Use the store's path spelling for display.
+        let name = try XCTUnwrap(FileManager.default.contentsOfDirectory(atPath: root.path)
+            .first { $0.hasPrefix("attachment-recovery-") })
+        let folder = store.root.appendingPathComponent(name, isDirectory: true)
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("\(id).aesgcm")), old)
+        let words = try XCTUnwrap(status.message)
+        XCTAssertTrue(words.contains("Import complete"))
+        XCTAssertTrue(words.contains("排程與成員閒聊已暫停"))
+        XCTAssertTrue(words.hasSuffix("The original encrypted attachments are in\n" + folder.path))
+        backups.replace(from: .portable(source), using: Host())
+        XCTAssertFalse(try XCTUnwrap(status.message).contains("attachment-recovery-"))
+    }
+
     func testBackupAndImportUseOldLanguageForCompletionAndRestoredLanguageForPause() throws {
         let store = try LocalStateStore(root: root, protector: TestStateProtector())
         let (archive, status, backups) = make(store)

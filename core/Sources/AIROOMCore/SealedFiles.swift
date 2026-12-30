@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 /// Files only this device can open: sealed with the device key and put in place in one step.
@@ -22,11 +23,13 @@ struct SealedFiles {
     func write(_ data: Data, to file: URL) throws {
         let fm = FileManager.default
         let staging = file.deletingLastPathComponent().appendingPathComponent(".write-\(UUID())", isDirectory: true)
-        try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        defer { try? fm.removeItem(at: staging) }
+        let stage = try FileAccessPath.url(staging)
+        try fm.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? TransactionFiles().removeDirectory(staging) }
         let temporary = staging.appendingPathComponent(file.lastPathComponent)
-        try data.write(to: temporary, options: .withoutOverwriting)
-        try setPermissions(temporary)
+        let output = try FileAccessPath.url(temporary)
+        try data.write(to: output, options: .withoutOverwriting)
+        try setPermissions(output)
         try publish(temporary, file)
     }
 }

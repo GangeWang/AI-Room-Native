@@ -54,6 +54,9 @@ public enum DesktopAppHandoff {
                 throw LinkError.invalidDirectory(workspace)
             }
             components.queryItems = [URLQueryItem(name: link.folderKey, value: folder)]
+            // URLSearchParams decodes a literal plus as a space. Escape it
+            // after URLComponents has encoded the original percent signs.
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
         guard let url = components.url else { preconditionFailure("Invalid desktop app URL encoding") }
         return url

@@ -106,6 +106,12 @@ import Foundation
 
     public func backupFiles() -> [BackupFile] { state.persistence?.backups() ?? [] }
 
+    #if os(Windows)
+    package func backupListing() throws -> BackupListing {
+        try state.persistence?.backupListing() ?? BackupListing(files: [], skipped: 0)
+    }
+    #endif
+
     private func read<T>(_ file: URL, operation: (LocalStateStore) throws -> T) -> Result<T, Error> {
         guard let store = state.persistence else { return .failure(WorkspaceError.missing("Application Support/AIROOMNative")) }
         return Result { try fileAccess.withAccess(to: file) { try operation(store) } }

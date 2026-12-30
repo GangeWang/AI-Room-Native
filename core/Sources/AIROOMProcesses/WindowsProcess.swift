@@ -100,6 +100,10 @@ final class WindowsProcess: @unchecked Sendable {
         if let directory = launch.directory, let limit = WindowsWorkingDirectoryLimit(directory) { throw limit }
         let path = launch.executable.path.replacingOccurrences(of: "/", with: "\\")
         guard !["bat", "cmd"].contains(launch.executable.pathExtension.lowercased()) else { throw Failure.batchFile(path) }
+        guard launch.executable.isFileURL, !launch.executable.absoluteURL.path(percentEncoded: true).contains("%00"),
+              let application = WindowsExecutable.applicationName(path) else {
+            throw Failure.system("CreateProcess", DWORD(ERROR_INVALID_NAME))
+        }
         let commandLine = ([path] + launch.arguments).map(Self.quoted).joined(separator: " ")
         guard commandLine.utf16.count < 32_767 else { throw Failure.commandLineTooLong }
 
@@ -115,7 +119,7 @@ final class WindowsProcess: @unchecked Sendable {
         // children inherit that. They would then not hear ConsoleInterrupt.
         SetConsoleCtrlHandler(nil, false)
         let created: PROCESS_INFORMATION
-        do { created = try Self.create(path, commandLine, launch, streams, job) }
+        do { created = try Self.create(application, commandLine, launch, streams, job) }
         catch { CloseHandle(job); throw error }
         CloseHandle(created.hThread)
 

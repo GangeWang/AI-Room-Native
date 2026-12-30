@@ -37,7 +37,8 @@ final class WindowsCommandRetirementTests: XCTestCase {
         let gitFile: URL
     }
 
-    private func fixture(_ length: Int, legacy: Bool = false) async throws -> Fixture {
+    private func fixture(_ length: Int, legacy: Bool = false, from selected: URL? = nil) async throws -> Fixture {
+        let repository = selected ?? self.repository
         var room = CommandRoom(title: "Notes", goal: "Extend", folder: repository.path, commander: .claude, members: [.claude])
         room.branch = "command-room/room501"
         let gitParent = legacy ? data : data.appendingPathComponent("command-rooms", isDirectory: true)
@@ -82,6 +83,21 @@ final class WindowsCommandRetirementTests: XCTestCase {
         let alias = sandbox.appendingPathComponent("project-volume", isDirectory: true)
         try RecycleVolumeFixture.junction(alias, to: repository)
         try await verifyHandBack(f, through: alias)
+    }
+
+    func testDriveRootRepositoryClonesCommitsDeliversAndRestoresBothDirectories() async throws {
+        let original = try XCTUnwrap(files.entry(at: repository.appendingPathComponent("notes.md")))
+        try await WindowsFileFixture.withDriveRoot(of: repository) { root in
+            guard root.path.utf16.count == 3, root.path.hasSuffix(":/"),
+                  try self.files.entry(at: root.appendingPathComponent("notes.md")) == original else {
+                throw CocoaError(.fileReadInvalidFileName)
+            }
+            let f = try await self.fixture(262, from: root)
+            try await self.verifyHandBack(f, through: root)
+            let restored = try await self.tree.head(of: f.workspace)
+            XCTAssertEqual(restored, f.room.head)
+        }
+        try verifyOwner()
     }
 
     private func verifyHandBack(_ f: Fixture, through alias: URL) async throws {

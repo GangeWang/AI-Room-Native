@@ -178,7 +178,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
             }
             guard !cancelled else { return }
             var scratch: URL?
-            defer { if let scratch { try? FileManager.default.removeItem(at: scratch) } }
+            defer { AttachmentPreparation.removeScratch(scratch) }
             do {
                 let prepared = try AttachmentPreparation.prepare(images.map(\.attachment), from: state.persistence)
                 scratch = prepared.scratch

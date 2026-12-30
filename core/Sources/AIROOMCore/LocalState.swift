@@ -1,5 +1,6 @@
 import Foundation
 import AIROOMFiles
+import AIROOMCrypto
 
 public struct SavedState: Codable, Equatable, Sendable {
     public var settings: NativeSettings
@@ -118,40 +119,49 @@ public final class LocalStateStore {
         guard let protector else { throw StateProtectionError.encryptionUnavailable }
         files = SealedFiles(protector: protector, publish: publish, setPermissions: setFilePermissions)
         self.exportCrypto = exportCrypto
-        if let root { self.root = root }
+        if let root { self.root = try FileAccessPath.ordinary(root) }
         else {
             let base = try UserDirectories.applicationSupport()
             self.root = base.appendingPathComponent("AIROOMNative", isDirectory: true)
         }
-        try FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: self.root.path)
+        let storage = try FileAccessPath.url(self.root)
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: storage.path)
     }
 
     /// Whether this protector opens the saved state in a folder. Nil when there is none.
     package static func savedStateOpens(in root: URL, with protector: any StateProtector) -> Bool? {
-        guard let data = try? Data(contentsOf: root.appendingPathComponent("state.aesgcm")) else { return nil }
+        guard let data = try? Data(contentsOf: FileAccessPath.url(root.appendingPathComponent("state.aesgcm"))) else { return nil }
         return (try? SealedFiles(protector: protector, publish: { _, _ in }, setPermissions: { _ in }).open(data)) != nil
     }
 
     public func load() throws -> SavedState {
         let transaction = MaterialTransaction(root: root)
         return try transaction.locked {
-            // A file cleanup failure need not prevent opening a valid archive.
-            try? transaction.recover()
+            try transaction.recover(openingState: true)
             return try readState()
         }
     }
 
+    private func hasStateFile(_ file: URL) throws -> Bool {
+        #if os(Windows)
+        // Only a missing file permits migration or an empty initial state.
+        return try TransactionFiles().entry(at: file) != nil
+        #else
+        return FileManager.default.fileExists(atPath: file.path)
+        #endif
+    }
+
     private func readState() throws -> SavedState {
-        let fm = FileManager.default
-        if fm.fileExists(atPath: protectedState.path) {
-            return try files.openState(Data(contentsOf: protectedState))
+        if try hasStateFile(protectedState) {
+            return try files.openState(Data(contentsOf: FileAccessPath.url(protectedState)))
         }
-        if fm.fileExists(atPath: legacyState.path) {
-            let value = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: legacyState))
+        if try hasStateFile(legacyState) {
+            let legacy = try FileAccessPath.url(legacyState)
+            let value = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: legacy))
             try save(value) // Never erase legacy data before verifying the encrypted write.
-            _ = try files.openState(Data(contentsOf: protectedState))
-            try fm.removeItem(at: legacyState)
+            _ = try files.openState(Data(contentsOf: FileAccessPath.url(protectedState)))
+            try FileManager.default.removeItem(at: legacy)
             return value
         }
         return SavedState()
@@ -171,26 +181,60 @@ public final class LocalStateStore {
         AttachmentVault(directory: root.appendingPathComponent("attachments", isDirectory: true), files: files)
     }
 
-    public func storeAttachment(_ data: Data, id: UUID) throws { try attachments.store(data, id: id) }
-    public func loadAttachment(id: UUID) throws -> Data { try attachments.load(id: id) }
+    public func storeAttachment(_ data: Data, id: UUID) throws {
+        try MaterialTransaction(root: root).checkAccess(to: id)
+        try attachments.store(data, id: id)
+    }
+
+    public func loadAttachment(id: UUID) throws -> Data {
+        try MaterialTransaction(root: root).checkAccess(to: id)
+        return try attachments.load(id: id)
+    }
     /// Ids of the attachments stored here (pictures, avatars, files).
-    func attachmentIDs() -> [UUID] { attachments.ids() }
+    func attachmentIDs() throws -> [UUID] { try attachments.ids() }
 
     /// Finish encryption and permissions in a private directory on the same volume.
     /// Only files installed by this attempt may be rolled back. The final rename is
     /// the commit point, so a failure can never remove files referenced by the new state.
     func save(_ state: SavedState, adding added: [PickedMaterial]) throws {
+        try commit(state, additions: added.map { ($0.attachment.id, $0.data) })
+    }
+
+    @discardableResult
+    private func commit(_ state: SavedState, additions: [(id: UUID, data: Data)],
+                        reuseIdentical: Bool = false) throws -> URL? {
         let transaction = MaterialTransaction(root: root)
-        try transaction.locked {
-            try transaction.recover()
-            let directory = try transaction.begin(ids: added.map(\.attachment.id), encrypted: true)
+        return try transaction.locked {
+            let pending = try transaction.recover(acceptingCopy: true)
+            if !pending.isEmpty {
+                let supplied = Set(additions.map(\.id))
+                for copy in pending where reuseIdentical ? !copy.ids.isSubset(of: supplied) : !copy.ids.isDisjoint(with: supplied) {
+                    throw copy
+                }
+            }
+            if additions.isEmpty {
+                try save(state)
+                return nil
+            }
+            let plan = try reuseIdentical ? attachments.planImport(additions) : AttachmentVault.ImportPlan(additions: additions)
+            let added = plan.additions
+            let directory = try transaction.begin(ids: added.map(\.id), encrypted: true,
+                                                  replacing: plan.repairs.mapValues { $0.entry })
+            var retained: URL?
             do {
                 let staged = try LocalStateStore(root: directory, protector: files.protector, exportCrypto: exportCrypto,
                                                  publish: files.publish, setFilePermissions: files.setPermissions)
                 try staged.save(state)
-                for file in added { try staged.storeAttachment(file.data, id: file.attachment.id) }
+                for file in added { try staged.attachments.store(file.data, id: file.id) }
                 if !added.isEmpty { try attachments.prepareDirectory() }
-                for file in added { try transaction.install(file.attachment.id, from: directory) }
+                if !plan.repairs.isEmpty {
+                    retained = try transaction.retainedDirectory(for: directory)
+                    try transaction.retainOriginals(in: directory) { id, bytes in
+                        PlatformSHA256().hash(bytes) == plan.repairs[id]?.digest
+                    }
+                }
+                for file in added { try transaction.install(file.id, from: directory) }
+                if reuseIdentical { try transaction.stageReimport(pending, in: directory) }
                 try files.publish(staged.protectedState, protectedState)
             } catch let failure {
                 do { try transaction.finish(directory) }
@@ -200,6 +244,7 @@ public final class LocalStateStore {
                 throw failure
             }
             try? transaction.finish(directory)
+            return retained
         }
     }
 
@@ -220,15 +265,16 @@ public final class LocalStateStore {
 
     private var localBackups: StateBackups {
         StateBackups(directory: backupDirectory, state: protectedState, files: files) { [self] in
-            let fm = FileManager.default
-            if !fm.fileExists(atPath: protectedState.path), fm.fileExists(atPath: legacyState.path) { _ = try load() }
+            if try !hasStateFile(protectedState), try hasStateFile(legacyState) { _ = try load() }
         }
     }
 
     public func backup(beforeRestore: Bool = false) throws -> URL { try localBackups.make(beforeRestore: beforeRestore) }
 
     /// Backups in the backup folder, newest first.
-    public func backups() -> [BackupFile] { localBackups.list() }
+    public func backups() -> [BackupFile] { (try? listedBackups()) ?? [] }
+    func listedBackups() throws -> [BackupFile] { try backupListing().files }
+    func backupListing() throws -> BackupListing { try localBackups.listed() }
 
     /// Opens a backup without changing anything.
     public func preview(_ file: URL) throws -> BackupSummary { BackupSummary(try localBackups.open(file)) }
@@ -239,8 +285,19 @@ public final class LocalStateStore {
         var restored = try shelf.open(file)
         prepare(&restored)
         try shelf.preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
-        try save(restored)
+        try restoreStateOnly(restored)
         return restored
+    }
+
+    /// Like opening the account, replacing only the state can leave a new,
+    /// unpublished attachment for a later cleanup. A copied repair still
+    /// needs a complete import before we may overwrite the current state.
+    private func restoreStateOnly(_ state: SavedState) throws {
+        let transaction = MaterialTransaction(root: root)
+        try transaction.locked {
+            if let copy = try transaction.recover(openingState: true).first { throw copy }
+            try save(state)
+        }
     }
 
     /// Only a plain file directly inside the backup folder can be deleted.
@@ -256,7 +313,7 @@ public final class LocalStateStore {
             try transaction.recover()
             let state = try readState()
             var materials: [String: Data] = [:]
-            for id in attachmentIDs() { materials[id.uuidString] = try loadAttachment(id: id) }
+            for id in try attachmentIDs() { materials[id.uuidString] = try attachments.load(id: id) }
             return PortableExport(state: state, attachments: materials)
         }
         return try PortableExportCodec.seal(export, password: password, rounds: rounds, using: exportCrypto)
@@ -265,16 +322,18 @@ public final class LocalStateStore {
     /// Writes the export to a file only the owner can read.
     public func exportPortable(to file: URL, password: String,
                                rounds: UInt32 = PortableExportCodec.defaultRounds) throws {
-        try exportPortable(password: password, rounds: rounds).write(to: file, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        let output = try FileAccessPath.url(file)
+        try exportPortable(password: password, rounds: rounds).write(to: output, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: output.path)
     }
 
     /// Opens an export without changing anything; a wrong password fails here.
     public func openPortable(_ file: URL, password: String) throws -> PortableExport {
         guard let exportCrypto else { throw PortableExportError.cryptoUnavailable }
-        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size <= PortableExportCodec.maximumBytes else { throw PortableExportError.tooLarge }
-        return try PortableExportCodec.open(Data(contentsOf: file), password: password, using: exportCrypto)
+        let input = try FileAccessPath.url(file)
+        guard let size = try input.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size <= PortableExportCodec.maximumBytes else { throw PortableExportError.tooLarge }
+        return try PortableExportCodec.open(Data(contentsOf: input), password: password, using: exportCrypto)
     }
 
     /// Backs up the current data first, stores the attachments under this Mac's key,
@@ -282,15 +341,33 @@ public final class LocalStateStore {
     /// the default work folder are not taken from the file (see clearMachineSettings).
     public func importPortable(_ export: PortableExport, confirmedUnverifiedCopy: URL? = nil, drafts: BackupDrafts? = nil,
                                prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
-        try localBackups.preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
-        for (name, data) in export.attachments {
-            guard let id = UUID(uuidString: name) else { continue }
-            try storeAttachment(data, id: id)
+        try importPortableWithReceipt(export, confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts,
+                                      prepare: prepare).state
+    }
+
+    func importPortableWithReceipt(_ export: PortableExport, confirmedUnverifiedCopy: URL? = nil, drafts: BackupDrafts? = nil,
+                                   prepare: (inout SavedState) -> Void = { _ in }) throws -> (state: SavedState, retained: URL?) {
+        var ids = Set<UUID>()
+        let incoming = try export.attachments.map { name, data in
+            guard let id = UUID(uuidString: name), ids.insert(id).inserted else {
+                throw PortableExportError.wrongPasswordOrDamaged
+            }
+            return (id: id, data: data)
         }
+        try localBackups.preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
         var state = export.state
         state.clearMachineSettings()
         prepare(&state)
-        try save(state)
-        return state
+        if incoming.isEmpty {
+            try restoreStateOnly(state)
+            return (state, nil)
+        }
+        let retained = try commit(state, additions: incoming, reuseIdentical: true)
+        return (state, retained)
     }
+}
+
+// Keep presentation templates out of the standalone material transaction.
+extension MaterialTransaction.Transferred: LocalizedError {
+    var errorDescription: String? { FailureNote.transferredAttachments.text() }
 }

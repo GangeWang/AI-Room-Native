@@ -139,9 +139,10 @@ public actor CommandWorktree {
         // Through git's own transport, not a copy of the object folder: only
         // the current branch's history comes along, never the owner's other
         // branches or loose objects (a secret once staged and then unstaged).
+        // Git for Windows parses a bare drive root like U:/ as a remote URL.
         try commands.check(["clone", "--quiet", "--no-local", "--single-branch", "--no-tags",
                    "--separate-git-dir", workspace.gitDirectory.path,
-                   repository.path, workspace.work.path], in: workspace.work.deletingLastPathComponent())
+                   PathRules.current.native(repository.path), workspace.work.path], in: workspace.work.deletingLastPathComponent())
         try commands.check(CommandGit.scoped(workspace) + ["checkout", "--quiet", "-b", branch], in: workspace.work)
         return try head(of: workspace)
     }

@@ -108,6 +108,42 @@ final class WindowsRecycleVolumeTests: XCTestCase {
         try roundTrip(data: alias, selected: source)
     }
 
+    func testMountedDataRejectsAJunctionAtPrivateDeskCopiesForInspectionAndReceipts() throws {
+        try RecycleVolumeFixture.junction(alias, to: storage)
+        let privateFolder = storage.appendingPathComponent("desk/copies", isDirectory: true)
+        let copies = alias.appendingPathComponent("desk/copies", isDirectory: true)
+        let receipts = copies.appendingPathComponent("receipts", isDirectory: true)
+        try fm.createDirectory(at: privateFolder, withIntermediateDirectories: true)
+        let expected = try XCTUnwrap(files.entry(at: privateFolder))
+        try WindowsRecycleFiles.withDirectory(copies, under: alias) { XCTAssertTrue($0.matches(expected)) }
+        let data = Data("private receipt".utf8)
+        let written = try WindowsRecycleFiles.writeReceipt(data, named: "receipt", in: receipts,
+                                                          under: alias, request: Foundation.UUID())
+        XCTAssertEqual(try Data(contentsOf: written), data)
+
+        let marker = Data("untouched".utf8)
+        let other = source.appendingPathComponent("owner.txt")
+        try marker.write(to: other)
+        let before = try XCTUnwrap(files.entry(at: other))
+        let moved = storage.appendingPathComponent("saved", isDirectory: true)
+        try fm.moveItem(at: privateFolder, to: moved)
+        try WindowsFileFixture.junction(at: privateFolder, to: source)
+        defer {
+            XCTAssertTrue(PathRules.windows.native(privateFolder.path).withCString(encodedAs: UTF16.self) {
+                RemoveDirectoryW($0)
+            })
+        }
+        XCTAssertThrowsError(try WindowsRecycleFiles.withDirectory(copies, under: alias) { _ in
+            XCTFail("Only the selected data root may redirect to another directory.")
+        }) { XCTAssertEqual($0 as? WindowsRecycleFiles.Failure, .unsafe) }
+        XCTAssertThrowsError(try WindowsRecycleFiles.writeReceipt(data, named: "receipt", in: receipts,
+                                                                 under: alias, request: Foundation.UUID()))
+        XCTAssertEqual(try files.children(of: source).map(\.lastPathComponent), ["owner.txt"])
+        XCTAssertEqual(try files.entry(at: other), before)
+        XCTAssertEqual(try Data(contentsOf: other), marker)
+        XCTAssertEqual(try files.entry(at: moved), expected)
+    }
+
     func testJunctionLandingExactlyAtADriveRootCanPinAndRestoreTheTestSource() throws {
         let actual = try XCTUnwrap(WindowsLandingPath.of(source.path))
         let (drive, names) = try XCTUnwrap(PathRules.windows.rooted(actual))

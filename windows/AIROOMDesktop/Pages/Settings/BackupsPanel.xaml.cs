@@ -26,7 +26,6 @@ public sealed partial class BackupsPanel : UserControl
         OtherFileButton.Content = T.Of("從其他檔案恢復…", "Restore from a file…");
         About.Text = T.Of("備份包含話題、茶歇室、圓桌、專案、人物卡與記憶，加密的金鑰由這個 Windows 帳號保管，所以只能在這台電腦打開。附件與圖片留在原處，不在備份檔裡；官方 CLI 的登入憑證不包含在內。",
             "Backups hold topics, lounge, roundtables, projects, member cards and memories. This Windows account keeps the key, so they only open on this computer. Attachments and pictures stay where they are and aren't in the file; CLI sign-ins are never included.");
-        Empty.Text = T.Of("還沒有備份。可以先備份一份目前的資料。", "No backups yet. You can back up the current data first.");
         RestoreButton.Content = T.Of("恢復這份備份…", "Restore this backup…");
         BusyText.Text = T.Of("有成員正在工作時不能恢復；等工作結束或全部中止後再試。", "Can't restore while members are working; wait or stop everything first.");
         UnreadableText.Text = T.Of("可能已損壞、被改過，或是用另一台電腦的金鑰加密的。目前的資料沒有任何改變。", "It may be damaged, altered, or sealed with another computer's key. Nothing was changed.");
@@ -35,7 +34,7 @@ public sealed partial class BackupsPanel : UserControl
 
     public void Show(HostView view, Changes changes)
     {
-        if (!changes.Any("backups", "preview", "canPersist", "canRestore", "question")) return;
+        if (!changes.Any("backups", "backupListUnavailable", "backupListNotice", "preview", "canPersist", "canRestore", "question")) return;
         // While a question about the last restore is open, another one cannot begin.
         bool canPersist = view.Value<bool>("canPersist"), canRestore = view.Value<bool>("canRestore"), isAsking = view.Value<string>("question") is not null;
         preview = view.Value<PreviewLook>("preview");
@@ -43,7 +42,11 @@ public sealed partial class BackupsPanel : UserControl
         OtherFileButton.IsEnabled = canRestore && !isAsking;
         var backups = view.Entries<BackupLook>("backups").ToDictionary(backup => backup.Id);
         rows.Show([.. backups.Keys], (id, row) => row.Show(backups[id], preview?.Id == id, canPersist));
-        Empty.Visibility = When(backups.Count == 0);
+        string? notice = view.Value<string>("backupListNotice");
+        ListMessage.Text = notice ?? (view.Value<bool>("backupListUnavailable")
+            ? T.Of("無法讀取備份清單。請檢查磁碟和權限後重新整理。", "Can't read the backup list. Check the drive and permissions, then refresh.")
+            : T.Of("還沒有備份。可以先備份一份目前的資料。", "No backups yet. You can back up the current data first."));
+        ListMessage.Visibility = When(notice is not null || backups.Count == 0);
         Rows.Visibility = When(backups.Count > 0);
         Preview.Visibility = When(preview is not null);
         if (preview is null) return;

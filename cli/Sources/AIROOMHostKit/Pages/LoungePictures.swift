@@ -1,4 +1,7 @@
 import AIROOMCore
+#if os(Windows)
+import AIROOMFiles
+#endif
 import AIROOMIdentity
 import Foundation
 
@@ -56,7 +59,13 @@ final class LoungePictures {
         commands.on("lounge.savePicture") { [self] (with: Copy) in
             try door.canSave()
             guard let image = stored(with.picture), let data = images.imageData(image) else { throw door.refusal(.noSuchPicture) }
-            do { try data.write(to: URL(fileURLWithPath: with.path), options: .atomic) }
+            do {
+                var file = URL(fileURLWithPath: with.path)
+                #if os(Windows)
+                file = try FileAccessPath.url(file)
+                #endif
+                try data.write(to: file, options: .atomic)
+            }
             catch { throw HostError("failed", door.words.roomFailure(error)) }
         }
     }

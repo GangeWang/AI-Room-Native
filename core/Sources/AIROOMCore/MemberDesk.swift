@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 // MARK: Member desk — topics, attachments, per-topic model & effort.
@@ -20,9 +21,10 @@ public struct ChatAttachment: Identifiable, Codable, Equatable, Sendable {
 
 public enum AttachmentError: Error, LocalizedError, Equatable {
     case unsupported(String), tooLarge(String), tooMany, filesNotSupported(String), unsupportedTextOnly(String)
-    case unreadableImage(String), tooManyPixels(String)
+    case unreadableImage(String), tooManyPixels(String), redirectedFolder
     public var errorDescription: String? {
         switch self {
+        case .redirectedFolder: return FailureNote.attachmentFolderRedirected.text()
         case .unsupported(let name): return FailureNote.fileUnsupported.text(name)
         case .unsupportedTextOnly(let name): return FailureNote.fileNotText.text(name)
         case .tooLarge(let name): return FailureNote.fileTooLarge.text(name)
@@ -168,6 +170,7 @@ public enum ModelCatalog {
 /// A decrypted attachment in a private temporary file, for one CLI run.
 public struct PreparedAttachment: Sendable {
     public var attachment: ChatAttachment
+    /// Ordinary URL for CLI arguments and messages. Convert only at the local I/O boundary.
     public var file: URL
     public init(attachment: ChatAttachment, file: URL) { self.attachment = attachment; self.file = file }
 }
@@ -251,7 +254,7 @@ public enum ClaudeStreamInput {
     public static func userMessage(prompt: String, attachments: [PreparedAttachment]) throws -> Data {
         var content: [[String: Any]] = []
         for item in attachments {
-            let data = try Data(contentsOf: item.file).base64EncodedString()
+            let data = try Data(contentsOf: FileAccessPath.url(item.file)).base64EncodedString()
             let source: [String: Any] = ["type": "base64", "media_type": item.attachment.mediaType, "data": data]
             content.append(["type": item.attachment.kind == .pdf ? "document" : "image", "source": source])
         }

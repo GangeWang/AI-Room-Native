@@ -1,8 +1,9 @@
 #if os(Windows)
+import AIROOMFiles
 import Foundation
 import WinSDK
 
-/// Use real sharing errors for test-owned NTFS files. No ACL changes.
+/// Win32 operations on test-owned files and directories.
 enum WindowsFileFixture {
     static let sharingViolation = Int(ERROR_SHARING_VIOLATION)
 
@@ -57,6 +58,50 @@ enum WindowsFileFixture {
         guard process.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 
+    /// A temporary SUBST-style drive for a test directory, with no shell or
+    /// permanent mount. Only remove the exact mapping created by this test.
+    static func withDriveRoot(of folder: URL, _ body: (URL) async throws -> Void) async throws {
+        let assigned = GetLogicalDrives()
+        guard assigned != 0, let (drive, parts) = PathRules.windows.rooted(folder.path),
+              !drive.hasPrefix("//"), !parts.isEmpty, parts.allSatisfy(PathRules.windows.isPlainName)
+        else { throw CocoaError(.fileReadInvalidFileName) }
+        func target(_ name: String) throws -> String? {
+            var buffer = [WCHAR](repeating: 0, count: 32_768)
+            return try name.withCString(encodedAs: UTF16.self) { device in
+                let count = QueryDosDeviceW(device, &buffer, DWORD(buffer.count))
+                if count == 0 {
+                    let code = GetLastError()
+                    if code == ERROR_FILE_NOT_FOUND { return nil }
+                    throw NSError(domain: "Win32", code: Int(code))
+                }
+                return String(decoding: buffer.prefix(Int(count)).prefix { $0 != 0 }, as: UTF16.self)
+            }
+        }
+        let unused = (3...25).reversed().filter { assigned & (DWORD(1) << $0) == 0 }
+        let letters = unused.compactMap { UnicodeScalar(65 + $0) }.map { String($0) + ":" }
+        guard let name = try letters.first(where: { try target($0) == nil }) else {
+            throw CocoaError(.fileWriteFileExists)
+        }
+        let path = "\\??\\" + native(folder)
+        func map(removing: Bool) throws {
+            var flags = DWORD(DDD_RAW_TARGET_PATH | DDD_NO_BROADCAST_SYSTEM)
+            if removing { flags |= DWORD(DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE) }
+            try check(name.withCString(encodedAs: UTF16.self) { device in
+                path.withCString(encodedAs: UTF16.self) { DefineDosDeviceW(flags, device, $0) }
+            })
+        }
+        try map(removing: false)
+        do {
+            guard try target(name) == path else { throw CocoaError(.fileReadInvalidFileName) }
+            try await body(URL(fileURLWithPath: name + "/", isDirectory: true))
+        } catch {
+            try map(removing: true)
+            throw error
+        }
+        try map(removing: true)
+        guard try target(name) != path else { throw CocoaError(.fileWriteUnknown) }
+    }
+
     /// The last name of the 8.3 spelling, or the long name when the volume makes none.
     static func shortName(of url: URL) -> String? {
         url.path.withCString(encodedAs: UTF16.self) { path in
@@ -89,6 +134,11 @@ enum WindowsFileFixture {
         return value & DWORD(FILE_ATTRIBUTE_HIDDEN) != 0
     }
 
+    private static func securityPath(_ url: URL) throws -> String {
+        guard let path = try WindowsLandingPath.extended(url) else { throw CocoaError(.fileReadInvalidFileName) }
+        return path
+    }
+
     /// Access rules in Windows' own notation (SDDL).
     static func setRules(_ rules: String, on url: URL) throws {
         var descriptor: PSECURITY_DESCRIPTOR?
@@ -96,17 +146,19 @@ enum WindowsFileFixture {
             ConvertStringSecurityDescriptorToSecurityDescriptorW($0, DWORD(SDDL_REVISION_1), &descriptor, nil)
         })
         defer { LocalFree(descriptor) }
-        try check(native(url).withCString(encodedAs: UTF16.self) { SetFileSecurityW($0, DWORD(DACL_SECURITY_INFORMATION), descriptor) })
+        try check(securityPath(url).withCString(encodedAs: UTF16.self) { SetFileSecurityW($0, DWORD(DACL_SECURITY_INFORMATION), descriptor) })
     }
 
     /// Without the note that Windows worked the inherited part out itself (`AI`),
     /// which its own tools add or drop and which grants nothing.
     static func rules(of url: URL) throws -> String {
+        let path = try securityPath(url)
         var size: DWORD = 0
-        _ = native(url).withCString(encodedAs: UTF16.self) { GetFileSecurityW($0, DWORD(DACL_SECURITY_INFORMATION), nil, 0, &size) }
+        _ = path.withCString(encodedAs: UTF16.self) { GetFileSecurityW($0, DWORD(DACL_SECURITY_INFORMATION), nil, 0, &size) }
+        try check(size > 0)
         let memory = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: 16)
         defer { memory.deallocate() }
-        try check(native(url).withCString(encodedAs: UTF16.self) { GetFileSecurityW($0, DWORD(DACL_SECURITY_INFORMATION), memory, size, &size) })
+        try check(path.withCString(encodedAs: UTF16.self) { GetFileSecurityW($0, DWORD(DACL_SECURITY_INFORMATION), memory, size, &size) })
         var text: LPWSTR?
         try check(ConvertSecurityDescriptorToStringSecurityDescriptorW(memory, DWORD(SDDL_REVISION_1), DWORD(DACL_SECURITY_INFORMATION), &text, nil))
         defer { LocalFree(text) }

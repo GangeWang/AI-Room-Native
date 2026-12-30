@@ -1,0 +1,13 @@
+version	injection	api_return	published_pid	step	pid	state	affected	unaffected	import	export	priorRetained
+trial	locked	blocked:NSCocoaErrorDomain-513	56081	open	56082	imported	blocked:Transferred	unchanged	-	blocked:Transferred	true
+trial	locked	blocked:NSCocoaErrorDomain-513	56081	retry	56083	imported	replacement	unchanged	imported	imported	true
+trial	locked	blocked:NSCocoaErrorDomain-513	56081	check	56084	imported	replacement	unchanged	-	imported	true
+trial	stop	exit 88	56069	open	56074	imported	blocked:Transferred	unchanged	-	blocked:Transferred	true
+trial	stop	exit 88	56069	retry	56075	imported	replacement	unchanged	imported	imported	true
+trial	stop	exit 88	56069	check	56076	imported	replacement	unchanged	-	imported	true
+review3	locked	imported	65428	open	65429	imported	replacement	unchanged	-	imported	true
+review3	locked	imported	65428	retry	65430	imported	replacement	unchanged	imported	imported	true
+review3	locked	imported	65428	check	65431	imported	replacement	unchanged	-	imported	true
+review3	stop	exit 88	65424	open	65425	imported	replacement	unchanged	-	imported	true
+review3	stop	exit 88	65424	retry	65426	imported	replacement	unchanged	imported	imported	true
+review3	stop	exit 88	65424	check	65427	imported	replacement	unchanged	-	imported	true

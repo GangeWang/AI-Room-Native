@@ -14,9 +14,16 @@ private final class BackupRead {
 private struct ReviewedBackup {
     let file: URL, size: Int, digest: String
 
-    init(_ file: URL) throws {
-        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              let digest = PrivacyGuard.digest(of: file) else { throw CocoaError(.fileReadUnknown) }
+    init(_ file: URL, expectedSize: Int? = nil) throws {
+        #if os(Windows)
+        let source = try FileAccessPath.url(file)
+        #else
+        let source = file
+        #endif
+        // Reject a larger replacement before scanning it for a digest.
+        guard let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              expectedSize == nil || size == expectedSize,
+              let digest = PrivacyGuard.digest(of: source) else { throw CocoaError(.fileReadUnknown) }
         self.file = file
         self.size = size
         self.digest = digest
@@ -27,8 +34,7 @@ private struct ReviewedBackup {
             "這份備份已經變更或暫時讀不到，請重新預覽。", "This backup changed or cannot be read. Preview it again."))
         guard let access = try? BackupRead(file) else { throw changed }
         return try withExtendedLifetime(access) {
-            guard (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) == size,
-                  PrivacyGuard.digest(of: file) == digest else { throw changed }
+            guard let current = try? ReviewedBackup(file, expectedSize: size), current.digest == digest else { throw changed }
             return try read()
         }
     }
@@ -133,6 +139,12 @@ final class BackupSettings {
     private let actions: BackupActions
     /// Read when the owner looks and after each action, not each time something else changes.
     private var files: [BackupFile]?
+    #if os(Windows)
+    private enum ListStatus {
+        case ready, skipped(Int), redirected, unavailable
+    }
+    private var listStatus = ListStatus.ready
+    #endif
     private var preview: (source: ReviewedBackup?, look: Preview)?
     private var awaitingConfirmation: ReviewedBackup?
 
@@ -150,7 +162,29 @@ final class BackupSettings {
         }
     }
 
-    var values: [String: any Encodable & Equatable] { ["preview": preview?.look] }
+    var values: [String: any Encodable & Equatable] {
+        #if os(Windows)
+        if files == nil { reload() }
+        let notice: String?, unavailable: Bool
+        switch listStatus {
+        case .ready:
+            (notice, unavailable) = (nil, false)
+        case .skipped(let count):
+            unavailable = false
+            notice = HostWords(host).pick(
+                "有 \(count) 份備份無法列出。請檢查檔案和權限後重新整理。",
+                "Could not list \(count) \(count == 1 ? "backup" : "backups"). Check the files and permissions, then refresh.")
+        case .redirected:
+            unavailable = true
+            notice = HostWords(host).error(LocalBackupError.redirectedBackupFolder)
+        case .unavailable:
+            (notice, unavailable) = (nil, true)
+        }
+        return ["preview": preview?.look, "backupListUnavailable": unavailable, "backupListNotice": notice]
+        #else
+        return ["preview": preview?.look]
+        #endif
+    }
 
     // The client can act on a displayed ID before the next settings update.
     private var currentFiles: [BackupFile] {
@@ -195,13 +229,22 @@ final class BackupSettings {
         }
         commands.on("settings.previewFile") { [self] (with: Place) in
             #if os(Windows)
-            guard BackupRead.accepts(with.path) else {
+            // Accept the picker's extended spelling only for an already valid
+            // local path. Do not let Foundation turn relative names into one.
+            let path = with.path.replacingOccurrences(of: "\\", with: "/")
+            let extended = path.hasPrefix("//?/")
+            let plain = extended ? String(path.dropFirst(4)) : path
+            guard (!extended || plain.utf16.count >= 260), BackupRead.accepts(plain),
+                  let file = try? FileAccessPath.ordinary(URL(fileURLWithPath: with.path, isDirectory: false)),
+                  BackupRead.accepts(file.path), PathRules.windows.isSame(file.path, plain) else {
                 closePreview()
                 changed()
                 throw HostError("badPath")
             }
+            #else
+            let file = URL(fileURLWithPath: with.path, isDirectory: false)
             #endif
-            look(into: URL(fileURLWithPath: with.path, isDirectory: false), id: with.path, createdAt: nil)
+            look(into: file, id: with.path, createdAt: nil)
             changed()
         }
         commands.onAsk("settings.deleteBackup") { [self, host, actions] (with: Which) in
@@ -252,7 +295,23 @@ final class BackupSettings {
         return file
     }
 
-    private func reload() { files = host.desk.backups.backupFiles() }
+    private func reload() {
+        #if os(Windows)
+        do {
+            let listing = try host.desk.backups.backupListing()
+            files = listing.files
+            listStatus = listing.skipped == 0 ? .ready : .skipped(listing.skipped)
+        } catch LocalBackupError.redirectedBackupFolder {
+            files = []
+            listStatus = .redirected
+        } catch {
+            files = []
+            listStatus = .unavailable
+        }
+        #else
+        files = host.desk.backups.backupFiles()
+        #endif
+    }
 
     private func look(into file: URL, id: String, createdAt: Date?) {
         do {

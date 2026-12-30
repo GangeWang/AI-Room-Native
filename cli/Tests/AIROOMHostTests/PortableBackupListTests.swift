@@ -12,6 +12,52 @@ final class PortableBackupListTests: XCTestCase {
         return input
     }
 
+    func testRepairReportsOnlyThisImportsOriginalsIncludingAfterConfirmation() async throws {
+        for confirm in [false, true] {
+            var state = SampleTestCase.empty()
+            state.settings.language = confirm ? .english : .zhTW
+            let b = try await SettingsBench(state)
+            defer { b.remove() }
+            let store = try XCTUnwrap(b.host.state.persistence)
+            let id = UUID(), bytes = Data("imported attachment".utf8), damaged = Data("unreadable".utf8)
+            try store.storeAttachment(bytes, id: id)
+            let input = try await export(b)
+            let selection = ["id": try XCTUnwrap(input["path"])]
+            let file = "attachments/\(id).aesgcm"
+            try damaged.write(to: b.root.appendingPathComponent(file))
+            let older = b.root.appendingPathComponent("attachment-recovery-\(UUID())", isDirectory: true)
+            let fm = FileManager.default
+            try fm.createDirectory(at: older, withIntermediateDirectories: false)
+            try await b.call("settings.openExport", input)
+            if confirm { try b.damageSavedFile() }
+            var reply = try await b.call("settings.importExport", selection) as? [String: Any]
+            if confirm {
+                XCTAssertNil(reply?["words"])
+                let answer = try await b.restoreAnswer()
+                reply = try await b.call("restoreQuestion.confirm", answer) as? [String: Any]
+            }
+            let words = try XCTUnwrap(reply?["words"] as? String)
+            let names = try fm.contentsOfDirectory(atPath: b.root.path).filter {
+                $0.hasPrefix("attachment-recovery-") && $0 != older.lastPathComponent
+            }
+            XCTAssertEqual(names.count, 1)
+            let retained = store.root.appendingPathComponent(try XCTUnwrap(names.first), isDirectory: true)
+            XCTAssertEqual(try Data(contentsOf: retained.appendingPathComponent("\(id).aesgcm")), damaged)
+            XCTAssertEqual(try store.loadAttachment(id: id), bytes)
+            XCTAssertTrue(words.contains(confirm ? "Data replaced" : "匯入完成"))
+            XCTAssertTrue(words.contains(confirm ? "original encrypted attachments" : "原本的加密附件"))
+            XCTAssertTrue(words.hasSuffix(retained.path))
+            XCTAssertFalse(words.contains(older.lastPathComponent))
+
+            // Reusing the identical attachment leaves both older directories untouched.
+            try await b.call("settings.openExport", input)
+            let repeatReply = try await b.call("settings.importExport", selection) as? [String: Any]
+            let second = try XCTUnwrap(repeatReply?["words"] as? String)
+            XCTAssertFalse(second.contains("attachment-recovery-"))
+            XCTAssertEqual(try Data(contentsOf: retained.appendingPathComponent("\(id).aesgcm")), damaged)
+        }
+    }
+
     func testAnImportShowsItsSafetyCopyAndTheOwnerCanRestoreItWithoutRefreshing() async throws {
         let b = try await SettingsBench(SampleTestCase.empty())
         defer { b.remove() }

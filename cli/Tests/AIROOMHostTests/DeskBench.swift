@@ -146,13 +146,17 @@ final class DeskBench {
 
     @discardableResult
     func call(_ name: String, _ with: [String: Any] = [:]) async throws -> [String: Any] {
+        try await response(name, with) as? [String: Any] ?? [:]
+    }
+
+    func response(_ name: String, _ with: [String: Any]) async throws -> Any? {
         lastID += 1
         let id = lastID
         _ = session.receive(try JSONSerialization.data(withJSONObject: ["id": id, "call": name, "with": with]))
         try await wait("answer to \(name)") { client.answer(id) != nil }
         let answer = client.answer(id)!
         if let error = answer["error"] as? [String: Any] { throw HostError(error["code"] as? String ?? "", error["message"] as? String ?? "") }
-        return answer["ok"] as? [String: Any] ?? [:]
+        return answer["ok"]
     }
 
     /// A call about the open desk.

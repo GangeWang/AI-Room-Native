@@ -22,7 +22,7 @@
                 <Button x:Name="OtherFileButton" Click="OnOtherFile" />
             </controls:StudioWrapPanel>
             <TextBlock x:Name="About" Style="{StaticResource StudioCaption}" />
-            <TextBlock x:Name="Empty" Style="{StaticResource StudioSubtitle}" />
+            <TextBlock x:Name="ListMessage" Style="{StaticResource StudioSubtitle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             <StackPanel x:Name="Rows" Spacing="8" />
             <Border x:Name="Preview" Style="{StaticResource StudioWell}" Padding="14,12" Visibility="Collapsed">
                 <Grid>

@@ -1,0 +1,10 @@
+Test Case '-[AIROOMCoreTests.RestartProbe513 testOneProcess]' started.
+writer before code 86
+Test Case '-[AIROOMCoreTests.RestartProbe513 testOneProcess]' started.
+Test Case '-[AIROOMCoreTests.RestartProbe513 testOneProcess]' passed (0.011 seconds).
+restart before writer 42935 reader 42936 checked
+Test Case '-[AIROOMCoreTests.RestartProbe513 testOneProcess]' started.
+writer after code 87
+Test Case '-[AIROOMCoreTests.RestartProbe513 testOneProcess]' started.
+Test Case '-[AIROOMCoreTests.RestartProbe513 testOneProcess]' passed (0.003 seconds).
+restart after writer 42938 reader 42939 checked

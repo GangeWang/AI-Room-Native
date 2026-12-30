@@ -1,8 +1,10 @@
 import Foundation
+import AIROOMFiles
 
 public enum LocalBackupError: LocalizedError {
     case externalBackupTooLarge(maximumMiB: Int)
     case invalidBackupFile(String)
+    case redirectedBackupFolder
     case couldNotPreserveCurrentState(String)
     case unreadableCurrentState(String)
     case unverifiedSafetyBackup(URL)
@@ -13,6 +15,8 @@ public enum LocalBackupError: LocalizedError {
             return "外部備份超過 \(maximumMiB) MiB。若為這台 Mac 建立的備份，請從本機備份清單開啟。"
         case .invalidBackupFile(let name):
             return "無法讀取備份檔案：\(name)"
+        case .redirectedBackupFolder:
+            return "備份資料夾「backups」是連結或特殊項目。請保留原檔，並將備份放回資料目錄內名為「backups」的一般資料夾。"
         case .couldNotPreserveCurrentState(let reason):
             return "無法建立還原前的保險備份，目前資料仍保留：\(reason)"
         case .unreadableCurrentState(let reason):
@@ -66,48 +70,69 @@ struct StateBackups {
     /// Turns a state from before encryption into the encrypted file, if that is all there is.
     let migrate: () throws -> Void
 
+    #if os(Windows)
+    private func requireBackupDirectory(_ entry: TransactionFiles.Entry?) throws {
+        if entry?.kind == .other { throw LocalBackupError.redirectedBackupFolder }
+        guard entry?.kind == .directory else { throw LocalBackupError.invalidBackupFile(directory.lastPathComponent) }
+    }
+    #endif
+
     func make(beforeRestore: Bool, drafts: BackupDrafts? = nil,
               currentAlreadyPreserved: Bool = false) throws -> URL {
         let fm = FileManager.default
-        let target = directory
+        let target = try FileAccessPath.url(directory)
+        #if os(Windows)
+        let disk = TransactionFiles()
+        if try disk.entry(at: directory) == nil {
+            try fm.createDirectory(at: target, withIntermediateDirectories: false)
+        }
+        try requireBackupDirectory(disk.entry(at: directory))
+        #else
         try fm.createDirectory(at: target, withIntermediateDirectories: true)
+        #endif
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path)
         let now = Date()
         let date = ISO8601DateFormatter().string(from: now).replacingOccurrences(of: ":", with: "-")
         let name = "\(Self.prefix)\(date)-\(UUID().uuidString)\(beforeRestore ? Self.beforeRestoreTag : "")"
         let suffix = ".airoombackup"
-        let file = target.appendingPathComponent(name + suffix)
-        let source = state
+        let file = directory.appendingPathComponent(name + suffix, isDirectory: false)
         try migrate() // Before making an encrypted backup.
-        let temporary = target.appendingPathComponent(".backup-\(UUID())")
-        defer { try? fm.removeItem(at: temporary) }
-        let copyFromDisk = !currentAlreadyPreserved && fm.fileExists(atPath: source.path)
+        let temporary = directory.appendingPathComponent(".backup-\(UUID())", isDirectory: false)
+        let staged = try FileAccessPath.url(temporary)
+        defer { try? fm.removeItem(at: staged) }
+        #if os(Windows)
+        // Inaccessible state must not be mistaken for a new account with no state.
+        let copyFromDisk = try !currentAlreadyPreserved && disk.entry(at: state) != nil
+        #else
+        let copyFromDisk = !currentAlreadyPreserved && fm.fileExists(atPath: state.path)
+        #endif
         if copyFromDisk {
+            let source = try FileAccessPath.url(state)
             let values = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             guard values.isRegularFile == true, values.isSymbolicLink != true else {
                 throw LocalBackupError.invalidBackupFile(source.lastPathComponent)
             }
-            try fm.copyItem(at: source, to: temporary)
+            try fm.copyItem(at: source, to: staged)
         } else {
             try files.write(try files.seal(drafts?.state ?? SavedState()), to: temporary)
         }
-        try fm.setAttributes([.posixPermissions: 0o600, .creationDate: now, .modificationDate: now], ofItemAtPath: temporary.path)
+        try fm.setAttributes([.posixPermissions: 0o600, .creationDate: now, .modificationDate: now], ofItemAtPath: staged.path)
         let decoded: SavedState
         do {
             // Validate the exact bytes we will publish without re-encrypting or applying the external-file size limit.
-            decoded = try files.openState(Data(contentsOf: temporary, options: .mappedIfSafe))
+            decoded = try files.openState(Data(contentsOf: staged, options: .mappedIfSafe))
         } catch {
             guard beforeRestore else { throw LocalBackupError.unreadableCurrentState(error.localizedDescription) }
-            let unverified = target.appendingPathComponent(name + Self.unverifiedTag + suffix)
-            try fm.moveItem(at: temporary, to: unverified)
+            let unverified = directory.appendingPathComponent(name + Self.unverifiedTag + suffix, isDirectory: false)
+            try fm.moveItem(at: staged, to: FileAccessPath.url(unverified))
             throw LocalBackupError.unverifiedSafetyBackup(unverified)
         }
         if let drafts, copyFromDisk {
             try files.write(try files.seal(drafts.merging(into: decoded)), to: temporary)
-            try fm.setAttributes([.creationDate: now, .modificationDate: now], ofItemAtPath: temporary.path)
-            _ = try files.openState(Data(contentsOf: temporary, options: .mappedIfSafe))
+            try fm.setAttributes([.creationDate: now, .modificationDate: now], ofItemAtPath: staged.path)
+            _ = try files.openState(Data(contentsOf: staged, options: .mappedIfSafe))
         }
-        try fm.moveItem(at: temporary, to: file)
+        try fm.moveItem(at: staged, to: FileAccessPath.url(file))
         return file
     }
 
@@ -116,7 +141,7 @@ struct StateBackups {
         do {
             let current = state
             if let confirmedUnverifiedCopy,
-               let copy = list().first(where: {
+               let copy = try listed().files.first(where: {
                    $0.beforeRestore && $0.unverified
                        && $0.url.resolvingSymlinksInPath().path == confirmedUnverifiedCopy.resolvingSymlinksInPath().path
                }),
@@ -128,6 +153,7 @@ struct StateBackups {
             }
         }
         catch LocalBackupError.unverifiedSafetyBackup(let file) { throw LocalBackupError.unverifiedSafetyBackup(file) }
+        catch LocalBackupError.redirectedBackupFolder { throw LocalBackupError.redirectedBackupFolder }
         catch { throw LocalBackupError.couldNotPreserveCurrentState(error.localizedDescription) }
     }
 
@@ -136,13 +162,30 @@ struct StateBackups {
     }
 
     /// Backups in the backup folder, newest first.
-    func list() -> [BackupFile] {
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
-        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys)) ?? []
+    func listed() throws -> BackupListing {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
+        #if os(Windows)
+        let disk = TransactionFiles()
+        guard let folder = try disk.entry(at: directory) else { return BackupListing(files: [], skipped: 0) }
+        try requireBackupDirectory(folder)
+        let files = try disk.children(of: directory)
+        #else
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? []
+        #endif
         let isoDate = ISO8601DateFormatter()
-        return files.compactMap { url -> BackupFile? in
-            guard Self.hasBackupName(url),
-                  let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+        func metadata(_ url: URL) throws -> BackupFile? {
+            guard Self.hasBackupName(url) else { return nil }
+            #if os(Windows)
+            guard let item = try disk.entry(at: url) else { return nil }
+            guard item.kind == .regular else { throw LocalBackupError.invalidBackupFile(url.lastPathComponent) }
+            let values = try FileAccessPath.url(url).resourceValues(forKeys: keys)
+            guard values.isRegularFile == true, values.isSymbolicLink != true, values.fileSize != nil else {
+                throw LocalBackupError.invalidBackupFile(url.lastPathComponent)
+            }
+            #else
+            guard let values = try? url.resourceValues(forKeys: keys),
+                  values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+            #endif
             let name = url.deletingPathExtension().lastPathComponent
             let unverified = name.hasSuffix(Self.unverifiedTag)
             let baseName = unverified ? String(name.dropLast(Self.unverifiedTag.count)) : name
@@ -156,23 +199,32 @@ struct StateBackups {
                               bytes: values.fileSize ?? 0,
                               beforeRestore: baseName.hasSuffix(Self.beforeRestoreTag), unverified: unverified)
         }
-        .sorted { $0.createdAt > $1.createdAt }
+        // An unrelated entry must not prevent confirming a safety copy or deleting
+        // a readable backup. The directory itself must still have been enumerated.
+        var skipped = 0
+        let backups = files.compactMap { url -> BackupFile? in
+            do { return try metadata(url) }
+            catch { skipped += 1; return nil }
+        }
+        return BackupListing(files: backups.sorted { $0.createdAt > $1.createdAt }, skipped: skipped)
     }
 
     /// Only a plain file directly inside the backup folder can be deleted.
     func delete(_ file: URL) throws {
-        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        let opened = try FileAccessPath.url(file)
+        let values = try opened.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard file.deletingLastPathComponent().standardizedFileURL.path == directory.standardizedFileURL.path,
               values.isRegularFile == true, values.isSymbolicLink != true,
-              list().contains(where: { $0.url.standardizedFileURL == file.standardizedFileURL }) else {
+              try listed().files.contains(where: { $0.url.standardizedFileURL == file.standardizedFileURL }) else {
             throw WorkspaceError.unsafeFile(file.lastPathComponent)
         }
-        try FileManager.default.removeItem(at: file)
+        try FileManager.default.removeItem(at: opened)
     }
 
     /// Decrypting is the integrity check: a damaged or altered file, or one sealed with another Mac's key, fails here.
     func open(_ file: URL) throws -> SavedState {
-        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        let opened = try FileAccessPath.url(file)
+        let values = try opened.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize else {
             throw LocalBackupError.invalidBackupFile(file.lastPathComponent)
         }
@@ -181,17 +233,22 @@ struct StateBackups {
         if local {
             // A locally preserved copy is subject to the same decoding and
             // authentication as the live state, including large local state files.
-            return try files.openState(Data(contentsOf: file, options: .mappedIfSafe))
+            return try files.openState(Data(contentsOf: opened, options: .mappedIfSafe))
         }
         let exceeded = LocalBackupError.externalBackupTooLarge(maximumMiB: Self.maximumExternalBytes / 1_048_576)
         guard size <= Self.maximumExternalBytes else { throw exceeded }
-        let handle = try FileHandle(forReadingFrom: file)
+        let handle = try FileHandle(forReadingFrom: opened)
         defer { try? handle.close() }
         let data = try handle.read(upToCount: size + 1) ?? Data()
         guard data.count <= Self.maximumExternalBytes else { throw exceeded }
         guard data.count == size else { throw LocalBackupError.invalidBackupFile(file.lastPathComponent) }
         return try files.openState(data)
     }
+}
+
+package struct BackupListing {
+    package let files: [BackupFile]
+    package let skipped: Int
 }
 
 public struct BackupFile: Identifiable, Equatable, Sendable {

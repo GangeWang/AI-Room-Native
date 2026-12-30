@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 /// A snapshot held by the new-topic sheet. It has no file in the sealed store yet.
@@ -31,11 +32,12 @@ public struct AttachmentImporter {
             }
             do {
                 let attachment = try fileAccess.withAccess(to: url) { () throws -> ChatAttachment in
-                    let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-                    guard values.isRegularFile == true, (values.fileSize ?? 0) <= AttachmentPolicy.maxPDFBytes else {
+                    let input = try FileAccessPath.url(url)
+                    let values = try input.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                    guard values.isRegularFile == true, let size = values.fileSize, size <= AttachmentPolicy.maxPDFBytes else {
                         throw AttachmentError.tooLarge(url.lastPathComponent)
                     }
-                    let data = try Data(contentsOf: url)
+                    let data = try Data(contentsOf: input)
                     let attachment: ChatAttachment
                     do { attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data) }
                     catch AttachmentError.unsupported(let name) where !executor.acceptsFiles {
@@ -70,12 +72,13 @@ public struct AttachmentImporter {
 
     private func readMaterial(_ url: URL) throws -> PickedMaterial {
         try fileAccess.withAccess(to: url) {
-            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            let input = try FileAccessPath.url(url)
+            let values = try input.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard values.isRegularFile == true else { throw AttachmentError.unsupported(url.lastPathComponent) }
             guard let size = values.fileSize, size <= AttachmentPolicy.maxPDFBytes else {
                 throw AttachmentError.tooLarge(url.lastPathComponent)
             }
-            let data = try Data(contentsOf: url)
+            let data = try Data(contentsOf: input)
             let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
             return PickedMaterial(attachment: attachment, data: data)
         }
@@ -91,7 +94,7 @@ public struct AttachmentImporter {
     private func storeMemberImage(_ url: URL,
                                   decodes: (Data) -> Bool) -> Result<ChatAttachment, AttachmentImportFailure> {
         let limit = 8 * 1_048_576
-        guard let data = try? Data(contentsOf: url), data.count <= limit else {
+        guard let data = try? Data(contentsOf: FileAccessPath.url(url)), data.count <= limit else {
             return .failure(.unreadableOrTooLarge(maxBytes: limit))
         }
         guard let type = GeneratedImages.imageType(data), decodes(data) else {

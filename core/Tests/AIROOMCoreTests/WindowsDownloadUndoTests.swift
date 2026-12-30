@@ -748,13 +748,28 @@ final class WindowsDownloadUndoTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
     }
 
-    private func prepareDeletion() throws -> (DeskRecovery, DeskRecovery.Record, URL) {
+    private func prepareDeletion(retainedLength: Int? = nil) throws -> (DeskRecovery, DeskRecovery.Record, URL) {
         _ = try stream(old, writing: mark)
         try set(pinned | unindexed, on: old)
         let workspace = try desk()
         try workspace.beginRound(topic: id, agent: .claude, original: source.path)
         try change(workspace.staging.workingDirectory(id))
-        let journal = workspace.staging.stageDirectory(id).appendingPathComponent("write-back.json")
+        let journal: URL
+        if let retainedLength {
+            // Isolate the transaction in a padded directory. Its file and transaction
+            // UUIDs are fresh each run, but their lengths are fixed. Check the actual
+            // retained file inside apply, independently of the desk's short ID.
+            let base = URL(fileURLWithPath: try XCTUnwrap(WindowsLandingPath.of(root.path)), isDirectory: true)
+            let probe = DeskRecovery(folder: source, journal: base.appendingPathComponent("write-back.json"), targets: [:])
+            let file = probe.transactionFolder(id).appendingPathComponent(".airoom-retained-\(id)")
+            let padding = retainedLength - file.path.utf16.count - 1
+            guard (1...255).contains(padding) else { throw CocoaError(.fileWriteInvalidFileName) }
+            let container = base.appendingPathComponent(String(repeating: "p", count: padding), isDirectory: true)
+            try fm.createDirectory(at: container, withIntermediateDirectories: false)
+            journal = container.appendingPathComponent("write-back.json")
+        } else {
+            journal = workspace.staging.stageDirectory(id).appendingPathComponent("write-back.json")
+        }
         let recovery = DeskRecovery(folder: source, journal: journal, targets: [:])
         let before = workspace.staging.baselineDirectory(id).appendingPathComponent("old.txt")
         let record = try recovery.prepare([.init(path: "old.txt", before: before, after: nil)],
@@ -853,25 +868,46 @@ final class WindowsDownloadUndoTests: XCTestCase {
     }
 
     func testAccessChangedAfterMovingStillRetainsTheOriginal() throws {
-        let (recovery, record, journal) = try prepareDeletion()
-        let folder = recovery.transactionFolder(record.id)
+        try checkRetainedAccess()
+    }
+
+    func testChangingAccessOnRetainedPathOf259Units() throws { try checkRetainedAccess(length: 259) }
+    func testChangingAccessOnRetainedPathOf260Units() throws { try checkRetainedAccess(length: 260) }
+    func testChangingAccessOnRetainedPathOf261Units() throws { try checkRetainedAccess(length: 261) }
+    func testChangingAccessOnRetainedPathOf262Units() throws { try checkRetainedAccess(length: 262) }
+
+    private func checkRetainedAccess(length: Int? = nil) throws {
+        let (recovery, record, journal) = try prepareDeletion(retainedLength: length)
+        // The saved path is physical, while TEMP can use an 8.3 alias.
+        let location = try XCTUnwrap(WindowsLandingPath.of(recovery.transactionFolder(record.id).path))
+        let folder = URL(fileURLWithPath: location, isDirectory: true)
         let identity = try WorkspaceRoot.readRegularFile(old).identity
-        var modified = false
+        let previous = try WindowsFileFixture.rules(of: old)
+        let changed = "D:P(A;;FA;;;SY)(A;;FA;;;OW)"
+        let revision = try DeskRecovery.journalSnapshot(journal).revision
+        var modified: URL?
         try XCTAssertThrowsError(try recovery.apply(record) {
             // Enumerate names only. The transaction holds the data handle exclusively.
             let names = try self.fm.contentsOfDirectory(atPath: folder.path)
             let name = try XCTUnwrap(names.first { $0.hasPrefix(".airoom-retained-") })
             let file = folder.appendingPathComponent(name)
-            try WindowsFileFixture.setRules("D:P(A;;FA;;;SY)(A;;FA;;;OW)", on: file)
-            modified = true
+            if let length { XCTAssertEqual(file.path.utf16.count, length) }
+            try WindowsFileFixture.setRules(changed, on: file)
+            modified = file
         }) { error in
             guard case WorkspaceError.recoveryRequired(let path) = error else { return XCTFail("\(error)") }
             let retained = URL(fileURLWithPath: path)
+            XCTAssertEqual(retained.path, try XCTUnwrap(modified).path)
+            if let length { XCTAssertEqual(retained.path.utf16.count, length) }
             XCTAssertEqual(try WorkspaceRoot.readRegularFile(retained).identity, identity)
             XCTAssertEqual(try self.stream(retained), self.mark)
+            let rules = try WindowsFileFixture.rules(of: retained)
+            XCTAssertNotEqual(rules, previous)
+            XCTAssertEqual(rules, changed)
         }
-        XCTAssertTrue(modified)
+        XCTAssertNotNil(modified)
         XCTAssertTrue(fm.fileExists(atPath: journal.path))
+        XCTAssertEqual(try DeskRecovery.journalSnapshot(journal).revision, revision)
     }
 
     func testBackupChangedWhileCommittingRetainsTheExactOriginal() throws {
