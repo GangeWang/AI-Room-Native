@@ -24,7 +24,7 @@ for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostT
              CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests DeskFolderSwitchTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandLockPublicationTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
-             StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
+             StateRestorerTests ManualBackupDraftTests MemberRosterActionsTests UpdateRemindersTests \
              ProjectMergeLimitTests ProjectReportCompatibilityTests ProjectModifiedRoundTests \
              ProjectFlowTests RoundReportTests PlanChangeRetryTests ProjectWritingHandoffTests ProjectFlowCoordinatorTests \
              ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests \
@@ -103,6 +103,22 @@ for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
             QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForcingASave \
             QuotaAndStateTests/testCallObserverDropsQueuedEventsAfterHostRelease \
             RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelectionChanges \
+            WorkstationHostTests/testQuitSavesTheLastCommandMessageWithoutAnEditorAndWithoutAnExtraWrite \
+            WorkstationHostTests/testQuitRecoversAnUnflushedCommandAfterDamageToTheLoadedFile \
+            WorkstationHostTests/testQuitRecoversAPendingDraftAfterDamageToTheLoadedFile \
+            WorkstationHostTests/testQuitRetriesAFailedSaveAfterDamageToTheLoadedFileWithoutAnotherEdit \
+            WorkstationHostTests/testBackupAndExportLeaveADamagedFileAloneUntilActualQuit \
+            WorkstationHostTests/testRescueCopiesAfterAFailedSaveKeepTheCommandTimerAlive \
+            ManualBackupDraftTests/testAnOldAttachmentOnTheSameTopicDoesNotExcuseAMissingNewOne \
+            WorkstationHostTests/testCommandExportIncludesImmediateChangesAndRescuesAFailedWrite \
+            WorkstationHostTests/testCorruptStateSurvivesCommandFlushQuitAndThePendingRestoreQuestion \
+            ManualBackupDraftTests/testEditingTextAroundAnAlreadyMissingAttachmentKeepsAllThreeSnapshotsReadable \
+            ManualBackupDraftTests/testArchivedMissingAttachmentCannotBlockARescueCopyAfterSaveFailure \
+            ManualBackupDraftTests/testCopiesMergeOnlyEditedTopicsKeepAttachmentBytesAndLeaveAutosaveAlone \
+            ManualBackupDraftTests/testRejectedLocalSaveStillExportsTheLiveStateAndLaterClearWithAttachments \
+            ManualBackupDraftTests/testRestoreSafetyCopyKeepsFailedAutosaveAndNewerPendingClear \
+            StateRestorerTests/testBackupAndImportInterruptOnlyTheLostRepliesBeforeWritingToDisk \
+            DeskEngineTests/testUnconfirmedRepliesAreNotUsedByTheNextRequestOrMemoryProposal \
             ChatDraftBookTests/testSuspendedComposerCannotStartOrFinishASaveOrOverwriteAFrozenDraft \
             DeskEngineTests/testAttachmentRefusalsPreserveExecutorAndOrderedNamesWithoutSending \
             StateRestorerTests/testAnUnreadableCurrentStateWaitsForTheOwnerThenUsesTheConfirmedCopy \

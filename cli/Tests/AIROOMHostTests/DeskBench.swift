@@ -91,7 +91,8 @@ final class DeskBench {
     private var lastID = 10
     let agent: MemberID
 
-    init(_ state: SavedState, agent: MemberID = .claude, restoringDesk: URL? = nil) async throws {
+    init(_ state: SavedState, agent: MemberID = .claude, restoringDesk: URL? = nil,
+         draftScheduler: (any DraftSaveScheduling)? = nil, exportCrypto: (any PortableExportCryptography)? = nil) async throws {
         self.agent = agent
         root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-desk-\(UUID())", isDirectory: true)
         try HostBench.store(data).save(state)
@@ -106,7 +107,9 @@ final class DeskBench {
             // On Windows the production recycle area already belongs to this isolated data directory.
             services.deskWorkspace = try DeskWorkspace(root: data.appendingPathComponent("desk", isDirectory: true), trashSnapshot: trash)
             #endif
-            host = WorkstationHost(store: try HostBench.store(data), runner: runner, services: services, startsBackgroundWork: false, outlets: outlets)
+            services.draftScheduler = draftScheduler
+            let store = try LocalStateStore(root: data, protector: PlainProtector(), exportCrypto: exportCrypto)
+            host = WorkstationHost(store: store, runner: runner, services: services, startsBackgroundWork: false, outlets: outlets)
             return host
         }
         try await call("start", ["protocol": 1, "root": data.path])

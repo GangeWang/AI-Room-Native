@@ -1,0 +1,1 @@
+OBS closed. Profile and collection restored. 12/12 settings SHA-256 matched preflight. Restored the following verified OBS changes only. {"basic/scenes/AI_Room_QA_Voice_65.json": ["/sources/7/hotkeys/libobs.hide_scene_item.7", "/sources/7/hotkeys/libobs.show_scene_item.7", "/sources/7/settings/id_counter", "/sources/7/settings/items"]}

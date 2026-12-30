@@ -99,11 +99,23 @@ public final class ArchiveState: SavedStateHolding {
 
     /// One write per quit request. A failed timer save already copied the draft
     /// into the live archive, so retry it even without another keystroke.
-    package func saveBeforeQuit(_ drafts: ChatDraftBook) {
-        guard storageAvailable, drafts.flushPending() || lastSaveFailed else { return }
-        // For both fresh drafts and retries, the quit warning owns the error.
-        // saveArchive keeps the failure flag without displacing another notice.
+    package func saveBeforeQuit(_ drafts: ChatDraftBook, commandsPending: Bool = false) {
+        guard storageAvailable, drafts.flushPending() || commandsPending || lastSaveFailed else { return }
+        // After a successful load the live archive may be the only readable copy.
+        // Use the ordinary write path. Quit confirmation handles a failed attempt.
         try? saveArchive()
+    }
+
+    /// Backup, export and restore must see a damaged primary before any forced write.
+    func saveBeforeCopy() {
+        guard storage.canPersist, let persistence else { return }
+        do {
+            try persistence.verifyBeforeFlush()
+            try saveArchive()
+        } catch {
+            lastSaveFailed = true
+            report(error, archive.settings.language)
+        }
     }
 
     /// The attached host must execute through the same instance that records usage.

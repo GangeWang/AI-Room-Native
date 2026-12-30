@@ -76,6 +76,24 @@ final class TransferredRepairTests: XCTestCase {
         PortableExport(state: state("retry"), attachments: [id.uuidString: replacement, stable.uuidString: unaffected])
     }
 
+    func testDraftBackupChecksIsolationEvenWhenTheNewFileDecrypts() throws {
+        _ = try copied()
+        let store = try store(copy)
+        let item = ChatAttachment(id: id, fileName: "new.txt", kind: .text, mediaType: "text/plain", byteCount: replacement.count)
+        let topic = Conversation(agent: .claude, draft: "pending", draftAttachments: [item])
+        let pending = BackupDrafts(state: SavedState(conversations: [topic]), topics: [topic.id])
+        let snapshot = try disk.read(live)
+        verifyBlocked(try store.backup(drafts: pending))
+        XCTAssertTrue(store.backups().isEmpty)
+        XCTAssertEqual(try disk.read(live), snapshot)
+        _ = try store.importPortable(retry())
+        XCTAssertEqual(try store.loadAttachment(id: id), replacement)
+        let saved = try store.backup(drafts: pending)
+        let reader = try self.store(root.appendingPathComponent("reader"))
+        let restored = try reader.restore(from: saved)
+        XCTAssertEqual(restored.conversations.first(where: { $0.id == topic.id })?.draftAttachments, [item])
+    }
+
     func testCopiedInterruptedImportAllowsOnlyUnaffectedDataUntilCompleteRetry() throws {
         let folder = try copied()
         let store = try store(copy)

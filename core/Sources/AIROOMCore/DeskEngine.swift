@@ -44,9 +44,10 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     let state: any SavedStateHolding
     private let services: DeskServices
     // An accepted stop ends streaming, but the runner still owns its task copy until cleanup.
-    private enum Run: Equatable {
-        case running(UUID)
-        case stopping
+    private struct Run: Equatable {
+        let id: UUID
+        let resumedReply: UUID?
+        var stopping = false
     }
     private var activeRuns: [MemberID: Run] = [:]
     private struct SubmissionNotSaved: Error {}
@@ -293,7 +294,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         if services.saveSubmission == nil { recordSubmission() }
         services.activity.busyAgents.insert(agent)
         services.runner.reserve(runID)
-        activeRuns[agent] = .running(runID)
+        let run = Run(id: runID, resumedReply: resumeID == nil ? nil : replyID)
+        activeRuns[agent] = run
         let progress = ReplyProgress()
         if services.saveSubmission == nil { persist() }
         var settings = archive.settings
@@ -314,11 +316,11 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                                                                    access: .stagedWrite, options: options) { [weak self] text in
                     Task { @MainActor [weak self] in
                         // A queued frame may reach the main actor after completion or a new request.
-                        guard let self, self.activeRuns[agent] == .running(runID), progress.accepts(text) else { return }
+                        guard let self, self.activeRuns[agent] == run, progress.accepts(text) else { return }
                         self.updateReply(agent: agent, topicID: topicID, replyID: replyID, text: text)
                     }
                 }
-                guard activeRuns[agent] == .running(runID) else { throw NativeCLIError.cancelled }
+                guard activeRuns[agent] == run else { throw NativeCLIError.cancelled }
                 updateReply(agent: agent, topicID: topicID, replyID: replyID, text: result.text, delivery: .completed)
                 setReplyModel(agent: agent, topicID: topicID, replyID: replyID,
                               model: result.model ?? (options.model.isEmpty ? nil : options.model))
@@ -340,15 +342,22 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         return true
     }
 
+    /// During streaming, report the actual request. A stale session marker or
+    /// a replacement work folder may have caused this round to start fresh.
+    package func showsContinuation(for topic: Conversation) -> Bool {
+        guard let last = topic.messages.last, last.delivery == .inProgress else { return topic.canContinueSession }
+        return activeRuns[topic.agent]?.resumedReply == last.id
+    }
+
     public var isRunning: Bool { !services.activity.busyAgents.isEmpty }
     public func stop() {
         for agent in services.activity.busyAgents { stop(agent: agent) }
     }
 
     public func stop(agent: MemberID) {
-        guard case let .running(id) = activeRuns[agent] else { return }
-        if services.runner.cancel(id: id) {
-            activeRuns[agent] = .stopping
+        guard let run = activeRuns[agent], !run.stopping else { return }
+        if services.runner.cancel(id: run.id) {
+            activeRuns[agent]?.stopping = true
             services.report(.stopRequested(member: archive.memberName(agent)))
         } else {
             services.report(.stopNotAccepted)

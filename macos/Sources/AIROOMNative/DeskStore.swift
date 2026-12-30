@@ -68,6 +68,8 @@ final class DeskStore: ObservableObject {
     }
 
     // MARK: Member desk topics
+    func showsContinuation(for topic: Conversation) -> Bool { engine.showsContinuation(for: topic) }
+
     func activeTopic(for agent: MemberID) -> Conversation? {
         engine.activeTopic(for: agent)
     }

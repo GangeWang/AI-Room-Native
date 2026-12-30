@@ -1,0 +1,10 @@
+{
+  "version": "0.7.1",
+  "hash": "A9878C04CEDEA20D71599F0F756105C631BC48070DE9521E86C5854D501ABF6F",
+  "unpackedFiles": 611,
+  "archiveBytes": 130202340,
+  "url": "https://raw.githubusercontent.com/google/boringssl/d6467d0883ec51ec0a1f91736b0fb45c7ae7268f/LICENSE",
+  "licenseHash": "827C8D8FC207C2392794EEF9E00FE246F9F61FDCC132556C275BE3DD8C3CD97F",
+  "swiftNotices": 2,
+  "window": false
+}

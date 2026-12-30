@@ -1,0 +1,14 @@
+file	line	compiler_warning
+DeskFolderSwitchTests.swift	972	'RoundRemovalFailure' inherits an unavailable 'Sendable' conformance; conforming here risks data races [#UnavailableSendableConformance]
+EditedTextBinding.swift	23	passing non-Sendable parameter 'get' to function expecting a '@Sendable' closure
+EditedTextBinding.swift	8	passing non-Sendable parameter 'get' to function expecting a '@Sendable' closure
+LiveStartButtonTests.swift	23	'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+LiveStartButtonTests.swift	24	'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ProjectFlowBench.swift	218	'HalfwayRemoval' inherits an unavailable 'Sendable' conformance; conforming here risks data races [#UnavailableSendableConformance]
+ProjectFlowRecoveryTests.swift	1131	'CopyFailure' inherits an unavailable 'Sendable' conformance; conforming here risks data races [#UnavailableSendableConformance]
+ProjectInputFieldTests.swift	62	'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ProjectInputFieldTests.swift	63	'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ProjectWriteRecoveryTests.swift	1110	'FailedReceiptRestore' inherits an unavailable 'Sendable' conformance; conforming here risks data races [#UnavailableSendableConformance]
+WorkbenchFixture.swift	42	'accessibilityAttributeValue' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+WorkbenchFixture.swift	43	'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+WorkbenchFixture.swift	46	'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]

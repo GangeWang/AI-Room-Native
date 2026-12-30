@@ -23,7 +23,6 @@ public enum StateRecovery {
     /// Replies and project runs that were still going are marked interrupted, so an
     /// unconfirmed response is never promoted into another member's shared context.
     public static func interruptUnfinishedWork(in state: inout SavedState, reason: String) {
-        #if os(Windows)
         // No desk request survives this launch or restore. Keep the exact text
         // (including partial output), attachments, drafts and session markers.
         for topic in state.conversations.indices {
@@ -33,7 +32,6 @@ public enum StateRecovery {
                 state.conversations[topic].messages[row].delivery = .interrupted
             }
         }
-        #endif
         TeamRoom.interruptUnfinishedReplies(in: &state.rooms, reason: reason)
         LegacyProjectEngine.recoverInterruptedRuns(in: &state, reason: reason)
     }

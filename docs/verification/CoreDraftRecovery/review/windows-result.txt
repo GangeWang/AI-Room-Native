@@ -1,0 +1,16 @@
+host binary-sha256 6EE901391B64D55D00457E8C0FF086A89CE4D76A2C2E85AF3EAF7186DE60153B
+CASE export text acknowledged_ms=0 complete_ms=134
+CASE immediate import-reopen text ok
+CASE delayed import-reopen text ok
+CASE backup text acknowledged_ms=1 complete_ms=49
+CASE manual+automatic restore-reopen text ok
+CASE export empty acknowledged_ms=1 complete_ms=129
+CASE immediate import-reopen empty ok
+CASE delayed import-reopen empty ok
+CASE backup empty acknowledged_ms=0 complete_ms=42
+CASE manual+automatic restore-reopen empty ok
+CASE old-missing export acknowledged_ms=39 complete_ms=168
+CASE old-missing backup acknowledged_ms=1 complete_ms=47
+CASE old-missing both reopens retained ID with noSuchAttachment
+CASE old-missing restoring original file makes the exact bytes readable again
+VERIFIED two edits, quick+delayed imports, manual+automatic backups, restarts, topic, attachment ID+bytes, interrupted body and flags

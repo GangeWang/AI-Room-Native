@@ -1,0 +1,59 @@
+    func testReviewPendingTimerDoesNotWriteAcrossRestoreConfirmation() async throws {
+        try await checkRescueTimer(confirm: true)
+    }
+
+    func testReviewPendingTimerDoesNotWriteAfterRestoreCancellation() async throws {
+        try await checkRescueTimer(confirm: false)
+    }
+
+    func testReviewSuccessfulRestoreDropsTheOldCommandTimer() async throws {
+        try await checkRescueTimer(confirm: nil)
+    }
+
+    private func checkRescueTimer(confirm: Bool?) async throws {
+        let gate = WriteGate(), clock = DraftTestClock()
+        let disk = try LocalStateStore(root: stateRoot, protector: gate)
+        try disk.save(SavedState(conversations: [Conversation(agent: .claude, draft: "original")]))
+        let other = try disk.backup()
+        let host = try await launch(disk, runner: runner, services: services(scheduler: clock))
+        let id = try XCTUnwrap(host.commands.create(title: "Timer", goal: "Wait", folder: root.path,
+                                                    commander: .claude, members: [], budgetLimit: 3))
+        host.setDraft("rescue draft", for: .claude)
+        host.draftChanged(.claude)
+        gate.refusesWrite = true
+        clock.fire()
+        XCTAssertEqual(host.quitReason, .saveFailed)
+        gate.refusesWrite = false
+        host.commands.send(id, "rescue message")
+        let file = stateRoot.appendingPathComponent("state.aesgcm")
+        let broken = Data("broken before restore".utf8)
+        if confirm != nil { try broken.write(to: file) }
+        host.restore(from: .backup(other))
+        if let confirm {
+            let unverified = try XCTUnwrap(host.unverifiedCopy)
+            let checks = gate.attempts
+            XCTAssertEqual(host.prepareToQuit(), .restoreQuestion)
+            if !confirm { host.cancelRestore() }
+            try await Task.sleep(for: .milliseconds(850))
+            XCTAssertEqual(gate.attempts, checks)
+            XCTAssertEqual(try Data(contentsOf: file), broken)
+            XCTAssertEqual(try Data(contentsOf: unverified), broken)
+            if !confirm {
+                XCTAssertEqual(host.prepareToQuit(), .memoryOnly)
+                XCTAssertEqual(try Data(contentsOf: file), broken)
+                return
+            }
+            host.confirmRestore()
+        }
+        XCTAssertNil(host.unverifiedCopy)
+        let saved = try XCTUnwrap(disk.backups().first { $0.beforeRestore && !$0.unverified })
+        let reader = try LocalStateStore(root: root.appendingPathComponent("check"), protector: BackupTestProtector())
+        let copy = try reader.restore(from: saved.url)
+        XCTAssertTrue(commandIsSaved(copy, id, "rescue message"))
+        XCTAssertEqual(copy.conversations.first { $0.agent == .claude }?.draft, "rescue draft")
+        let count = gate.attempts
+        try await Task.sleep(for: .milliseconds(850))
+        XCTAssertEqual(gate.attempts, count)
+        XCTAssertFalse(commandIsSaved(try disk.load(), id, "rescue message"))
+        XCTAssertEqual(try disk.load().conversations.first { $0.agent == .claude }?.draft, "original")
+    }

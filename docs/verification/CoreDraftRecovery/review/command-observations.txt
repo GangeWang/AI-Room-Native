@@ -1,0 +1,2 @@
+COMMAND-523 immediate backup=false portable=false
+COMMAND-523 later backup=true portable=true

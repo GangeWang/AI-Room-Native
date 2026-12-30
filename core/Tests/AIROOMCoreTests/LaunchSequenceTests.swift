@@ -73,8 +73,7 @@ final class LaunchSequenceTests: XCTestCase {
         return SavedState(rooms: [TeamRoom(entries: [reply])])
     }
 
-    #if os(Windows)
-    func testWindowsRestartSavesOnlyTheInterruptedDeskDelivery() throws {
+    func testRestartSavesOnlyTheInterruptedDeskDelivery() throws {
         let steps = try fixture()
         var loaded = unfinished()
         let file = ChatAttachment(fileName: "題目.txt", kind: .text, mediaType: "text/plain", byteCount: 3)
@@ -92,7 +91,6 @@ final class LaunchSequenceTests: XCTestCase {
         XCTAssertEqual(try steps.store.load().conversations, [recovered])
         XCTAssertEqual(loaded.conversations, [topic])
     }
-    #endif
 
     func testLaunchRecoversBeforeSavingAndStartingBackgroundWork() throws {
         let steps = try fixture()

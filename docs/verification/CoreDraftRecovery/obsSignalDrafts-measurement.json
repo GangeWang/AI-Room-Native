@@ -1,0 +1,46 @@
+{
+  "probe": {
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "nb_read_frames": "318"
+      },
+      {
+        "codec_name": "aac",
+        "sample_rate": "48000",
+        "channels": 2,
+        "nb_read_frames": "247"
+      }
+    ],
+    "format": {
+      "duration": "5.317000"
+    }
+  },
+  "sha256": "f55ae1e9e3743265b70e567f7bb6d56998557bc836634edaa7e79d2056006614",
+  "decoded": true,
+  "analysis": {
+    "audio_samples_mono": 252864,
+    "active_blocks_20ms": 40,
+    "peak": -27.05,
+    "test_signal_frequency_hz_by_positive_zero_crossings": 997.06,
+    "signal_rms": -30.5,
+    "first_active_block_sec": 0.06,
+    "after_last_active_block_sec": 0.86,
+    "frames_mean_Y_above_16": 311,
+    "decoded_frames": 318,
+    "min_frame_mean_Y": 2.4012,
+    "max_frame_mean_Y": 37.6085
+  },
+  "status": [
+    "OBS_QA baselineVerified=true",
+    "OBS_QA initial=Scene",
+    "OBS_QA monitoring=off calibration=997Hz lengthMs=800",
+    "OBS_QA programChanged=true backgroundBytes=183689",
+    "OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1",
+    "OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=2 artifactExtension=mkv",
+    "OBS_QA calibrationSourceRemoved=true",
+    "OBS_QA originalProfileAndCollectionRestored=true"
+  ]
+}

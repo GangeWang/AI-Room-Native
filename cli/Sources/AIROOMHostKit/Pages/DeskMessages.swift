@@ -26,16 +26,8 @@ struct DeskMessages {
             case .failed: "failed"
             case .completed, nil: nil
             }
-            // Only replace the engine's unfinished placeholder for display.
-            // Keep partial model text and finished or owner-authored replies intact.
-            #if os(Windows)
-            let abandoned = state == "interrupted"
-            #else
-            let abandoned = state == "interrupted" && message.delivery == .inProgress
-            #endif
-            let body = abandoned && message.role == .assistant && ArchiveText.deskRunning.matches(message.body)
-                ? words.pick("回覆中斷，請先核對結果再決定是否重試。",
-                             "Reply interrupted. Check the result before deciding whether to retry.")
+            let body = state == "interrupted" && message.role == .assistant && ArchiveText.deskRunning.matches(message.body)
+                ? ChatMessage.interruptedPlaceholder(language: words.language)
                 : message.displayedBody(language: words.language)
             return Row(id: message.id, isOwn: message.role == .user, body: body, createdAt: message.createdAt,
                        attachments: message.attachments, modelUsed: message.modelUsed, state: state)

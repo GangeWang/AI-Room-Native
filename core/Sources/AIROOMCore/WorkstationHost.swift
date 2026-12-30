@@ -130,6 +130,7 @@ public final class WorkstationHost: Sendable {
         modelCatalogs = ModelCatalogLoader(runner: runner)
         cliAccounts = OfficialCLIAccountChecks(probe: services.accountProbe)
         selection = LoungeSelection(state.archive.rooms.first?.id)
+        desk.backups.flushPendingCommands = { [weak commands] in commands?.flushPendingSave() }
         desk.backups.onChange = { [weak self] in self?.changes.send() }
         state.loadInBackground { [weak self] result in
             guard let self else { return }
@@ -291,7 +292,9 @@ public final class WorkstationHost: Sendable {
 
     /// Use for an actual quit request. Querying quitReason alone never writes.
     public func prepareToQuit() -> QuitConfirmation.Reason? {
-        if ready { state.saveBeforeQuit(desk.editing.drafts) }
+        if ready {
+            state.saveBeforeQuit(desk.editing.drafts, commandsPending: commands.takePendingSaveForQuit())
+        }
         return quitReason
     }
 

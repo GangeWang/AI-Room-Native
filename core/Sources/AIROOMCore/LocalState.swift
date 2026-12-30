@@ -138,9 +138,13 @@ public final class LocalStateStore {
     public func load() throws -> SavedState {
         let transaction = MaterialTransaction(root: root)
         return try transaction.locked {
-            try transaction.recover(openingState: true)
-            return try readState()
+            try load(under: transaction)
         }
+    }
+
+    private func load(under transaction: MaterialTransaction) throws -> SavedState {
+        try transaction.recover(openingState: true)
+        return try readState() ?? SavedState()
     }
 
     private func hasStateFile(_ file: URL) throws -> Bool {
@@ -152,7 +156,7 @@ public final class LocalStateStore {
         #endif
     }
 
-    private func readState() throws -> SavedState {
+    private func readState() throws -> SavedState? {
         if try hasStateFile(protectedState) {
             return try files.openState(Data(contentsOf: FileAccessPath.url(protectedState)))
         }
@@ -164,7 +168,19 @@ public final class LocalStateStore {
             try FileManager.default.removeItem(at: legacy)
             return value
         }
-        return SavedState()
+        return nil
+    }
+
+    /// Check the live file without migrating it or applying an external backup's size limit.
+    func verifyBeforeFlush() throws {
+        guard try hasStateFile(protectedState) else {
+            if try hasStateFile(legacyState) { throw CocoaError(.fileReadUnknown) }
+            return
+        }
+        let url = try FileAccessPath.url(protectedState)
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else { throw CocoaError(.fileReadUnknown) }
+        _ = try files.openState(Data(contentsOf: url, options: .mappedIfSafe))
     }
 
     public func save(_ state: SavedState) throws {
@@ -263,13 +279,32 @@ public final class LocalStateStore {
     static var maximumExternalBackupBytes: Int { StateBackups.maximumExternalBytes }
     public var backupDirectory: URL { root.appendingPathComponent("backups", isDirectory: true) }
 
-    private var localBackups: StateBackups {
+    private var localBackups: StateBackups { backupShelf() }
+
+    private func backupShelf(under transaction: MaterialTransaction? = nil) -> StateBackups {
         StateBackups(directory: backupDirectory, state: protectedState, files: files) { [self] in
-            if try !hasStateFile(protectedState), try hasStateFile(legacyState) { _ = try load() }
+            guard try !hasStateFile(protectedState), try hasStateFile(legacyState) else { return }
+            // Manual draft copies already hold the non-recursive material lock.
+            if let transaction { _ = try load(under: transaction) }
+            else { _ = try load() }
         }
     }
 
     public func backup(beforeRestore: Bool = false) throws -> URL { try localBackups.make(beforeRestore: beforeRestore) }
+
+    /// A manual copy must not introduce a missing or withheld attachment.
+    func backup(drafts: BackupDrafts?) throws -> URL {
+        guard let drafts else { return try backup() }
+        let transaction = MaterialTransaction(root: root)
+        return try transaction.locked {
+            try backupShelf(under: transaction).make(beforeRestore: false, drafts: drafts) { [self] added in
+                for id in added {
+                    try transaction.checkAccess(to: id)
+                    _ = try attachments.load(id: id)
+                }
+            }
+        }
+    }
 
     /// Backups in the backup folder, newest first.
     public func backups() -> [BackupFile] { (try? listedBackups()) ?? [] }
@@ -307,13 +342,22 @@ public final class LocalStateStore {
 
     /// The current data and every attachment, decrypted and sealed again with the password.
     public func exportPortable(password: String, rounds: UInt32 = PortableExportCodec.defaultRounds) throws -> Data {
+        try exportPortable(password: password, rounds: rounds, drafts: nil)
+    }
+
+    private func exportPortable(password: String, rounds: UInt32, drafts: BackupDrafts?) throws -> Data {
         guard let exportCrypto else { throw PortableExportError.cryptoUnavailable }
         let transaction = MaterialTransaction(root: root)
         let export = try transaction.locked {
             try transaction.recover()
-            let state = try readState()
+            let disk = try readState()
+            let state = drafts?.merging(into: disk) ?? disk ?? SavedState()
             var materials: [String: Data] = [:]
-            for id in try attachmentIDs() { materials[id.uuidString] = try attachments.load(id: id) }
+            // Enumeration cannot reveal a missing new attachment. A pre-existing
+            // missing file must not block rescue of other data after a failed save.
+            for id in try Set(attachmentIDs()).union(drafts?.addedAttachmentIDs(since: disk) ?? []) {
+                materials[id.uuidString] = try attachments.load(id: id)
+            }
             return PortableExport(state: state, attachments: materials)
         }
         return try PortableExportCodec.seal(export, password: password, rounds: rounds, using: exportCrypto)
@@ -322,8 +366,13 @@ public final class LocalStateStore {
     /// Writes the export to a file only the owner can read.
     public func exportPortable(to file: URL, password: String,
                                rounds: UInt32 = PortableExportCodec.defaultRounds) throws {
+        try exportPortable(to: file, password: password, rounds: rounds, drafts: nil)
+    }
+
+    func exportPortable(to file: URL, password: String, rounds: UInt32 = PortableExportCodec.defaultRounds,
+                        drafts: BackupDrafts?) throws {
         let output = try FileAccessPath.url(file)
-        try exportPortable(password: password, rounds: rounds).write(to: output, options: .atomic)
+        try exportPortable(password: password, rounds: rounds, drafts: drafts).write(to: output, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: output.path)
     }
 

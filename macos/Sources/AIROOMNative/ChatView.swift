@@ -148,7 +148,7 @@ struct ChatView: View {
             Button { if let id = topic?.id { memberLife.proposeMemories(topicID: id) } } label: {
                 Label(t("請成員從這個話題提議記憶", "Ask for memory suggestions from this topic"), systemImage: "brain")
             }
-            .disabled(agent.executor == .unavailable || topic.map { memberLife.proposingMemory.contains($0.id) || !$0.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) } ?? true)
+            .disabled(agent.executor == .unavailable || topic.map { memberLife.proposingMemory.contains($0.id) || !$0.hasReplyForMemories } ?? true)
         } label: {
             Label(NamePresentation(language: lang).topic(topic?.title ?? TopicNaming.defaultTitle), systemImage: "text.bubble")
                 .lineLimit(1).frame(maxWidth: 220)
@@ -376,6 +376,9 @@ struct ChatView: View {
                 HStack(spacing: 8) {
                     Text(message.role == .user ? t("你", "You") : memberName)
                         .font(.caption.weight(.semibold))
+                    if message.needsInterruptionLabel {
+                        Text(t("回覆中斷", "Interrupted")).font(.caption).foregroundStyle(.secondary)
+                    }
                     if let used = message.modelUsed {
                         Text(used).font(.caption2.monospaced()).foregroundStyle(.secondary)
                             .padding(.horizontal, 6).padding(.vertical, 1)
@@ -454,7 +457,7 @@ struct ChatView: View {
                 Spacer()
                 Image(systemName: "lock.shield").foregroundStyle(.secondary)
                 Text((topic?.workFolder.isEmpty ?? true ? t("個人資料夾", "Personal folder") : t("任務副本", "Task copy"))
-                     + (topic?.sessionID != nil ? t(" · 延續 CLI 對話", " · Continuing CLI session") : "")
+                     + (topic.map { store.showsContinuation(for: $0) } == true ? t(" · 延續 CLI 對話", " · Continuing CLI session") : "")
                      + t(" · 不自動重送", " · No auto-retry"))
                     .font(.caption).foregroundStyle(.secondary)
                 if busy {

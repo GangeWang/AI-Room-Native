@@ -77,9 +77,7 @@ package final class HostSession {
     package func clientLeft() { _ = prepareToQuit(); host = nil }
 
     private func prepareToQuit() -> QuitConfirmation.Reason? {
-        guard let host else { return nil }
-        if host.unverifiedCopy == nil { host.commands.flushPendingSave() }
-        return host.prepareToQuit()
+        host?.prepareToQuit()
     }
 
     /// A disconnected client cannot answer a prompt. Request only the stops
