@@ -672,9 +672,13 @@ public final class ProjectWorkspace {
         if let receipt = try read(mergeMark(task, round: round)) { return receipt }
         guard tasks.wasInterrupted(task) else { return nil }
         try rounds.requireNoWriteBack(round)
+        try rounds.requireFinished(round)
         let receipt = try read(coverage(task)) ?? FlowMergeReceipt(count: 0)
-        do { try tasks.finishWriteBack(id: task, original: rounds.workingDirectory(round)) { try remember(task, round: round, receipt) } }
-        catch WorkspaceError.conflict { return nil } // Then it is done again. Any other failure can pass, and the work is kept.
+        do {
+            try tasks.finishWriteBack(id: task, original: rounds.workingDirectory(round), mergingInto: rounds) {
+                try remember(task, round: round, receipt)
+            }
+        } catch WorkspaceError.conflict { return nil } // Then it is done again. Any other failure can pass, and the work is kept.
         try? tasks.discard(id: task)
         return receipt
     }
@@ -697,16 +701,36 @@ public final class ProjectWorkspace {
     @discardableResult
     func mergeTask(_ task: UUID, round: UUID, receipt: FlowMergeReceipt) throws -> [FileChange] {
         try rounds.requireNoWriteBack(round)
+        try rounds.requireFinished(round)
         try receipt.encoded().write(to: coverage(task), options: .atomic)
         // Part of the merge: when it cannot be remembered, the files go back.
-        let merged = try tasks.apply(id: task, original: rounds.workingDirectory(round), rebaseline: false) { _ in try remember(task, round: round, receipt) }
+        let merged = try tasks.apply(id: task, original: rounds.workingDirectory(round), rebaseline: false, mergingInto: rounds) { _ in
+            try remember(task, round: round, receipt)
+        }
         if merged.isEmpty { try remember(task, round: round, receipt) }
         // The work is merged. A copy that cannot be removed now is cleared when the task needs a new one.
         try? tasks.discard(id: task)
         return merged
     }
 
-    public func roundChanges(_ round: UUID) -> [FileChange] { (try? rounds.changes(id: round)) ?? [] }
+    public func roundChanges(_ round: UUID) throws -> [FileChange] { try rounds.changes(id: round) }
+
+    /// An unfinished replacement has never held the reported work. Keep the
+    /// previous report available for the owner to retry a reopening decision.
+    /// Never reinterpret a failed inventory as a successful empty read.
+    func changesForReview(_ round: FlowRound) throws -> [FileChange] {
+        let directory = try rounds.checkedDirectory(round.id)
+        guard let entry = try TransactionFiles().entry(at: directory) else { return round.changes }
+        guard entry.kind == .directory else { throw WorkspaceError.unsafeFile(directory.path) }
+        do {
+            try rounds.requireFinished(round.id)
+        } catch WorkspaceError.missing where round.status == .awaitingAcceptance && !round.changes.isEmpty {
+            try rounds.requireNoWriteBack(round.id)
+            return round.changes
+        }
+        guard hasWholeRound(round.id) else { throw WorkspaceError.missing(directory.path) }
+        return try roundChanges(round.id)
+    }
 
     public func preview(round: UUID, path: String) throws -> (before: String, after: String) {
         try rounds.preview(id: round, file: path)

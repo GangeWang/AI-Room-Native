@@ -25,7 +25,6 @@ public sealed partial class AcceptanceCard : UserControl
     {
         this.state = state;
         opinion.WatchComposition(Allow);
-        NoFilesText.Text = T.Of("這一輪沒有檔案改動。", "No file changes this round.");
         OpinionBox.PlaceholderText = T.Of("駁回意見：哪裡要改", "What needs to change");
         AutomationProperties.SetName(OpinionBox, OpinionBox.PlaceholderText);
         ReturnButton.Content = T.Of("駁回", "Return");
@@ -43,7 +42,10 @@ public sealed partial class AcceptanceCard : UserControl
             : result.Count == 0 ? T.Of($"第 {result.Number} 輪已通過", $"Round {result.Number} is accepted")
             : T.Of($"第 {result.Number} 輪已通過，檔案已寫進專案資料夾", $"Round {result.Number} is accepted and its files are in the project folder");
         // The core writes the files first and asks the lead for the summary afterwards.
-        AcceptButton.Content = result.RemainingTasks > 0 ? T.Of("先做完剩下的任務", "Finish the remaining tasks") : T.Of("通過", "Accept");
+        var status = result.FileStatus;
+        AcceptButton.Content = status.NeedsRead ? T.Of("重新讀取變更", "Retry reading changes")
+            : result.RemainingTasks > 0 ? T.Of("先做完剩下的任務", "Finish the remaining tasks") : T.Of("通過", "Accept");
+        PromiseText.Visibility = When(!status.NeedsRead);
         PromiseText.Text = result.RemainingTasks > 0
             ? T.Of($"這一輪還有 {result.RemainingTasks} 項任務沒做。做完會重新寫報告，再由你驗收。",
                 $"{result.RemainingTasks} tasks remain in this round. Review the new report after they finish.")
@@ -70,19 +72,21 @@ public sealed partial class AcceptanceCard : UserControl
             more.Margin = new Thickness(8, 2, 0, 0);
             Files.Children.Add(more);
         }
-        FilesTitle.Visibility = FilesPart.Visibility = When(result.Count > 0);
-        NoFilesText.Visibility = When(result.Count == 0);
+        FilesTitle.Visibility = FilesPart.Visibility = When(status.ShowsFiles);
+        NoFilesText.Text = status.Notice;
+        NoFilesText.Visibility = When(!status.ShowsFiles);
         Decision.Visibility = When(result.IsOpen);
     }
 
     void Allow()
     {
-        AcceptButton.IsEnabled = !accepting && !returning && state.CanRun && !state.IsBusy && (state.Result?.RemainingTasks == 0 || state.Project?.CanContinue == true);
+        AcceptButton.IsEnabled = !accepting && !returning && state.CanRun && !state.IsBusy
+            && (state.Result?.FileStatus.NeedsRead == true || state.Result?.RemainingTasks == 0 || state.Project?.CanContinue == true);
         ReturnButton.IsEnabled = CanReturn;
     }
 
     bool CanReturn => !accepting && state.HasCurrentView && state.CanRun && state.CanEdit && !state.IsBusy && state.WriteRecovery is null
-        && state.Result is { IsOpen: true } && !returning && !opinion.IsComposing && !opinion.IsEmpty
+        && state.Result is { IsOpen: true, FileStatus.NeedsRead: false } && !returning && !opinion.IsComposing && !opinion.IsEmpty
         && state.Project is { Step: "acceptance" } project && opinion.LiveEdit?.Project == project.Id;
 
     async void Compare(ChangedFile file)
@@ -95,6 +99,14 @@ public sealed partial class AcceptanceCard : UserControl
     async void OnAccept(object sender, RoutedEventArgs args)
     {
         if (accepting || returning || state.Result is not { } result || state.Project is not { } asked || state.WriteRecovery is not null) return;
+        if (result.FileStatus.NeedsRead)
+        {
+            accepting = true;
+            Allow();
+            try { await state.Ask<List<ChangedFile>>("changes", project => new { project }); }
+            finally { accepting = false; if (IsLoaded) Allow(); }
+            return;
+        }
         if (result.RemainingTasks > 0)
         {
             await RoundReopeningDialog.Resume(state, XamlRoot);

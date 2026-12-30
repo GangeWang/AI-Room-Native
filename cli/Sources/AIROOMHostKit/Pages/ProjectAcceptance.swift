@@ -1,4 +1,5 @@
 import AIROOMCore
+import AIROOMWording
 import Foundation
 
 /// The end of a round: what it changed, and the owner's decision. Accepting writes these files into
@@ -8,14 +9,14 @@ final class ProjectAcceptance {
     private let door: ProjectDoor
     private var host: WorkstationHost { door.host }
     /// Comparing two folders takes a while and the view is worked out many times a second.
-    private var seen: (round: UUID, status: FlowRoundStatus, storage: StorageStatus, changes: [FileChange])?
+    private var seen: (project: UUID, round: FlowRound, storage: StorageStatus, changes: ProjectRoundFiles)?
 
     init(door: ProjectDoor) { self.door = door }
 
     struct Content: Encodable, Equatable {
         let number: Int, report: String
         /// The first hundred, as many as the page lists.
-        let files: [FileChange], count: Int
+        let files: [FileChange], count: Int?, readError: String?
         /// False once the round was accepted and only the summary is missing.
         let isOpen: Bool, remainingTasks: Int
     }
@@ -27,17 +28,37 @@ final class ProjectAcceptance {
     private struct File: Decodable { let project: UUID, path: String }
     struct Sides: Encodable { let before: String, after: String }
 
+    func close() { seen = nil }
+
     func content(_ flow: ProjectFlow, blocked: Bool) -> Content? {
-        if blocked { seen = nil; return nil }
-        guard flow.step == .acceptance, let round = flow.activeRound else { return nil }
-        if seen?.round != round.id || seen?.status != round.status || seen?.storage != host.storage {
-            seen = (round.id, round.status, host.storage, host.projectFlow.roundChanges(flow.id))
+        guard !blocked, flow.step == .acceptance, let round = flow.activeRound else {
+            seen = nil
+            return nil
         }
-        // The copy is gone after the files were written; the record of what they were stays.
-        let changes = round.status == .accepted ? round.changes : seen?.changes ?? []
-        return Content(number: flow.currentRound + 1, report: round.acceptanceReport, files: Array(changes.prefix(100)), count: changes.count,
+        // A revision can keep the round ID and finish between two renders.
+        // Only reuse a listing for this project and the same saved report.
+        let changes: ProjectRoundFiles
+        if let seen, seen.project == flow.id, seen.round == round, seen.storage == host.storage {
+            changes = seen.changes
+        } else {
+            changes = read(flow.id)
+            seen = changes.readError == nil ? (flow.id, round, host.storage, changes) : nil
+        }
+        return Content(number: flow.currentRound + 1, report: round.acceptanceReport,
+                       files: Array(changes.files.prefix(100)), count: changes.count, readError: changes.readError,
                        isOpen: round.status == .awaitingAcceptance,
                        remainingTasks: flow.plan?.tasks(in: round).filter { $0.status != .done }.count ?? 0)
+    }
+
+    private func read(_ id: UUID) -> ProjectRoundFiles {
+        ProjectRoundFiles(words: door.words.projects) { try host.projectFlow.roundChanges(id) }
+    }
+
+    private func requiredChanges(_ id: UUID) throws -> [FileChange] {
+        let result = read(id)
+        if result != seen?.changes { seen = nil }
+        if let error = result.readError { throw HostError("failed", error) }
+        return result.files
     }
 
     func add(to commands: HostCommands, changed: @escaping () -> Void) {
@@ -45,9 +66,7 @@ final class ProjectAcceptance {
         // All of them, read again: this is the list the owner agrees to.
         commands.onAsk("projects.changes") { [self] (with: ProjectDoor.Which) in
             defer { changed() }
-            let flow = try waiting(with.project), changes = engine.roundChanges(flow.id)
-            if changes != seen?.changes { seen = nil }
-            return changes
+            return try requiredChanges(waiting(with.project).id)
         }
         commands.onAsk("projects.preview") { [self] (with: File) in
             let flow = try door.flow(with.project)
@@ -85,7 +104,7 @@ final class ProjectAcceptance {
     private func checked(_ request: Accept) throws -> ProjectFlow {
         let flow = try waiting(request.project)
         guard !flow.canContinue else { throw door.refusal(.otherStep) }
-        guard host.projectFlow.roundChanges(flow.id) == request.files else { throw door.refusal(.filesChanged) }
+        guard try requiredChanges(flow.id) == request.files else { throw door.refusal(.filesChanged) }
         return flow
     }
 

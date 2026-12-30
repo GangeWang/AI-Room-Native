@@ -36,7 +36,7 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
             bench.flows.resume(bench.id)
             try await waitUntil { !running && bench.flow.step == .acceptance }
 
-            XCTAssertEqual(bench.flows.roundChanges(bench.id), [FileChange(path: "sample.txt", kind: .modified)])
+            XCTAssertEqual(try bench.flows.roundChanges(bench.id), [FileChange(path: "sample.txt", kind: .modified)])
             try await acceptAll(bench)
             XCTAssertEqual(bench.text("kept/keep.txt"), "Kept")
             XCTAssertEqual(bench.text("sample.txt"), "Changed")
@@ -147,7 +147,7 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
         XCTAssertTrue(bench.flows.returnRound(bench.id, opinion: "Again"))
         try await waitUntil { !running && bench.flow.step == .acceptance }
         XCTAssertEqual(edits.count, 2)
-        XCTAssertEqual(bench.flows.roundChanges(bench.id), [FileChange(path: "kept/keep.txt", kind: .deleted)])
+        XCTAssertEqual(try bench.flows.roundChanges(bench.id), [FileChange(path: "kept/keep.txt", kind: .deleted)])
         try await acceptAll(bench)
         XCTAssertNil(bench.text("kept/keep.txt"))
     }
@@ -162,7 +162,7 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
         }
         let flows = try await acceptedWithoutSaving(bench), listed = bench.flow.activeRound?.changes.map(\.path)
         try write("By the owner", to: bench.source.appendingPathComponent("sample.txt"))
-        XCTAssertEqual(flows.roundChanges(bench.id).map(\.path), listed, "The round still shows what it changed.")
+        XCTAssertEqual(try flows.roundChanges(bench.id).map(\.path), listed, "The round still shows what it changed.")
 
         try await acceptAll(bench, flows)
 
@@ -250,7 +250,7 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
     func testEveryListedFileCanBeCompared() async throws {
         let bench = try await atAcceptance()
         let flows = try await acceptedWithoutSaving(bench)
-        let listed = flows.roundChanges(bench.id)
+        let listed = try flows.roundChanges(bench.id)
         XCTAssertEqual(listed.map(\.path), ["sample.txt"])
         for change in listed { XCTAssertNotNil(flows.preview(bench.id, path: change.path), change.path) }
     }
@@ -316,7 +316,7 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
         try write("New", to: bench.source.appendingPathComponent("new.txt"))
         XCTAssertTrue(bench.flows.returnRound(bench.id, opinion: "I added new.txt myself, leave it out"))
         try await waitUntil { !running && bench.flow.step == .acceptance }
-        XCTAssertEqual(bench.flows.roundChanges(bench.id).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try bench.flows.roundChanges(bench.id).map(\.path), ["sample.txt"])
 
         try await acceptAll(bench)
 
@@ -334,7 +334,7 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
         try write("New", to: bench.source.appendingPathComponent("new.txt"))
         XCTAssertTrue(bench.flows.returnRound(bench.id, opinion: "Leave it out"))
         try await waitUntil { !running && bench.flow.step == .acceptance }
-        XCTAssertEqual(bench.flows.roundChanges(bench.id), [])
+        XCTAssertEqual(try bench.flows.roundChanges(bench.id), [])
         try await acceptAll(bench)
         XCTAssertEqual(bench.text("new.txt"), "New")
     }
@@ -481,7 +481,7 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
         XCTAssertTrue(bench.flows.returnRound(bench.id, opinion: "Again"))
         try await waitUntil { !running && bench.flow.step == .acceptance }
 
-        XCTAssertEqual(bench.flows.roundChanges(bench.id).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try bench.flows.roundChanges(bench.id).map(\.path), ["sample.txt"])
         try await acceptAll(bench)
         XCTAssertEqual(bench.text("sample.txt"), "Original fixture|1|2")
         XCTAssertEqual(bench.text("kept/keep.txt"), "By the owner")
@@ -521,7 +521,7 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
         let flows = try oldSaveWithATaskLeft(bench, written: "Changed")
         flows.resume(bench.id)
         try await waitUntil { !running && bench.flow.step == .acceptance }
-        XCTAssertEqual(flows.roundChanges(bench.id).filter { $0.kind == .deleted }, [])
+        XCTAssertEqual(try flows.roundChanges(bench.id).filter { $0.kind == .deleted }, [])
         flows.acceptRound(bench.id)
         try await waitUntil { !running }
         XCTAssertEqual(bench.text("kept/keep.txt"), "Kept")
@@ -562,7 +562,7 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
 
         XCTAssertEqual(bench.runner.requests.count, calls + 1, "Only the report.")
         XCTAssertFalse(exists(space.tasks.stageDirectory(task)))
-        XCTAssertEqual(bench.flows.roundChanges(bench.id).map(\.path), ["also.txt", "sample.txt"])
+        XCTAssertEqual(try bench.flows.roundChanges(bench.id).map(\.path), ["also.txt", "sample.txt"])
         try await acceptAll(bench)
         XCTAssertEqual(bench.text("sample.txt"), "Merged")
         XCTAssertEqual(bench.text("also.txt"), "Merged too")
@@ -575,13 +575,13 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
         try write("Changed", to: try space.taskFolder(task, round: round).appendingPathComponent("sample.txt"))
         // What a full disk leaves: the mark was created, its content was not written, and the files went back.
         try write("", to: space.rounds.stageDirectory(round).appendingPathComponent("merged/\(task.uuidString)"))
-        XCTAssertEqual(space.roundChanges(round), [])
+        XCTAssertEqual(try space.roundChanges(round), [])
 
         XCTAssertNil(try space.merged(task, round: round), "The work is not in the round's copy.")
 
         try space.mergeTask(task, round: round)
         XCTAssertEqual(try space.merged(task, round: round), 0)
-        XCTAssertEqual(space.roundChanges(round).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try space.roundChanges(round).map(\.path), ["sample.txt"])
     }
 
     /// When the rest of the merge fails too, as on a full disk, the finished work waits for the next try.
@@ -753,7 +753,7 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
         let bench = try await atAcceptance(edit: appending(Counter())), copy = try roundCopy(bench)
         try write("Original fixture|1", to: bench.source.appendingPathComponent("sample.txt"))
         try fm.removeItem(at: copy)
-        XCTAssertEqual(bench.flows.roundChanges(bench.id).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try bench.flows.roundChanges(bench.id).map(\.path), ["sample.txt"])
         bench.flows.acceptRound(bench.id)
         guard case .applyFailed? = said.last else { return XCTFail("There is nothing to accept from, got \(reports)") }
 

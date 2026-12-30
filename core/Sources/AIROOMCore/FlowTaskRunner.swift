@@ -116,6 +116,12 @@ final class FlowTaskRunner: ProjectFlowRecords {
         do {
             guard let finished = task(id, taskID) else { return }
             try workspace.mergeTask(taskID, round: round.id, receipt: FlowMergeReceipt(task: finished))
+        } catch WorkspaceError.exceedsLimit {
+            // Let the owner narrow this task on its existing copy. A retry
+            // must not silently discard the changes that could not be merged.
+            let message = FailureNote.roundTooLarge.text()
+            updateTask(id, taskID) { $0.status = .failed; $0.failedAt = .fixing; $0.error = message }
+            throw NativeCLIError.processFailed(message)
         } catch WorkspaceError.conflict(let files) {
             // Another task in this round changed the same file. 繼續 redoes this one on the latest copy.
             let message = FailureNote.taskConflict.text(files.prefix(5).joined(separator: "、"))

@@ -2,6 +2,25 @@ import AIROOMCore
 import AIROOMPresentation
 import Foundation
 
+/// Only a successful read has a count. An empty list on an error is for
+/// rendering rows, never the list a user can approve.
+package struct ProjectRoundFiles: Equatable {
+    package let files: [FileChange]
+    package let readError: String?
+    package var count: Int? { readError == nil ? files.count : nil }
+
+    package init(words: ProjectPresentation, read: () throws -> [FileChange]) {
+        do {
+            files = try read()
+            readError = nil
+        } catch {
+            files = []
+            readError = words.pick("無法讀取這一輪的變更清單。", "Could not read the changes for this round. ")
+                + words.failure(error)
+        }
+    }
+}
+
 /// Transient project feedback. The saved plan, review, report and prompts are not translated here.
 package struct ProjectPresentation: BilingualPresentation {
     package let language: InterfaceLanguage

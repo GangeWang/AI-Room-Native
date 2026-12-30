@@ -40,7 +40,7 @@ final class WindowsDeletionReviewTests: XCTestCase {
         }
         try fm.removeItem(at: work.appendingPathComponent("old.txt"))
         try Data("after".utf8).write(to: work.appendingPathComponent("keep.txt"))
-        if useProject { reported = project.roundChanges(id) }
+        if useProject { reported = try project.roundChanges(id) }
         if hardLink { try makeLink() }
     }
 

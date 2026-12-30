@@ -26,36 +26,8 @@ extension ProjectFlowRecords {
         return ProjectWorkspace(rounds: stage(tasks: false), tasks: stage(tasks: true))
     }
 
-    #if os(Windows)
-    /// Opening an acceptance card after a state restore must leave the original
-    /// project location vacant for the copy still in AI Room Trash. Reading
-    /// does not create the project, reserve a name or initialize either stage.
-    private func existingRound(_ id: UUID, round: UUID) throws -> WorkspaceStaging? {
-        guard state.storageAvailable, let store = state.persistence else { throw WorkspaceError.invalidPhase }
-        let project = try WorkspacePaths.project(store.root, id)
-        let storage = WorkspacePaths.stages(in: project, tasks: false)
-        let location = try WorkspacePaths.resolve(storage, round)
-        guard try TransactionFiles().entry(at: location) != nil else { return nil }
-        return WorkspaceStaging(reading: storage, copies: WorkspaceCopies(), shortNames: true)
-    }
-    #endif
-
-    func reportedChanges(_ id: UUID, round: FlowRound) -> [FileChange] {
-        #if os(Windows)
-        do { return try existingRound(id, round: round.id)?.changes(id: round.id) ?? round.changes }
-        catch { return [] }
-        #else
-        guard let workspace = flowWorkspace(id) else { return [] }
-        return workspace.hasRound(round.id) ? workspace.roundChanges(round.id) : round.changes
-        #endif
-    }
-
     func reportedPreview(_ id: UUID, round: UUID, path: String) -> (before: String, after: String)? {
-        #if os(Windows)
-        return try? existingRound(id, round: round)?.preview(id: round, file: path)
-        #else
-        return try? flowWorkspace(id)?.preview(round: round, path: path)
-        #endif
+        try? reviewWorkspace(id)?.preview(round: round, path: path)
     }
 
     func task(_ id: UUID, _ taskID: UUID) -> FlowTask? {

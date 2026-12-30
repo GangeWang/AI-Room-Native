@@ -142,6 +142,8 @@ private struct FailurePresentation: BilingualPresentation {
         case .planUnknownMember: "The plan assigns a task to someone who is not in this project: \(d[0])"
         case .planUnknownRound: "A task points to a round that does not exist: \(d[0])"
         case .planTooLarge: "The plan is too large (up to 20 rounds and 60 tasks). Ask for a shorter one."
+        case .roundTooLarge:
+            "Merging this task would exceed the round’s file count or total size limit. Earlier changes and this task’s copy are intact. Ask the member to reduce the scope before continuing."
         case .taskConflict:
             "Another task in this round changed the same file (\(d[0].replacingOccurrences(of: "、", with: ", "))), so this one was not merged. Click Continue to redo it on the latest copy."
         }

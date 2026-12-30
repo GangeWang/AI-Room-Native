@@ -146,7 +146,9 @@ final class ProjectFlowStore: ObservableObject {
     }
 
     func flowQuotaTick(now: Date = .now) { session.quotaWaits.tick(now: now) }
-    func flowRoundChanges(_ id: UUID) -> [FileChange] { coordinator.roundChanges(id) }
+    func flowRoundChanges(_ id: UUID) -> ProjectRoundFiles {
+        ProjectRoundFiles(words: ProjectPresentation(language: language)) { try coordinator.roundChanges(id) }
+    }
     func flowPreview(_ id: UUID, path: String) -> (before: String, after: String)? { coordinator.preview(id, path: path) }
     /// Step 5: 通過 writes the round into the project folder (conflict-checked).
     func acceptRound(_ id: UUID) {

@@ -24,6 +24,21 @@ final class ProjectModifiedRoundTests: ProjectFlowBenchCase {
         return bench
     }
 
+    func testReviewAndReopeningQuestionLeaveTheMissingProjectLocationVacant() async throws {
+        let b = try await awaitingRevision()
+        let project = try WorkspacePaths.project(XCTUnwrap(b.state.persistence).root, b.id)
+        let retained = root.appendingPathComponent("retained-project", isDirectory: true)
+        try fm.moveItem(at: project, to: retained)
+        XCTAssertEqual(try b.flows.roundChanges(b.id), b.flow.activeRound?.changes)
+        XCTAssertFalse(exists(project))
+        XCTAssertNil(b.flows.preview(b.id, path: "sample.txt"))
+        XCTAssertFalse(exists(project))
+        XCTAssertNotNil(try b.flows.missingCopy(b.id, for: .revise))
+        XCTAssertFalse(exists(project))
+        try fm.moveItem(at: retained, to: project)
+        XCTAssertTrue(exists(project))
+    }
+
     func testARevisionWithoutAnAnswerCannotLoseTheOriginalTask() async throws {
         let b = try await awaitingRevision()
         let waiting = b.flow, previous = b.runner.requests.count
@@ -150,6 +165,12 @@ final class ProjectModifiedRoundTests: ProjectFlowBenchCase {
         XCTAssertTrue(exists(stage), "Moving the new copy out of the way was blocked.")
         XCTAssertEqual(try Data(contentsOf: blocked), Data("occupied".utf8))
         XCTAssertEqual(b.flow.step, .acceptance)
+        let waiting = b.flow
+        XCTAssertTrue(exists(stage.appendingPathComponent("reopening")))
+        XCTAssertEqual(try b.flows.roundChanges(b.id), waiting.activeRound?.changes)
+        b.flows.acceptRound(b.id)
+        XCTAssertEqual(b.flow, waiting, "A readable report is not a replacement for the missing work.")
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
         XCTAssertFalse(running)
         try fm.removeItem(at: blocked)
         let retry = try XCTUnwrap(b.flows.missingCopy(b.id, for: .revise))
@@ -185,6 +206,49 @@ final class ProjectModifiedRoundTests: ProjectFlowBenchCase {
         try await acceptAll(b)
         XCTAssertEqual(b.text("sample.txt"), "Manual")
         XCTAssertEqual(b.text("other.txt"), "Second")
+    }
+
+    func testReopenedRoundChecksCombinedBytesAndKeepsTheSecondTaskForRetry() async throws {
+        let b = try await awaitingRevision()
+        try write("Manual", to: b.source.appendingPathComponent("sample.txt"))
+        let ws = try limitedWorkspace(b, bytes: 12)
+        let round = try XCTUnwrap(b.flow.activeRound)
+        let next = ProjectRoundReopening(flow: b.flow, workspace: ws, action: .revise)
+        let choice = try XCTUnwrap(next.question()).choosing(.useCurrentFolder)
+        var saved = b.flow
+        try next.reopen(choice) { keep in
+            XCTAssertTrue(keep)
+            saved.reopen(round, keepingTasks: keep)
+        }
+        XCTAssertFalse(try ws.hasWorkToResume(in: round, plan: b.flow.plan))
+        XCTAssertEqual(try ws.changesForReview(round), round.changes)
+        let restored = try JSONDecoder().decode(ProjectFlow.self, from: JSONEncoder().encode(saved))
+        let active = try XCTUnwrap(restored.activeRound)
+        XCTAssertTrue(try ws.hasWorkToResume(in: active, plan: restored.plan))
+        XCTAssertTrue(try ws.changesForReview(active).isEmpty, "The previous report no longer describes this copy.")
+
+        // Both tasks started with 10 bytes. Each fits, but together they need 13.
+        let first = UUID(), second = UUID()
+        let a = try ws.taskFolder(first, round: round.id)
+        let bFile = try ws.taskFolder(second, round: round.id).appendingPathComponent("other.txt")
+        try write("Updated", to: a.appendingPathComponent("sample.txt"))
+        try write("XY", to: bFile)
+        let merged = try ws.mergeTask(first, round: round.id)
+        XCTAssertThrowsError(try ws.mergeTask(second, round: round.id)) { error in
+            guard case WorkspaceError.exceedsLimit = error else { return XCTFail("Expected the combined limit, got \(error)") }
+        }
+        XCTAssertEqual(try ws.changesForReview(active), merged)
+        XCTAssertNil(try ws.merged(second, round: round.id))
+        XCTAssertEqual(try Data(contentsOf: bFile), Data("XY".utf8))
+        XCTAssertEqual(b.text("sample.txt"), "Manual")
+        try write("X", to: bFile)
+        try ws.mergeTask(second, round: round.id)
+        let changes = try ws.changesForReview(active)
+        XCTAssertEqual(changes.map(\.path), ["other.txt", "sample.txt"])
+        try ws.acceptRound(round.id, original: b.flow.folder, reported: changes)
+        XCTAssertEqual(b.text("sample.txt"), "Updated")
+        XCTAssertEqual(b.text("other.txt"), "X")
+        XCTAssertEqual(b.text("kept/keep.txt"), "Kept")
     }
 
     func testUnfinishedTasksCannotReopenThroughResumeOrAcceptBeforeAChoice() async throws {

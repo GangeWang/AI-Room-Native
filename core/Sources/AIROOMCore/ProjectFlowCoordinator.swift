@@ -544,9 +544,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     }
 
     /// The files the round changed. Without its copy, all there is to show is what the report listed.
-    public func roundChanges(_ id: UUID) -> [FileChange] {
-        guard let flow = flowIndex(id).map({ archive.projectFlows[$0] }), let round = flow.activeRound else { return [] }
-        return reportedChanges(id, round: round)
+    public func roundChanges(_ id: UUID) throws -> [FileChange] {
+        guard let index = flowIndex(id), let round = archive.projectFlows[index].activeRound else { return [] }
+        if round.status == .accepted { return round.changes }
+        guard let workspace = try reviewWorkspace(id) else { throw WorkspaceError.invalidPhase }
+        return try workspace.changesForReview(round)
     }
 
     public func preview(_ id: UUID, path: String) -> (before: String, after: String)? {

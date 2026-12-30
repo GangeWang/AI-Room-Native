@@ -129,7 +129,7 @@ final class ProjectStoresTests: XCTestCase {
         XCTAssertEqual(project.flows.first?.step, .acceptance)
         XCTAssertEqual(project.flows.first?.plan?.tasks.first?.status, .done)
         XCTAssertEqual(runner.requests.last?.access, .readFiles)
-        XCTAssertEqual(project.flowRoundChanges(flow.id).map(\.path), ["sample.txt"])
+        XCTAssertEqual(project.flowRoundChanges(flow.id).files.map(\.path), ["sample.txt"])
         XCTAssertEqual(project.flowPreview(flow.id, path: "sample.txt")?.after, "Changed in a task copy")
         XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "Original fixture")
 
@@ -482,7 +482,9 @@ final class ProjectStoresTests: XCTestCase {
         let directories = [store.root.appendingPathComponent("flows/\(flow.id.uuidString)"),
                            store.root.appendingPathComponent("projects")]
         for directory in directories { XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path)) }
-        XCTAssertTrue(model.projectFlow.flowRoundChanges(flow.id).isEmpty)
+        let unavailable = model.projectFlow.flowRoundChanges(flow.id)
+        XCTAssertNotNil(unavailable.readError)
+        XCTAssertNil(unavailable.count)
         XCTAssertNil(model.projectFlow.flowPreview(flow.id, path: "sample.txt"))
         XCTAssertTrue(try model.legacyProjects.projectChanges(id: older.id).isEmpty)
         XCTAssertTrue(try model.legacyProjects.projectPreview(id: older.id, path: "sample.txt").after.isEmpty)
@@ -738,7 +740,20 @@ final class ProjectStoresTests: XCTestCase {
             XCTAssertFalse(project.canDeleteFlow(panel.id))
             try FileManager.default.removeItem(at: journal)
             try press("重新檢查", in: host)
+            // This fixture has a journal and snapshots, but no round copy.
+            // Dismissing recovery must not present that as zero changes.
+            try await waitFor { enabled("重新讀取變更") && !enabled("重新檢查") }
+            XCTAssertFalse(enabled("通過"))
+            XCTAssertNotNil(project.flowRoundChanges(panel.id).readError)
+            XCTAssertNil(project.flowRoundChanges(panel.id).count)
+            for name in ["baseline", "work"] {
+                try FileManager.default.createDirectory(at: journal.deletingLastPathComponent().appendingPathComponent(name),
+                                                        withIntermediateDirectories: false)
+            }
+            try press("重新讀取變更", in: host)
             try await waitFor { enabled("通過") && !enabled("重新檢查") }
+            XCTAssertEqual(project.flowRoundChanges(panel.id).count, 0)
+            XCTAssertEqual(try Data(contentsOf: source), original)
             XCTAssertTrue(project.canDeleteFlow(panel.id))
         }
     }
