@@ -92,6 +92,29 @@ public struct TransactionFiles {
         try data.write(to: FileAccessPath.url(file), options: .withoutOverwriting)
     }
 
+    /// Drop one transaction name only while the same regular file has a
+    /// distinct surviving name. Never change attributes shared by its links.
+    public func unlinkDuplicate(_ url: URL, keeping other: URL, matching expected: Entry) throws {
+        guard expected.kind == .regular else { throw CocoaError(.fileWriteNoPermission) }
+        #if os(Windows)
+        let drop = try openLink(url, deleting: true)
+        defer { CloseHandle(drop) }
+        let keep = try openLink(other, deleting: false)
+        defer { CloseHandle(keep) }
+        let removedName = try verifiedName(drop, matching: expected)
+        let retainedName = try verifiedName(keep, matching: expected)
+        guard !WindowsLandingPath.isSameName(removedName, retainedName) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try WindowsRemoval.unlinkCopy(drop)
+        #else
+        guard try entry(at: url) == expected, try entry(at: other) == expected,
+              url.resolvingSymlinksInPath().path.caseInsensitiveCompare(other.resolvingSymlinksInPath().path) != .orderedSame
+        else { throw CocoaError(.fileWriteNoPermission) }
+        try unlinkIfPresent(url)
+        #endif
+    }
+
     #if os(Windows)
     private func failure(_ code: DWORD) -> NSError { WindowsFileCalls.failure(code) }
 
@@ -104,6 +127,31 @@ public struct TransactionFiles {
         var value = BY_HANDLE_FILE_INFORMATION()
         guard GetFileInformationByHandle(handle, &value) else { throw failure(GetLastError()) }
         return value
+    }
+
+    private func openLink(_ url: URL, deleting: Bool) throws -> HANDLE {
+        guard let path = PathRules.windows.rooted(url.path), !path.names.isEmpty,
+              path.names.allSatisfy(PathRules.windows.isPlainName) else { throw CocoaError(.fileWriteInvalidFileName) }
+        // The first handle denies concurrent writers and removers. The second
+        // must share the DELETE access already granted to this transaction.
+        let access = DWORD(FILE_READ_ATTRIBUTES) | (deleting ? DWORD(DELETE) : 0)
+        let share = DWORD(FILE_SHARE_READ) | (deleting ? 0 : DWORD(FILE_SHARE_DELETE))
+        return try native(url).withCString(encodedAs: UTF16.self) { name in
+            let handle = CreateFileW(name, access, share, nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+            guard let handle, handle != INVALID_HANDLE_VALUE else { throw failure(GetLastError()) }
+            return handle
+        }
+    }
+
+    private func verifiedName(_ handle: HANDLE, matching expected: Entry) throws -> String {
+        let metadata = try info(handle)
+        let forbidden = DWORD(FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_DEVICE | FILE_ATTRIBUTE_REPARSE_POINT)
+        guard GetFileType(handle) == FILE_TYPE_DISK, metadata.dwFileAttributes & forbidden == 0,
+              metadata.nNumberOfLinks > 1,
+              try WindowsFileID(handle: handle).entry(kind: .regular, fileSystem: nil, legacyIndex: nil) == expected,
+              let name = WindowsLandingPath.finalName(handle, volume: DWORD(VOLUME_NAME_NT))
+        else { throw CocoaError(.fileWriteNoPermission) }
+        return name
     }
 
     /// Inspect the final component itself, never its reparse target.

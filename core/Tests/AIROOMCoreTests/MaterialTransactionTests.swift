@@ -34,7 +34,7 @@ final class MaterialTransactionTests: XCTestCase {
         try Data([9]).write(to: file(second))
         try transaction.install(first, from: stage)
         XCTAssertThrowsError(try transaction.install(second, from: stage))
-        try transaction.locked { try transaction.recover() }
+        try transaction.locked { _ = try transaction.recover() }
         XCTAssertFalse(fm.fileExists(atPath: file(first).path))
         XCTAssertEqual(try Data(contentsOf: file(second)), Data([9]))
         XCTAssertFalse(fm.fileExists(atPath: stage.path))

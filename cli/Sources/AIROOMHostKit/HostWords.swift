@@ -96,7 +96,9 @@ struct HostWords: BilingualPresentation {
         return onWindows(failure(error))
     }
 
-    func backup(_ report: BackupReport) -> String { onWindows(BackupPresentation(language: language).text(report)) }
+    func backup(_ report: BackupReport) -> String {
+        BackupPresentation(language: language).text(report, adapting: onWindows)
+    }
 
     static func isProblem(_ report: BackupReport) -> Bool {
         switch report {

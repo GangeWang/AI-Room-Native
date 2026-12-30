@@ -61,6 +61,17 @@ final class PortableAttachmentRepairTests: XCTestCase {
         try disk.children(of: root).filter { $0.lastPathComponent.hasPrefix("attachment-recovery-") }
     }
 
+    private func checkReceipt(_ retained: URL, store: LocalStateStore) throws {
+        // Preserve the data root the owner supplied even when macOS lists its /private alias.
+        let folders = try recoveries()
+        XCTAssertEqual(folders.count, 1)
+        let listed = try XCTUnwrap(folders.first)
+        let expected = store.root.appendingPathComponent(listed.lastPathComponent, isDirectory: true)
+        XCTAssertEqual(retained.path, expected.path)
+        let identity = try XCTUnwrap(disk.entry(at: listed))
+        XCTAssertEqual(try disk.entry(at: retained), identity)
+    }
+
     private func checkRepaired(_ store: LocalStateStore, ids: [UUID], retained: [UUID: Data]) throws {
         let restored = try store.load()
         XCTAssertEqual(restored.settings.userName, "exported")
@@ -94,7 +105,9 @@ final class PortableAttachmentRepairTests: XCTestCase {
         let pending = try XCTUnwrap(restorer.takePendingConfirmation())
         XCTAssertEqual(pending.copy, copy)
         let outcome = restorer.replace(from: pending.source, in: store, drafts: nil, confirmedUnverifiedCopy: pending.copy)
-        guard case .restored(_, _, .confirmed) = outcome else { return XCTFail("Confirmed import must repair the attachment.") }
+        guard case .restored(_, _, .repairedAttachments(let retained, confirmed: true)) = outcome
+        else { return XCTFail("Confirmed import must report its retained attachment.") }
+        try checkReceipt(retained, store: store)
         XCTAssertEqual(try disk.read(copy), state)
         try checkRepaired(store, ids: [id], retained: [id: raw])
     }
@@ -121,8 +134,10 @@ final class PortableAttachmentRepairTests: XCTestCase {
         let truncated = Data("AIROOM1\n".utf8)
         try truncated.write(to: file(id))
         let opened = try store.openPortable(archive, password: password)
-        guard case .restored(_, _, .portable) = StateRestorer().replace(from: .portable(opened), in: store, drafts: nil)
+        let result = StateRestorer().replace(from: .portable(opened), in: store, drafts: nil)
+        guard case .restored(_, _, .repairedAttachments(let retained, confirmed: false)) = result
         else { return XCTFail("A valid current state can be backed up normally.") }
+        try checkReceipt(retained, store: store)
         try checkRepaired(store, ids: [id], retained: [id: truncated])
         let backup = try XCTUnwrap(store.backups().first)
         XCTAssertFalse(backup.unverified)

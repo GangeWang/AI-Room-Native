@@ -181,8 +181,15 @@ public final class LocalStateStore {
         AttachmentVault(directory: root.appendingPathComponent("attachments", isDirectory: true), files: files)
     }
 
-    public func storeAttachment(_ data: Data, id: UUID) throws { try attachments.store(data, id: id) }
-    public func loadAttachment(id: UUID) throws -> Data { try attachments.load(id: id) }
+    public func storeAttachment(_ data: Data, id: UUID) throws {
+        try MaterialTransaction(root: root).checkAccess(to: id)
+        try attachments.store(data, id: id)
+    }
+
+    public func loadAttachment(id: UUID) throws -> Data {
+        try MaterialTransaction(root: root).checkAccess(to: id)
+        return try attachments.load(id: id)
+    }
     /// Ids of the attachments stored here (pictures, avatars, files).
     func attachmentIDs() throws -> [UUID] { try attachments.ids() }
 
@@ -193,27 +200,41 @@ public final class LocalStateStore {
         try commit(state, additions: added.map { ($0.attachment.id, $0.data) })
     }
 
+    @discardableResult
     private func commit(_ state: SavedState, additions: [(id: UUID, data: Data)],
-                        reuseIdentical: Bool = false) throws {
+                        reuseIdentical: Bool = false) throws -> URL? {
         let transaction = MaterialTransaction(root: root)
-        try transaction.locked {
-            try transaction.recover()
+        return try transaction.locked {
+            let pending = try transaction.recover(acceptingCopy: true)
+            if !pending.isEmpty {
+                let supplied = Set(additions.map(\.id))
+                for copy in pending where reuseIdentical ? !copy.ids.isSubset(of: supplied) : !copy.ids.isDisjoint(with: supplied) {
+                    throw copy
+                }
+            }
+            if additions.isEmpty {
+                try save(state)
+                return nil
+            }
             let plan = try reuseIdentical ? attachments.planImport(additions) : AttachmentVault.ImportPlan(additions: additions)
             let added = plan.additions
             let directory = try transaction.begin(ids: added.map(\.id), encrypted: true,
                                                   replacing: plan.repairs.mapValues { $0.entry })
+            var retained: URL?
             do {
                 let staged = try LocalStateStore(root: directory, protector: files.protector, exportCrypto: exportCrypto,
                                                  publish: files.publish, setFilePermissions: files.setPermissions)
                 try staged.save(state)
-                for file in added { try staged.storeAttachment(file.data, id: file.id) }
+                for file in added { try staged.attachments.store(file.data, id: file.id) }
                 if !added.isEmpty { try attachments.prepareDirectory() }
                 if !plan.repairs.isEmpty {
+                    retained = try transaction.retainedDirectory(for: directory)
                     try transaction.retainOriginals(in: directory) { id, bytes in
                         PlatformSHA256().hash(bytes) == plan.repairs[id]?.digest
                     }
                 }
                 for file in added { try transaction.install(file.id, from: directory) }
+                if reuseIdentical { try transaction.stageReimport(pending, in: directory) }
                 try files.publish(staged.protectedState, protectedState)
             } catch let failure {
                 do { try transaction.finish(directory) }
@@ -223,6 +244,7 @@ public final class LocalStateStore {
                 throw failure
             }
             try? transaction.finish(directory)
+            return retained
         }
     }
 
@@ -263,7 +285,11 @@ public final class LocalStateStore {
         var restored = try shelf.open(file)
         prepare(&restored)
         try shelf.preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
-        try save(restored)
+        let transaction = MaterialTransaction(root: root)
+        try transaction.locked {
+            try transaction.recover()
+            try save(restored)
+        }
         return restored
     }
 
@@ -280,7 +306,7 @@ public final class LocalStateStore {
             try transaction.recover()
             let state = try readState()
             var materials: [String: Data] = [:]
-            for id in try attachmentIDs() { materials[id.uuidString] = try loadAttachment(id: id) }
+            for id in try attachmentIDs() { materials[id.uuidString] = try attachments.load(id: id) }
             return PortableExport(state: state, attachments: materials)
         }
         return try PortableExportCodec.seal(export, password: password, rounds: rounds, using: exportCrypto)
@@ -308,6 +334,12 @@ public final class LocalStateStore {
     /// the default work folder are not taken from the file (see clearMachineSettings).
     public func importPortable(_ export: PortableExport, confirmedUnverifiedCopy: URL? = nil, drafts: BackupDrafts? = nil,
                                prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
+        try importPortableWithReceipt(export, confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts,
+                                      prepare: prepare).state
+    }
+
+    func importPortableWithReceipt(_ export: PortableExport, confirmedUnverifiedCopy: URL? = nil, drafts: BackupDrafts? = nil,
+                                   prepare: (inout SavedState) -> Void = { _ in }) throws -> (state: SavedState, retained: URL?) {
         var ids = Set<UUID>()
         let incoming = try export.attachments.map { name, data in
             guard let id = UUID(uuidString: name), ids.insert(id).inserted else {
@@ -319,11 +351,12 @@ public final class LocalStateStore {
         var state = export.state
         state.clearMachineSettings()
         prepare(&state)
-        if incoming.isEmpty {
-            try save(state)
-        } else {
-            try commit(state, additions: incoming, reuseIdentical: true)
-        }
-        return state
+        let retained = try commit(state, additions: incoming, reuseIdentical: true)
+        return (state, retained)
     }
+}
+
+// Keep presentation templates out of the standalone material transaction.
+extension MaterialTransaction.Transferred: LocalizedError {
+    var errorDescription: String? { FailureNote.transferredAttachments.text() }
 }

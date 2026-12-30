@@ -114,9 +114,9 @@ public enum WindowsLandingPath {
         return finalName(handle).map(Followed.landed) ?? .refused
     }
 
-    private static func finalName(_ handle: HANDLE) -> String? {
+    static func finalName(_ handle: HANDLE, volume: DWORD = DWORD(VOLUME_NAME_DOS)) -> String? {
         var buffer = [WCHAR](repeating: 0, count: 32_768)
-        let count = GetFinalPathNameByHandleW(handle, &buffer, DWORD(buffer.count), DWORD(FILE_NAME_NORMALIZED | VOLUME_NAME_DOS))
+        let count = GetFinalPathNameByHandleW(handle, &buffer, DWORD(buffer.count), DWORD(FILE_NAME_NORMALIZED) | volume)
         guard count > 0, count < buffer.count else { return nil }
         return String(decoding: buffer.prefix(Int(count)), as: UTF16.self)
     }

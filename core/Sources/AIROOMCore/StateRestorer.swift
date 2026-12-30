@@ -14,6 +14,8 @@ public final class StateRestorer {
         case backup
         case portable
         case confirmed
+        /// Only this import's retained originals. Never infer it from older folders on disk.
+        case repairedAttachments(at: URL, confirmed: Bool)
     }
 
     public enum Outcome {
@@ -57,19 +59,25 @@ public final class StateRestorer {
             let prepare: (inout SavedState) -> Void = { paused = StateRecovery.prepareRestored(&$0) }
             let restored: SavedState
             let completion: Completion
+            let confirmed = confirmedUnverifiedCopy != nil
             switch source {
             case .backup(let file):
                 restored = try fileAccess.withAccess(to: file) {
                     try persistence.restore(from: file, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
                                             drafts: drafts, prepare: prepare)
                 }
-                completion = .backup
+                completion = confirmed ? .confirmed : .backup
             case .portable(let export):
-                restored = try persistence.importPortable(export, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
-                                                          drafts: drafts, prepare: prepare)
-                completion = .portable
+                let receipt = try persistence.importPortableWithReceipt(export, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
+                                                                         drafts: drafts, prepare: prepare)
+                restored = receipt.state
+                if let retained = receipt.retained {
+                    completion = .repairedAttachments(at: retained, confirmed: confirmed)
+                } else {
+                    completion = confirmed ? .confirmed : .portable
+                }
             }
-            return .restored(restored, paused: paused, completion: confirmedUnverifiedCopy == nil ? completion : .confirmed)
+            return .restored(restored, paused: paused, completion: completion)
         } catch LocalBackupError.unverifiedSafetyBackup(let file) {
             pending = source
             unverifiedCopy = file

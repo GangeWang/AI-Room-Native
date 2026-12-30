@@ -52,6 +52,7 @@ package enum FailureNote: String, NoteTemplate {
     case zcodeAttachmentUnconfirmed = "無法確認 ZCode 收到附件：%@。本輪未自動重送。"
 
     // Attachments and PDF pages.
+    case transferredAttachments = "這份資料搬移前有附件匯入尚未完成。請保留原資料，使用包含所有受影響附件的完整密碼匯出檔重新匯入。"
     case attachmentFolderRedirected = "附件資料夾是連結或不是一般資料夾。請先保留原檔，再將附件搬回資料目錄下的 attachments 資料夾。"
     case fileUnsupported = "不支援的檔案類型：%@（可附圖片、PDF 或文字檔）"
     case fileNotText = "不支援的檔案類型：%@（這位成員只收文字檔）"

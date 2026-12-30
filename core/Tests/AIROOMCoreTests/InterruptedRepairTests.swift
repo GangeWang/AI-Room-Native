@@ -176,4 +176,70 @@ final class InterruptedRepairTests: XCTestCase {
         try valid.write(to: receipt)
         try checkRollback(stage, old)
     }
+
+    func testFailureRemovingOnlyTheRedundantNameDoesNotBlockOpening() throws {
+        let (stage, kept) = try staged()
+        let stop = MaterialTransaction(root: root, removeLink: { _ in throw CocoaError(.fileWriteNoPermission) })
+        XCTAssertThrowsError(try stop.retainOriginals(in: stage) { _, _ in true })
+        let current = try XCTUnwrap(disk.entry(at: target))
+        XCTAssertEqual(try disk.entry(at: kept), current)
+        XCTAssertNoThrow(try stop.recover(openingState: true))
+        XCTAssertEqual(try store(root).load().settings.userName, "before")
+        XCTAssertEqual(try disk.entry(at: target), current)
+        XCTAssertEqual(try disk.entry(at: kept), current)
+        XCTAssertEqual(try disk.read(target), damaged)
+        XCTAssertNil(try disk.entry(at: stage))
+        try store(root).storeAttachment(Data([1]), id: added)
+        XCTAssertEqual(try store(root).loadAttachment(id: added), Data([1]))
+    }
+
+    func testAlreadyRestoredOriginalDoesNotRequireAccessToAnExtraLink() throws {
+        let (stage, kept) = try staged()
+        let stop = MaterialTransaction(root: root, removeLink: { _ in throw CocoaError(.fileWriteNoPermission) })
+        XCTAssertThrowsError(try stop.retainOriginals(in: stage) { _, _ in true })
+        let elsewhere = root.appendingPathComponent("offline", isDirectory: true)
+        try FileManager.default.moveItem(at: kept.deletingLastPathComponent(), to: elsewhere)
+        XCTAssertEqual(try store(root).load().settings.userName, "before")
+        XCTAssertEqual(try disk.read(target), damaged)
+        XCTAssertEqual(try disk.read(elsewhere.appendingPathComponent(kept.lastPathComponent)), damaged)
+        XCTAssertNil(try disk.entry(at: stage))
+    }
+
+    func testReceiptWithoutAnchorStillRecoversOnOriginalVolume() throws {
+        let (stage, kept) = try staged()
+        try retain(stage)
+        let marker = stage.appendingPathComponent("airoom-repair-ready")
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: disk.read(marker)) as? [String: Any])
+        var repair = try XCTUnwrap(json["repair"] as? [String: Any])
+        repair["anchor"] = nil
+        json["repair"] = repair
+        try JSONSerialization.data(withJSONObject: json).write(to: marker)
+        try checkRollback(stage, kept)
+    }
+
+    #if !os(Windows)
+    func testRemountRebindsOnlyIdentifiersFromTheSameVolume() throws {
+        let (stage, kept) = try staged()
+        try retain(stage)
+        try transaction.install(id, from: stage)
+        let marker = stage.appendingPathComponent("airoom-repair-ready")
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: disk.read(marker)) as? [String: Any])
+        var repair = try XCTUnwrap(json["repair"] as? [String: Any])
+        guard repair["anchor"] != nil else { throw XCTSkip("No creation time") }
+        for key in ["vault", "recovery"] {
+            var location = try XCTUnwrap(repair[key] as? [String: Any])
+            location["volume"] = UInt64.max
+            repair[key] = location
+        }
+        var originals = try XCTUnwrap(repair["originals"] as? [Any])
+        var entry = try XCTUnwrap(originals.last as? [String: Any])
+        entry["volume"] = UInt64.max
+        originals[originals.count - 1] = entry
+        repair["originals"] = originals
+        json["repair"] = repair
+        try JSONSerialization.data(withJSONObject: json).write(to: marker)
+        try checkRollback(stage, kept)
+    }
+    #endif
+
 }

@@ -11,7 +11,15 @@ package struct BackupPresentation: BilingualPresentation {
         return "\(summary): \(failure(error))"
     }
 
-    package func text(_ report: BackupReport) -> String {
+    package func text(_ report: BackupReport, adapting: (String) -> String = { $0 }) -> String {
+        // Translate platform names before adding the owner's unmodified path.
+        let message = adapting(summary(report))
+        guard case let .restored(.repairedAttachments(folder, _), previous, _) = report else { return message }
+        let detail = previous == .english ? "The original encrypted attachments are in" : "原本的加密附件已保留在"
+        return message + "\n" + detail + "\n" + folder.path
+    }
+
+    private func summary(_ report: BackupReport) -> String {
         switch report {
         case .cancelled(let copy):
             return pick("已取消。接下來的修改只留在這次開啟的 App，不會寫入；原本的資料保留在備份 \(copy.lastPathComponent)。",
@@ -51,6 +59,8 @@ package struct BackupPresentation: BilingualPresentation {
         case .portable:
             pick("匯入完成，原本的資料已先備份。請在這台 Mac 重新登入各 CLI。",
                  "Import complete; the previous data was backed up first. Sign in to each CLI on this Mac.")
+        case .repairedAttachments(_, let confirmed):
+            completion(confirmed ? .confirmed : .portable)
         case .confirmed:
             pick("資料替換完成，原始副本仍保存在備份清單。", "Data replaced. The raw copy is still in the backup list.")
         }
