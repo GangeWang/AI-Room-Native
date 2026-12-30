@@ -1,0 +1,41 @@
+ok   changing TODO.md
+ok   changing core/README.md
+ok   changing cli/README.md
+ok   changing cli/Sources/AIROOMHostKit/Pages/DeskAttachments.swift
+ok   changing cli/Tests/AIROOMHostTests/DeskFileDeliveryTests.swift
+ok   changing docs/a.md
+ok   changing docs/verification/cases.tsv
+ok   changing docs/new.md
+ok   changing core/Tests/Fixtures/sample.md
+ok   changing core/Sources/a.swift
+ok   changing core/Sources/new.swift
+ok   changing .github/workflows/macos.yml
+ok   changing VERSION
+ok   renaming a source
+ok   changing a file mode
+ok   drop outside CI
+ok   drop outside CI keeps edits
+ok   drop leaves
+ok   drop does not change the key
+ok   an earlier pass
+ok   no earlier pass
+ok   a pass uploaded by a fork
+ok   a fork ahead of our own
+ok   an expired pass
+ok   a pass without a run
+ok   a pass whose run is no number
+ok   re-running all jobs
+ok   a refused lookup
+ok   a refused lookup that prints a number
+ok   an answer that is no list
+ok   every part passed
+ok   every part passed, empty outputs left out
+ok   passed before
+ok   one part failed
+ok   one part failed, empty outputs left out
+ok   one part cancelled
+ok   parts skipped without an earlier pass
+ok   an earlier pass that is no run
+ok   the lookup job failed
+ok   the lookup job failed after an answer
+ok   no results at all
