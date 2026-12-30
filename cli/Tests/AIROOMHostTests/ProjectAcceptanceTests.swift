@@ -52,6 +52,52 @@ final class ProjectAcceptanceTests: XCTestCase {
         return bench
     }
 
+    func testUnreadableListingStaysCachedUntilTheViewOrReportChanges() async throws {
+        bench = try await Self.waitingForTheOwner()
+        var flow = try XCTUnwrap(bench.host.state.archive.projectFlows.first)
+        let round = try XCTUnwrap(flow.activeRound)
+        let workspace = try ProjectWorkspace(root: XCTUnwrap(bench.host.stateRoot), flowID: flow.id)
+        let blocked = workspace.rounds.workingDirectory(round.id).appendingPathComponent(".env")
+        let page = ProjectAcceptance(door: ProjectDoor(host: bench.host, reports: HostReports()))
+        func content() throws -> ProjectAcceptance.Content {
+            try XCTUnwrap(page.content(flow, blocked: false))
+        }
+        try Data("fixture".utf8).write(to: blocked)
+        let first = try content()
+        XCTAssertNotNil(first.readError)
+        XCTAssertNil(first.count)
+        try FileManager.default.removeItem(at: blocked)
+        for _ in 0..<10 {
+            flow.calls += 1
+            XCTAssertEqual(try content(), first)
+        }
+        page.close()
+        XCTAssertEqual(try content().count, 3)
+        try Data("fixture".utf8).write(to: blocked)
+        page.close()
+        XCTAssertNotNil(try content().readError)
+        try FileManager.default.removeItem(at: blocked)
+        flow.plan!.rounds[0].report += " updated"
+        XCTAssertEqual(try content().count, 3)
+    }
+
+    func testListingErrorUpdatesWithTheLanguageAndIsClearedWhenBlocked() async throws {
+        bench = try await Self.waitingForTheOwner()
+        let flow = try XCTUnwrap(bench.host.state.archive.projectFlows.first)
+        let round = try XCTUnwrap(flow.activeRound)
+        let workspace = try ProjectWorkspace(root: XCTUnwrap(bench.host.stateRoot), flowID: flow.id)
+        let blocked = workspace.rounds.workingDirectory(round.id).appendingPathComponent(".env")
+        let page = ProjectAcceptance(door: ProjectDoor(host: bench.host, reports: HostReports()))
+        try Data("fixture".utf8).write(to: blocked)
+        bench.host.state.archive.settings.language = .zhTW
+        XCTAssertTrue(page.content(flow, blocked: false)?.readError?.contains("無法讀取") == true)
+        bench.host.state.archive.settings.language = .english
+        XCTAssertTrue(page.content(flow, blocked: false)?.readError?.contains("Could not read") == true)
+        XCTAssertNil(page.content(flow, blocked: true))
+        try FileManager.default.removeItem(at: blocked)
+        XCTAssertEqual(page.content(flow, blocked: false)?.count, 3)
+    }
+
     func testAnUnreadableListCannotBeApprovedAsEmptyAndRetryOnlyRefreshes() async throws {
         bench = try await Self.waitingForTheOwner()
         let round = try XCTUnwrap(bench.host.state.archive.projectFlows.first?.activeRound)

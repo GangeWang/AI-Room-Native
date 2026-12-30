@@ -126,6 +126,55 @@ final class ProjectMergeLimitTests: ProjectFlowBenchCase {
         XCTAssertTrue(try ws.mergeTask(c.second, round: c.round).isEmpty)
     }
 
+    func testOnlyASafePartialCopyCanBeReplacedAndItsReportCannotAuthorizeWriting() async throws {
+        let c = try copies(), ws = c.workspace
+        let stage = ws.rounds.stageDirectory(c.round)
+        let baseline = ws.rounds.baselineDirectory(c.round)
+        var report = FlowRound(id: c.round, key: "one", title: "Review", goal: "Edit")
+        report.status = .awaitingAcceptance
+        report.changes = [FileChange(path: "sample.txt", kind: .modified)]
+        func prepare() throws {
+            try ws.rounds.prepareForReopening(id: c.round, source: c.owner) { _ in XCTFail("Not eligible for replacement") }
+        }
+        try put("C", "sample.txt", in: c.work)
+        XCTAssertThrowsError(try prepare())
+        try FileManager.default.removeItem(at: baseline)
+        XCTAssertEqual(try ws.changesForReview(report), report.changes)
+        XCTAssertThrowsError(try ws.acceptRound(c.round, original: c.owner.path, reported: report.changes))
+        XCTAssertEqual(try Data(contentsOf: c.owner.appendingPathComponent("sample.txt")), Data("ab".utf8))
+        try put("bad", "baseline", in: stage)
+        XCTAssertThrowsError(try ws.changesForReview(report))
+        XCTAssertThrowsError(try prepare())
+        XCTAssertEqual(try Data(contentsOf: baseline), Data("bad".utf8))
+        try FileManager.default.removeItem(at: baseline)
+        try put("pending", "write-back.json", in: stage)
+        XCTAssertThrowsError(try ws.changesForReview(report)) { error in
+            guard case WorkspaceError.recoveryRequired = error else { return XCTFail("Expected write recovery") }
+        }
+        XCTAssertThrowsError(try prepare())
+        XCTAssertEqual(try Data(contentsOf: stage.appendingPathComponent("write-back.json")), Data("pending".utf8))
+        XCTAssertEqual(try Data(contentsOf: c.work.appendingPathComponent("sample.txt")), Data("C".utf8))
+    }
+
+    func testTransactionRemnantsAloneCannotStandInForAnEmptyReport() async throws {
+        let c = try copies(), ws = c.workspace
+        let stage = ws.rounds.stageDirectory(c.round)
+        var report = FlowRound(id: c.round, key: "one", title: "Review", goal: "Edit")
+        report.status = .awaitingAcceptance
+        try FileManager.default.removeItem(at: ws.rounds.baselineDirectory(c.round))
+        try FileManager.default.removeItem(at: c.work)
+        try put("pending", "next", in: stage)
+        XCTAssertThrowsError(try ws.changesForReview(report)) { error in
+            guard case WorkspaceError.missing = error else { return XCTFail("Expected missing round") }
+        }
+        XCTAssertThrowsError(try ws.rounds.prepareForReopening(id: c.round, source: c.owner) { _ in
+            XCTFail("Unidentified remnants must not be replaced")
+        })
+        XCTAssertEqual(try Data(contentsOf: stage.appendingPathComponent("next")), Data("pending".utf8))
+        try put("", "preparing", in: stage)
+        XCTAssertEqual(try ws.changesForReview(report), [])
+    }
+
     func testAnUnfinishedReplacementKeepsTheReportForRetryButCannotBeWritten() async throws {
         let c = try copies(), ws = c.workspace
         var report = FlowRound(id: c.round, key: "one", title: "Original edit", goal: "Edit")
@@ -142,7 +191,7 @@ final class ProjectMergeLimitTests: ProjectFlowBenchCase {
         report.status = .awaitingAcceptance
         let saved = report.changes
         report.changes = []
-        XCTAssertThrowsError(try ws.changesForReview(report))
+        XCTAssertEqual(try ws.changesForReview(report), [])
         report.changes = saved
         try put("{}", "write-back.json", in: directory)
         XCTAssertThrowsError(try ws.changesForReview(report)) { error in

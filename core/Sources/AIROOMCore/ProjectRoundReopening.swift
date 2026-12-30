@@ -74,6 +74,19 @@ public struct MissingRoundCopy: Equatable {
     fileprivate let current: ReportedEdits
 
     public func choosing(_ choice: Choice) -> Decision { Decision(question: self, choice: choice) }
+
+    /// A file may change between the assessment and the actual copy. Only
+    /// commit the decision for the contents and folder the owner reviewed.
+    func prepareVerifiedCopy(in staging: WorkspaceStaging, commit: () throws -> Void) throws {
+        let source = URL(fileURLWithPath: folder, isDirectory: true)
+        try staging.prepareForReopening(id: round.id, source: source) { work in
+            let copy = try ReportedEdits(round.changes, in: work, staging: staging, original: true)
+            guard copy == current, try DirectoryIdentity.read(source) == directory else {
+                throw WorkspaceError.invalidPhase
+            }
+            try commit()
+        }
+    }
 }
 
 /// Only the lost, modification-only case requires a comparison beyond the
@@ -122,13 +135,6 @@ struct ProjectRoundReopening {
         } else if review.current != round.reportedEdits {
             throw WorkspaceError.missing(workspace.rounds.workingDirectory(round.id).path)
         }
-        let folder = URL(fileURLWithPath: flow.folder, isDirectory: true)
-        try workspace.rounds.prepareForReopening(id: round.id, source: folder) { work in
-            let copy = try ReportedEdits(round.changes, in: work, staging: workspace.rounds, original: true)
-            guard copy == review.current, try DirectoryIdentity.read(folder) == review.directory else {
-                throw WorkspaceError.invalidPhase
-            }
-            try commit(true)
-        }
+        try review.prepareVerifiedCopy(in: workspace.rounds) { try commit(true) }
     }
 }

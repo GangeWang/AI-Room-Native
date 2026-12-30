@@ -1,4 +1,5 @@
 import AIROOMCore
+import AIROOMIdentity
 import AIROOMWording
 import Foundation
 
@@ -9,7 +10,8 @@ final class ProjectAcceptance {
     private let door: ProjectDoor
     private var host: WorkstationHost { door.host }
     /// Comparing two folders takes a while and the view is worked out many times a second.
-    private var seen: (project: UUID, round: FlowRound, storage: StorageStatus, changes: ProjectRoundFiles)?
+    private var seen: (project: UUID, round: FlowRound, storage: StorageStatus,
+                       language: InterfaceLanguage, changes: ProjectRoundFiles)?
 
     init(door: ProjectDoor) { self.door = door }
 
@@ -38,11 +40,11 @@ final class ProjectAcceptance {
         // A revision can keep the round ID and finish between two renders.
         // Only reuse a listing for this project and the same saved report.
         let changes: ProjectRoundFiles
-        if let seen, seen.project == flow.id, seen.round == round, seen.storage == host.storage {
+        if let seen, seen.project == flow.id, seen.round == round, seen.storage == host.storage,
+           seen.language == host.archive.settings.language {
             changes = seen.changes
         } else {
-            changes = read(flow.id)
-            seen = changes.readError == nil ? (flow.id, round, host.storage, changes) : nil
+            changes = refresh(flow)
         }
         return Content(number: flow.currentRound + 1, report: round.acceptanceReport,
                        files: Array(changes.files.prefix(100)), count: changes.count, readError: changes.readError,
@@ -50,13 +52,16 @@ final class ProjectAcceptance {
                        remainingTasks: flow.plan?.tasks(in: round).filter { $0.status != .done }.count ?? 0)
     }
 
-    private func read(_ id: UUID) -> ProjectRoundFiles {
-        ProjectRoundFiles(words: door.words.projects) { try host.projectFlow.roundChanges(id) }
+    /// A failed scan costs as much as a successful one. Keep either result
+    /// for rendering only. Retry and approval always read from disk.
+    private func refresh(_ flow: ProjectFlow) -> ProjectRoundFiles {
+        let result = ProjectRoundFiles(words: door.words.projects) { try host.projectFlow.roundChanges(flow.id) }
+        seen = flow.activeRound.map { (flow.id, $0, host.storage, host.archive.settings.language, result) }
+        return result
     }
 
-    private func requiredChanges(_ id: UUID) throws -> [FileChange] {
-        let result = read(id)
-        if result != seen?.changes { seen = nil }
+    private func requiredChanges(_ flow: ProjectFlow) throws -> [FileChange] {
+        let result = refresh(flow)
         if let error = result.readError { throw HostError("failed", error) }
         return result.files
     }
@@ -66,7 +71,7 @@ final class ProjectAcceptance {
         // All of them, read again: this is the list the owner agrees to.
         commands.onAsk("projects.changes") { [self] (with: ProjectDoor.Which) in
             defer { changed() }
-            return try requiredChanges(waiting(with.project).id)
+            return try requiredChanges(waiting(with.project))
         }
         commands.onAsk("projects.preview") { [self] (with: File) in
             let flow = try door.flow(with.project)
@@ -104,7 +109,7 @@ final class ProjectAcceptance {
     private func checked(_ request: Accept) throws -> ProjectFlow {
         let flow = try waiting(request.project)
         guard !flow.canContinue else { throw door.refusal(.otherStep) }
-        guard try requiredChanges(flow.id) == request.files else { throw door.refusal(.filesChanged) }
+        guard try requiredChanges(flow) == request.files else { throw door.refusal(.filesChanged) }
         return flow
     }
 

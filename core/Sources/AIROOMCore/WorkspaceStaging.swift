@@ -241,10 +241,33 @@ public final class WorkspaceStaging {
         }
     }
 
+    /// 0.7.0 could stop while removing a written round in place. A missing
+    /// half is recoverable. An unreadable entry or a link is not a missing half.
+    func requireIncompleteRound(_ id: UUID) throws {
+        let stage = try checkedDirectory(id)
+        let files = TransactionFiles()
+        guard let entry = try files.entry(at: stage) else { return }
+        guard entry.kind == .directory else { throw WorkspaceError.unsafeFile(stage.path) }
+        try requireNoWriteBack(id)
+        var missing = 0
+        for folder in [baselineDirectory(id), workingDirectory(id)] {
+            guard let child = try files.entry(at: folder) else { missing += 1; continue }
+            guard child.kind == .directory else { throw WorkspaceError.unsafeFile(folder.path) }
+        }
+        // Without either directory or a preparation mark, a remaining stage
+        // can contain just write recovery material. Keep the read error.
+        if unfinished(id) { return }
+        guard missing < 2 else { throw WorkspaceError.missing(stage.path) }
+        guard missing == 1 else { throw WorkspaceError.unsafeFile(FailureNote.copyExists.text()) }
+    }
+
     /// Mark the fully copied folder separately from an interrupted transfer. A
     /// crash or failed save can leave it here even if discard also fails.
     func prepareForReopening(id: UUID, source: URL, commit: (URL) throws -> Void) throws {
-        _ = try prepareCopy(id: id, source: source) { work in
+        // Recheck after inventory. Never replace a whole copy restored in the meantime.
+        _ = try prepareCopy(id: id, source: source, replacingAttempt: true, beforeReplacing: {
+            try self.requireIncompleteRound(id)
+        }) { work in
             try copies.move(unfinishedMark(id), to: reopeningMark(id))
             try commit(work)
         }

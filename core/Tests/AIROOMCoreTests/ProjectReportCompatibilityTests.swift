@@ -3,6 +3,32 @@ import XCTest
 @testable import AIROOMCore
 
 final class ProjectReportCompatibilityTests: XCTestCase {
+    func testCanonicallyEquivalentNamesDoNotProveThatAReportedFileIsPresent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("accent-\(UUID())", isDirectory: true)
+        let folder = root.appendingPathComponent("source", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let staging = try WorkspaceStaging(storage: root.appendingPathComponent("copies", isDirectory: true))
+        let nfc = "\u{e9}.txt", nfd = "e\u{301}.txt"
+        let file = folder.appendingPathComponent(nfc)
+        try Data("same".utf8).write(to: file)
+        // Use the spelling actually returned by this filesystem.
+        let actual = try XCTUnwrap(staging.inventory(folder).keys.first)
+        let alternate = actual.utf8.elementsEqual(nfc.utf8) ? nfd : nfc
+        XCTAssertEqual(actual, alternate)
+        XCTAssertFalse(actual.utf8.elementsEqual(alternate.utf8))
+        func read(_ name: String, original: Bool) throws -> ReportedEdits {
+            try ReportedEdits([FileChange(path: name, kind: .modified)], in: folder, staging: staging, original: original)
+        }
+        XCTAssertEqual(try read(actual, original: true), try read(actual, original: false))
+        XCTAssertThrowsError(try read(alternate, original: false)) { error in
+            guard case WorkspaceError.missing = error else { return XCTFail("Expected an unmatched spelling") }
+        }
+        let different = try read(alternate, original: true)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertEqual(different, try read(alternate, original: true))
+    }
+
     /// One portable report for CryptoKit and Swift Crypto. Its two changes are
     /// deliberately out of order. The last byte starts a second read.
     func testPortableReportNeedsTheExactContentsToSkipConfirmation() throws {

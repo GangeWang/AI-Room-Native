@@ -9,7 +9,7 @@ final class ProjectModifiedRoundTests: ProjectFlowBenchCase {
 
     /// Editing a different file in the revision must not hide the missing
     /// result of the original task.
-    private func awaitingRevision() async throws -> Bench {
+    private func awaitingRevision(removing part: String? = nil) async throws -> Bench {
         let bench = try await atAcceptance()
         let script = bench.runner.script
         let intent = opinion
@@ -20,8 +20,86 @@ final class ProjectModifiedRoundTests: ProjectFlowBenchCase {
             return "Other file updated."
         }
         XCTAssertEqual(bench.flow.activeRound?.changes, [FileChange(path: "sample.txt", kind: .modified)])
-        try fm.removeItem(at: try roundCopy(bench))
+        let stage = try roundCopy(bench)
+        try fm.removeItem(at: part.map { stage.appendingPathComponent($0) } ?? stage)
         return bench
+    }
+
+    func testOldReportWithOnlyWorkCanUseTheFolderAndAddATask() async throws {
+        let b = try await awaitingRevision(removing: "baseline")
+        b.state.archive.projectFlows[0].plan?.rounds[0].reportedEdits = nil
+        try Data("Changed".utf8).write(to: b.source.appendingPathComponent("sample.txt"))
+        XCTAssertEqual(try b.flows.roundChanges(b.id), b.flow.activeRound?.changes)
+        let decision = try XCTUnwrap(b.flows.missingCopy(b.id, for: .addTask)).choosing(.useCurrentFolder)
+        guard b.flows.addTask(b.id, member: .codex, goal: opinion, decision: decision) else {
+            return XCTFail("An incomplete copy must not prevent using the current folder.")
+        }
+        try await waitUntil { !running && b.flow.step == .acceptance }
+        XCTAssertEqual(b.runner.requests.filter { $0.access == .stagedWrite }.count, 2)
+        try await acceptAll(b)
+        XCTAssertEqual(b.text("sample.txt"), "Changed")
+        XCTAssertEqual(b.text("other.txt"), "Second")
+    }
+
+    func testOnlyBaselineStillAllowsRepeatingTheOriginalTaskOnReturn() async throws {
+        let b = try await awaitingRevision(removing: "work")
+        XCTAssertEqual(try b.flows.roundChanges(b.id), b.flow.activeRound?.changes)
+        let decision = try XCTUnwrap(b.flows.missingCopy(b.id, for: .revise)).choosing(.repeatTasks)
+        XCTAssertTrue(b.flows.returnRound(b.id, opinion: opinion, decision: decision))
+        try await waitUntil { !running && b.flow.step == .acceptance }
+        XCTAssertEqual(b.runner.requests.filter { $0.access == .stagedWrite }.count, 3)
+        try await acceptAll(b)
+        XCTAssertEqual(b.text("sample.txt"), "Changed")
+        XCTAssertEqual(b.text("other.txt"), "Second")
+    }
+
+    private func resumeWrittenRound(removing part: String, action: MissingRoundCopy.Action) async throws {
+        let b = try await awaitingRevision(removing: part)
+        try Data("Changed".utf8).write(to: b.source.appendingPathComponent("sample.txt"))
+        if action == .finishTasks {
+            let round = try XCTUnwrap(b.flow.activeRound)
+            let extra = FlowTask(key: "later", roundKey: round.key, title: "Later", member: .codex, goal: opinion)
+            b.state.archive.projectFlows[0].plan?.tasks.append(extra)
+            b.state.archive.projectFlows[0].paused = true
+        }
+        XCTAssertEqual(try b.flows.roundChanges(b.id), b.flow.activeRound?.changes)
+        XCTAssertNil(try b.flows.missingCopy(b.id, for: action))
+        switch action {
+        case .revise: XCTAssertTrue(b.flows.returnRound(b.id, opinion: opinion))
+        case .addTask: XCTAssertTrue(b.flows.addTask(b.id, member: .codex, goal: opinion))
+        case .finishTasks: b.flows.resume(b.id)
+        }
+        try await waitUntil { !running && b.flow.step == .acceptance }
+        let writes = b.runner.requests.filter { $0.access == .stagedWrite }
+        guard writes.count == 2 else { return XCTFail("Only the new task should run.") }
+        XCTAssertTrue(writes[1].prompt.contains(opinion))
+        try await acceptAll(b)
+        XCTAssertEqual(b.text("sample.txt"), "Changed")
+        XCTAssertEqual(b.text("other.txt"), "Second")
+    }
+
+    func testAlreadyWrittenRoundWithoutBaselineCanBeReturned() async throws {
+        try await resumeWrittenRound(removing: "baseline", action: .revise)
+    }
+
+    func testAlreadyWrittenRoundWithoutWorkCanAddATask() async throws {
+        try await resumeWrittenRound(removing: "work", action: .addTask)
+    }
+
+    func testAlreadyWrittenRoundWithoutBaselineCanContinue() async throws {
+        try await resumeWrittenRound(removing: "baseline", action: .finishTasks)
+    }
+
+    func testAnEmptyReportCanBeReturnedAfterPreparationStopped() async throws {
+        let b = try await atAcceptance { _ in }
+        let stage = try roundCopy(b)
+        try Data().write(to: stage.appendingPathComponent("preparing"))
+        XCTAssertEqual(b.flow.activeRound?.changes, [])
+        XCTAssertEqual(try b.flows.roundChanges(b.id), [])
+        XCTAssertTrue(b.flows.returnRound(b.id, opinion: opinion))
+        try await waitUntil { !running && b.flow.step == .acceptance }
+        XCTAssertEqual(b.runner.requests.filter { $0.access == .stagedWrite }.count, 2)
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
     }
 
     func testReviewAndReopeningQuestionLeaveTheMissingProjectLocationVacant() async throws {
@@ -77,6 +155,26 @@ final class ProjectModifiedRoundTests: ProjectFlowBenchCase {
         try await acceptAll(b)
         XCTAssertEqual(b.text("sample.txt"), "Manual")
         XCTAssertEqual(b.text("other.txt"), "Second")
+    }
+
+    func testAnEditBetweenReviewAndCopyCannotCommitTheOwnersDecision() async throws {
+        let b = try await awaitingRevision()
+        let ws = try ProjectWorkspace(root: XCTUnwrap(b.state.persistence).root, flowID: b.id)
+        let check = ProjectRoundReopening(flow: b.flow, workspace: ws, action: .revise)
+        let review = try XCTUnwrap(check.question())
+        let original = b.source.appendingPathComponent("sample.txt")
+        // The directory stays the same. Change one byte after assessment but
+        // before the copy, not before the coordinator checks the answer.
+        try Data("original fixture".utf8).write(to: original)
+        var committed = false
+        XCTAssertThrowsError(try review.prepareVerifiedCopy(in: ws.rounds) { committed = true }) { error in
+            guard case WorkspaceError.invalidPhase = error else { return XCTFail("Expected changed copy") }
+        }
+        XCTAssertFalse(committed)
+        XCTAssertFalse(exists(try roundCopy(b)))
+        XCTAssertEqual(b.text("sample.txt"), "original fixture")
+        try XCTUnwrap(check.question()).prepareVerifiedCopy(in: ws.rounds) { committed = true }
+        XCTAssertTrue(committed)
     }
 
     func testSameSizeEditAndAnotherActionInvalidateTheQuestion() async throws {

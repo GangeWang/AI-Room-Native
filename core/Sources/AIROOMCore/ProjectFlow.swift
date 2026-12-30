@@ -715,21 +715,16 @@ public final class ProjectWorkspace {
 
     public func roundChanges(_ round: UUID) throws -> [FileChange] { try rounds.changes(id: round) }
 
-    /// An unfinished replacement has never held the reported work. Keep the
-    /// previous report available for the owner to retry a reopening decision.
-    /// Never reinterpret a failed inventory as a successful empty read.
+    /// An absent or half-removed copy can still show the saved report for
+    /// reopening. Writing and previewing still require the actual files.
     func changesForReview(_ round: FlowRound) throws -> [FileChange] {
         let directory = try rounds.checkedDirectory(round.id)
         guard let entry = try TransactionFiles().entry(at: directory) else { return round.changes }
         guard entry.kind == .directory else { throw WorkspaceError.unsafeFile(directory.path) }
-        do {
-            try rounds.requireFinished(round.id)
-        } catch WorkspaceError.missing where round.status == .awaitingAcceptance && !round.changes.isEmpty {
-            try rounds.requireNoWriteBack(round.id)
-            return round.changes
-        }
-        guard hasWholeRound(round.id) else { throw WorkspaceError.missing(directory.path) }
-        return try roundChanges(round.id)
+        if hasWholeRound(round.id) { return try roundChanges(round.id) }
+        guard round.status == .awaitingAcceptance else { throw WorkspaceError.missing(directory.path) }
+        try rounds.requireIncompleteRound(round.id)
+        return round.changes
     }
 
     public func preview(round: UUID, path: String) throws -> (before: String, after: String) {
