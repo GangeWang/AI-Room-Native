@@ -1,0 +1,7 @@
+case	initial_duration	initial_result	first_observation	candidate_duration	candidate_result
+AIROOM.Client.Tests.HostClientTests.AClosedReferenceCannotCloseTheNextPageWithTheSameKey	00:00:05.6646218	Failed	stays Starting	00:00:00.0010662	Passed
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""delta"", afterNewReset: True)"	00:00:06.3652236	Failed	stays Ready	00:00:00.0019104	Passed
+AIROOM.Client.Tests.HostClientTests.QueuedFrameFromOldHostCannotReachTheSameObjectAfterReconnect	00:00:05.2360602	Failed	stays Restarting	00:00:00.8898143	Passed
+AIROOM.Client.Tests.HostClientTests.QuittingDuringRecoveryKeepsTheRestartAliveUntilConfirmed	00:00:05.0411411	Failed	stays Starting	00:00:00.0050519	Passed
+AIROOM.Client.Tests.HostClientTests.ReopeningTheSamePageIgnoresAnOldDeltaWaitingOnTheInterfaceThread	00:00:05.8306630	Failed	stays Ready	00:00:00.0065445	Passed
+AIROOM.Client.Tests.RealBodyTests.DroppingDuringSetupRestartsWithoutFalseSuccessOrRepeatedApproval	00:00:14.0789758	Failed	WebSocket closed during simulated VTS setup	00:00:00.1607423	Passed
