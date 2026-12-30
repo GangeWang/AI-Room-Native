@@ -4,7 +4,16 @@ name: Linux Core
 
 on:
   pull_request:
-    paths: ['core/**', 'macos/**', 'Package.swift', 'Package.resolved', '.github/workflows/core-linux.yml', '.github/scripts/**']
+    paths:
+      - 'core/**'
+      - 'macos/**'
+      # The shared host and its tests build on Linux. The airoom-host executable is Windows-only.
+      - 'cli/Sources/AIROOMHostKit/**'
+      - 'cli/Tests/AIROOMHostTests/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - '.github/workflows/core-linux.yml'
+      - '.github/scripts/**'
   # No path filter: it only sees the files of one push, so content whose own run was skipped would
   # never be tested. Content that already passed ends within a minute.
   push:

@@ -15,8 +15,10 @@ cd "$root/repo"
 git init -q
 git config user.name test
 git config user.email test@example.com
-mkdir -p docs/verification core/Tests/Fixtures core/Sources .github/workflows
+mkdir -p docs/verification core/Tests/Fixtures core/Sources .github/workflows \
+    cli/Sources/AIROOMHostKit/Pages cli/Tests/AIROOMHostTests
 echo a | tee TODO.md core/README.md docs/a.md docs/verification/cases.tsv \
+    cli/README.md cli/Sources/AIROOMHostKit/Pages/DeskAttachments.swift cli/Tests/AIROOMHostTests/DeskFileDeliveryTests.swift \
     core/Tests/Fixtures/sample.md core/Sources/a.swift .github/workflows/macos.yml VERSION > /dev/null
 git add -A
 git commit -qm first
@@ -31,6 +33,9 @@ changes() { # file, same or different
 }
 changes TODO.md same
 changes core/README.md same
+changes cli/README.md same
+changes cli/Sources/AIROOMHostKit/Pages/DeskAttachments.swift different
+changes cli/Tests/AIROOMHostTests/DeskFileDeliveryTests.swift different
 changes docs/a.md same
 changes docs/verification/cases.tsv same
 changes docs/new.md same
@@ -52,7 +57,7 @@ expect "drop outside CI" refused "$(GITHUB_ACTIONS='' bash "$script" drop 2> /de
 expect "drop outside CI keeps edits" draft "$(tail -1 TODO.md)"
 git reset -q --hard
 GITHUB_ACTIONS=true bash "$script" drop
-expect "drop leaves" ".github/workflows/macos.yml VERSION core/Sources/a.swift core/Tests/Fixtures/sample.md" \
+expect "drop leaves" ".github/workflows/macos.yml VERSION cli/Sources/AIROOMHostKit/Pages/DeskAttachments.swift cli/Tests/AIROOMHostTests/DeskFileDeliveryTests.swift core/Sources/a.swift core/Tests/Fixtures/sample.md" \
     "$(find . -path ./.git -prune -o -type f -print | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 expect "drop does not change the key" "$first" "$(bash "$script" key)"
 
