@@ -25,7 +25,7 @@ for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostT
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandLockPublicationTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
-             ProjectFlowTests RoundReportTests PlanChangeRetryTests ProjectWritingHandoffTests ProjectFlowCoordinatorTests ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
+             ProjectFlowTests RoundReportTests PlanChangeRetryTests ProjectWritingHandoffTests ProjectFlowCoordinatorTests ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectModifiedRoundTests ProjectWriteRecoveryTests ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
              LiveStageTests \
              OBSShowDirectorTests LiveStageDirectorTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
@@ -140,6 +140,8 @@ for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
             VTubeStudioClientTests/testRigDiagnosticReachesOnlyTheConnectedMembersSample \
             ProjectStorageTests/testApproveWorkflowRequiresStorage \
             ProjectStorageTests/testResumeRequiresStorage \
+            ProjectModifiedRoundTests/testRepeatingAfterTransferRunsTheOriginalBeforeAnUnrelatedRevision \
+            ProjectModifiedRoundTests/testOnlyAFullMatchOfEveryReportedFileCanContinueWithoutAsking \
             CommandRoomEngineTests/testAWorkerClaimsCommitsAndTheCommanderHearsTheResult \
             OBSShowDirectorTests/testMissingSourcesKeepHostAndStreamInParticipantOrder \
             OBSShowDirectorTests/testSceneFailureRetainsProtocolCodeAndInput \

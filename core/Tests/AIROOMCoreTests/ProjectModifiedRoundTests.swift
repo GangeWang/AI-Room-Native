@@ -1,0 +1,284 @@
+import Foundation
+import XCTest
+@testable import AIROOMCore
+
+@MainActor
+final class ProjectModifiedRoundTests: ProjectFlowBenchCase {
+    private let fm = FileManager.default
+    private let opinion = "Revise other.txt only (fixture 477)"
+
+    /// Editing a different file in the revision must not hide the missing
+    /// result of the original task.
+    private func awaitingRevision() async throws -> Bench {
+        let bench = try await atAcceptance()
+        let script = bench.runner.script
+        let intent = opinion
+        bench.runner.script = { request in
+            guard request.access == .stagedWrite, request.prompt.contains("目標：\(intent)") else { return try await script(request) }
+            let folder = URL(fileURLWithPath: request.settings.workspacePath)
+            try Data("Second".utf8).write(to: folder.appendingPathComponent("other.txt"))
+            return "Other file updated."
+        }
+        XCTAssertEqual(bench.flow.activeRound?.changes, [FileChange(path: "sample.txt", kind: .modified)])
+        try fm.removeItem(at: try roundCopy(bench))
+        return bench
+    }
+
+    func testARevisionWithoutAnAnswerCannotLoseTheOriginalTask() async throws {
+        let b = try await awaitingRevision()
+        let waiting = b.flow, previous = b.runner.requests.count
+        XCTAssertFalse(b.flows.returnRound(b.id, opinion: opinion))
+        XCTAssertFalse(running)
+        XCTAssertEqual(b.flow, waiting)
+        XCTAssertEqual(b.runner.requests.count, previous)
+        XCTAssertFalse(fm.fileExists(atPath: try roundCopy(b).path))
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
+        XCTAssertNil(b.text("other.txt"))
+    }
+
+    func testRepeatingAfterTransferRunsTheOriginalBeforeAnUnrelatedRevision() async throws {
+        let b = try await awaitingRevision()
+        let question = try XCTUnwrap(b.flows.missingCopy(b.id, for: .revise))
+        XCTAssertEqual(question.files, ["sample.txt"])
+        XCTAssertFalse(exists(try roundCopy(b)))
+        XCTAssertTrue(b.flows.returnRound(b.id, opinion: opinion, decision: question.choosing(.repeatTasks)))
+        try await waitUntil { !running && b.flow.step == .acceptance }
+        XCTAssertEqual(b.runner.requests.filter { $0.access == .stagedWrite }.count, 3)
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
+        try await acceptAll(b)
+        XCTAssertEqual(b.text("sample.txt"), "Changed")
+        XCTAssertEqual(b.text("other.txt"), "Second")
+    }
+
+    func testChoosingTheCurrentFolderKeepsOwnerEditsAndOnlyRunsTheAddedTask() async throws {
+        let b = try await awaitingRevision()
+        try Data("Manual".utf8).write(to: b.source.appendingPathComponent("sample.txt"))
+        let question = try XCTUnwrap(b.flows.missingCopy(b.id, for: .addTask))
+        XCTAssertFalse(b.flows.addTask(b.id, member: .codex, goal: opinion))
+        XCTAssertFalse(exists(try roundCopy(b)))
+        XCTAssertTrue(b.flows.addTask(b.id, member: .codex, goal: opinion, decision: question.choosing(.useCurrentFolder)))
+        try await waitUntil { !running && b.flow.step == .acceptance }
+        XCTAssertEqual(b.runner.requests.filter { $0.access == .stagedWrite }.count, 2)
+        try await acceptAll(b)
+        XCTAssertEqual(b.text("sample.txt"), "Manual")
+        XCTAssertEqual(b.text("other.txt"), "Second")
+    }
+
+    func testSameSizeEditAndAnotherActionInvalidateTheQuestion() async throws {
+        let b = try await awaitingRevision()
+        let before = b.flow
+        let approval = try XCTUnwrap(b.flows.missingCopy(b.id, for: .addTask)).choosing(.useCurrentFolder)
+        XCTAssertFalse(b.flows.returnRound(b.id, opinion: opinion, decision: approval))
+        try Data("original fixture".utf8).write(to: b.source.appendingPathComponent("sample.txt"))
+        XCTAssertFalse(b.flows.addTask(b.id, member: .codex, goal: opinion, decision: approval))
+        XCTAssertEqual(b.flow, before)
+        XCTAssertFalse(exists(try roundCopy(b)))
+        XCTAssertFalse(running)
+        XCTAssertEqual(b.runner.requests.filter { $0.access == .stagedWrite }.count, 1)
+    }
+
+    func testOnlyAFullMatchOfEveryReportedFileCanContinueWithoutAsking() async throws {
+        let b = try await atAcceptance { folder in
+            try Data("Changed".utf8).write(to: folder.appendingPathComponent("sample.txt"))
+            try Data("More".utf8).write(to: folder.appendingPathComponent("kept/keep.txt"))
+        }
+        let saved = try JSONEncoder().encode(b.flow)
+        try fm.removeItem(at: try roundCopy(b))
+        b.state.archive.projectFlows[0] = try JSONDecoder().decode(ProjectFlow.self, from: saved)
+        try Data("Changed".utf8).write(to: b.source.appendingPathComponent("sample.txt"))
+        XCTAssertNotNil(try b.flows.missingCopy(b.id, for: .revise))
+        try Data("More".utf8).write(to: b.source.appendingPathComponent("kept/keep.txt"))
+        XCTAssertNil(try b.flows.missingCopy(b.id, for: .revise))
+        XCTAssertTrue(b.flows.returnRound(b.id, opinion: opinion))
+        try await waitUntil { !running && b.flow.step == .acceptance }
+        XCTAssertEqual(b.runner.requests.filter { $0.access == .stagedWrite }.count, 2)
+    }
+
+    func testOldOrUnreadableEvidenceRequiresTheOwnerAndCannotDiscardAnUnfinishedWrite() async throws {
+        let b = try await awaitingRevision()
+        let round = try XCTUnwrap(b.flow.activeRound)
+        var obj = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(round)) as? [String:Any])
+        XCTAssertNotNil(obj["reportedEdits"])
+        for value: Any? in [nil, ["unknown": 1], "x"] {
+            obj["reportedEdits"] = value
+            let restored = try JSONDecoder().decode(FlowRound.self, from: JSONSerialization.data(withJSONObject: obj))
+            b.state.archive.projectFlows[0].plan?.rounds[0] = restored
+            XCTAssertNotNil(try b.flows.missingCopy(b.id, for: .revise))
+        }
+        let answer = try XCTUnwrap(b.flows.missingCopy(b.id, for: .revise)).choosing(.repeatTasks)
+        let copy = try roundCopy(b)
+        try fm.createDirectory(at: copy, withIntermediateDirectories: true)
+        let journal = copy.appendingPathComponent("write-back.json")
+        try Data("pending".utf8).write(to: journal)
+        XCTAssertThrowsError(try b.flows.missingCopy(b.id, for: .revise))
+        XCTAssertFalse(b.flows.returnRound(b.id, opinion: opinion, decision: answer))
+        XCTAssertEqual(try Data(contentsOf: journal), Data("pending".utf8))
+        XCTAssertFalse(running)
+    }
+
+    func testAFailedDecisionSaveLeavesTheRoundMissingAndTheOpinionUnsent() async throws {
+        let b = try await awaitingRevision()
+        var services = ProjectFlowServices(runner: b.runner, workspace: root, quotaWaits: RecordingQuotaWaits(), activity: activity,
+                                           report: { [unowned self] in reports.append($0) })
+        services.saveOwnerDecision = { false }
+        let engine = ProjectFlowCoordinator(state: b.state, services: services)
+        let waiting = b.state.archive
+        for choice in [MissingRoundCopy.Choice.repeatTasks, .useCurrentFolder] {
+            reports.removeAll()
+            let asked = try XCTUnwrap(engine.missingCopy(b.id, for: .revise))
+            XCTAssertFalse(engine.returnRound(b.id, opinion: opinion, decision: asked.choosing(choice)))
+            XCTAssertTrue(reports.compactMap { $0 }.isEmpty, "The caller already reports that this draft was not submitted.")
+            XCTAssertFalse(exists(try roundCopy(b)))
+            XCTAssertEqual(b.state.archive.projectFlows, waiting.projectFlows)
+            XCTAssertEqual(b.state.archive.rooms, waiting.rooms)
+            XCTAssertFalse(running)
+            XCTAssertEqual(b.runner.requests.filter { $0.access == .stagedWrite }.count, 1)
+        }
+    }
+
+    func testAnUnremovableCopyAfterAFailedSaveCannotStandInForTheMissingWork() async throws {
+        let b = try await awaitingRevision()
+        let stage = try roundCopy(b)
+        let blocked = stage.deletingLastPathComponent().appendingPathComponent("discarded")
+        try Data("occupied".utf8).write(to: blocked, options: .withoutOverwriting)
+        var services = ProjectFlowServices(runner: b.runner, workspace: root, quotaWaits: RecordingQuotaWaits(), activity: activity,
+                                           report: { [unowned self] in reports.append($0) })
+        services.saveOwnerDecision = { false }
+        let engine = ProjectFlowCoordinator(state: b.state, services: services)
+        let question = try XCTUnwrap(engine.missingCopy(b.id, for: .revise))
+        XCTAssertFalse(engine.returnRound(b.id, opinion: opinion, decision: question.choosing(.useCurrentFolder)))
+        XCTAssertTrue(exists(stage), "Moving the new copy out of the way was blocked.")
+        XCTAssertEqual(try Data(contentsOf: blocked), Data("occupied".utf8))
+        XCTAssertEqual(b.flow.step, .acceptance)
+        XCTAssertFalse(running)
+        try fm.removeItem(at: blocked)
+        let retry = try XCTUnwrap(b.flows.missingCopy(b.id, for: .revise))
+        XCTAssertTrue(b.flows.returnRound(b.id, opinion: opinion, decision: retry.choosing(.repeatTasks)))
+        try await waitUntil { !running && b.flow.step == .acceptance }
+        try await acceptAll(b)
+        XCTAssertEqual(b.text("sample.txt"), "Changed")
+        XCTAssertEqual(b.text("other.txt"), "Second")
+    }
+
+    func testACommittedDecisionSurvivesAnInterruptionBeforeTheFirstNewTask() async throws {
+        let b = try await awaitingRevision()
+        try Data("Manual".utf8).write(to: b.source.appendingPathComponent("sample.txt"))
+        let round = try XCTUnwrap(b.flow.activeRound)
+        let workspace = try ProjectWorkspace(root: XCTUnwrap(b.state.persistence).root, flowID: b.id)
+        let next = ProjectRoundReopening(flow: b.flow, workspace: workspace, action: .revise)
+        let question = try XCTUnwrap(next.question())
+        var saved = b.flow
+        try next.reopen(question.choosing(.useCurrentFolder)) { keep in
+            XCTAssertTrue(keep)
+            saved.reopen(round, keepingTasks: keep)
+            saved.plan?.addRevisions(for: round, opinion: opinion)
+        }
+        XCTAssertFalse(workspace.hasWholeRound(round.id))
+        XCTAssertThrowsError(try workspace.rounds.requireFinished(round.id))
+        XCTAssertNotNil(try b.flows.missingCopy(b.id, for: .revise), "The earlier archive has no saved approval.")
+        let encoded = try JSONEncoder().encode(saved)
+        b.state.archive.projectFlows[0] = try JSONDecoder().decode(ProjectFlow.self, from: encoded)
+        b.flows.resume(b.id)
+        try await waitUntil { !running && b.flow.step == .acceptance }
+        XCTAssertEqual(b.runner.requests.filter { $0.access == .stagedWrite }.count, 2)
+        XCTAssertTrue(workspace.hasWholeRound(round.id))
+        try await acceptAll(b)
+        XCTAssertEqual(b.text("sample.txt"), "Manual")
+        XCTAssertEqual(b.text("other.txt"), "Second")
+    }
+
+    func testUnfinishedTasksCannotReopenThroughResumeOrAcceptBeforeAChoice() async throws {
+        let b = try await awaitingRevision()
+        b.state.archive.projectFlows[0].plan?.tasks.append(FlowTask(key: "later", roundKey: "one", title: "Later",
+                                                                  member: .codex, goal: opinion))
+        b.state.archive.projectFlows[0].paused = true
+        let before = b.flow
+        b.flows.resume(b.id)
+        XCTAssertEqual(b.flow, before)
+        b.flows.acceptRound(b.id)
+        XCTAssertEqual(b.flow, before)
+        XCTAssertFalse(exists(try roundCopy(b)))
+        let answer = try XCTUnwrap(b.flows.missingCopy(b.id, for: .finishTasks)).choosing(.repeatTasks)
+        b.flows.resume(b.id, decision: answer)
+        try await waitUntil { !running && b.flow.step == .acceptance }
+        try await acceptAll(b)
+        XCTAssertEqual(b.text("sample.txt"), "Changed")
+        XCTAssertEqual(b.text("other.txt"), "Second")
+    }
+
+    func testReplacingTheProjectOrRestoringTheCopyInvalidatesEarlierConsent() async throws {
+        let b = try await awaitingRevision()
+        let before = b.flow
+        let saved = root.appendingPathComponent("saved")
+        let first = try XCTUnwrap(b.flows.missingCopy(b.id, for: .revise)).choosing(.repeatTasks)
+        try fm.moveItem(at: b.source, to: saved)
+        try fm.copyItem(at: saved, to: b.source)
+        XCTAssertFalse(b.flows.returnRound(b.id, opinion: opinion, decision: first))
+        let second = try XCTUnwrap(b.flows.missingCopy(b.id, for: .revise)).choosing(.useCurrentFolder)
+        let workspace = try ProjectWorkspace(root: XCTUnwrap(b.state.persistence).root, flowID: b.id)
+        let work = try workspace.roundFolder(XCTUnwrap(b.flow.activeRound).id, original: b.flow.folder)
+        try Data("Recovered".utf8).write(to: work.appendingPathComponent("sample.txt"))
+        XCTAssertFalse(b.flows.returnRound(b.id, opinion: opinion, decision: second))
+        XCTAssertEqual(b.flow, before)
+        XCTAssertFalse(running)
+        XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent("sample.txt")), Data("Recovered".utf8))
+    }
+
+    func testApprovalDoesNotExtendToTasksAddedWhileTheQuestionIsOpen() async throws {
+        let b = try await awaitingRevision()
+        let old = try XCTUnwrap(b.flows.missingCopy(b.id, for: .revise)).choosing(.repeatTasks)
+        let added = FlowTask(key: "unseen", roundKey: "one", title: "Late", member: .codex, goal: "Not in the question")
+        b.state.archive.projectFlows[0].plan?.tasks.append(added)
+        let before = b.flow
+        XCTAssertFalse(b.flows.returnRound(b.id, opinion: opinion, decision: old))
+        XCTAssertEqual(b.flow, before)
+        XCTAssertFalse(running)
+        XCTAssertFalse(exists(try roundCopy(b)))
+    }
+
+    func testAddedAndDeletedPathsStillUseTheExistingWholeRoundRule() async throws {
+        let b = try await atAcceptance { folder in
+            try Data("Changed".utf8).write(to: folder.appendingPathComponent("sample.txt"))
+            try Data("New".utf8).write(to: folder.appendingPathComponent("new.txt"))
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("kept/keep.txt"))
+        }
+        XCTAssertNil(b.flow.activeRound?.reportedEdits)
+        try fm.removeItem(at: try roundCopy(b))
+        XCTAssertNil(try b.flows.missingCopy(b.id, for: .revise))
+        let workspace = try ProjectWorkspace(root: XCTUnwrap(b.state.persistence).root, flowID: b.id)
+        let round = try XCTUnwrap(b.flow.activeRound)
+        XCTAssertFalse(try workspace.reopenRound(round.id, original: b.flow.folder, reported: round.changes))
+        try fm.removeItem(at: try roundCopy(b))
+        try Data("New".utf8).write(to: b.source.appendingPathComponent("new.txt"))
+        XCTAssertFalse(try workspace.reopenRound(round.id, original: b.flow.folder, reported: round.changes))
+        try fm.removeItem(at: try roundCopy(b))
+        try fm.removeItem(at: b.source.appendingPathComponent("kept/keep.txt"))
+        XCTAssertTrue(try workspace.reopenRound(round.id, original: b.flow.folder, reported: round.changes))
+    }
+
+    func testACompleteCopyNeverNeedsApprovalAndMissingEvidenceCannotAuthorizeItself() async throws {
+        let b = try await atAcceptance()
+        let round = try XCTUnwrap(b.flow.activeRound)
+        XCTAssertNotNil(round.reportedEdits)
+        XCTAssertNil(try b.flows.missingCopy(b.id, for: .addTask))
+        try fm.removeItem(at: try roundCopy(b))
+        let workspace = try ProjectWorkspace(root: XCTUnwrap(b.state.persistence).root, flowID: b.id)
+        XCTAssertThrowsError(try workspace.reopenRound(round.id, original: b.flow.folder, reported: round.changes))
+        XCTAssertFalse(exists(try roundCopy(b)))
+    }
+
+    func testAStateHolderWithoutAFileStoreCannotConfirmReportedEdits() async throws {
+        let b = try await awaitingRevision()
+        let state = InMemoryState(b.state.archive)
+        let before = state.archive
+        let engine = coordinator(state, b.runner)
+        XCTAssertTrue(state.storageAvailable)
+        XCTAssertNil(state.persistence)
+        XCTAssertThrowsError(try engine.missingCopy(b.id, for: .revise))
+        XCTAssertFalse(engine.returnRound(b.id, opinion: opinion))
+        XCTAssertFalse(engine.addTask(b.id, member: .codex, goal: opinion))
+        XCTAssertEqual(state.archive, before)
+        XCTAssertEqual(state.saves, 0)
+        XCTAssertFalse(running)
+    }
+}

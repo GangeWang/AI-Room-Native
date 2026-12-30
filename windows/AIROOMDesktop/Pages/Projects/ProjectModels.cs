@@ -31,6 +31,7 @@ public sealed record CreatedProject(Guid Id);
 /// <summary>What the page knows about the project it shows. Only parts that changed are read again.</summary>
 public sealed class ProjectState(Workstation station)
 {
+    internal RoundReopening Reopening { get; } = new();
     HostView? displayed;
     internal bool HasCurrentView => station.IsOpen && displayed is { IsCurrent: true, IsGone: false };
     internal void Leave() => displayed = null;

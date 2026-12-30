@@ -92,7 +92,7 @@ public sealed partial class RoundCard : UserControl
         if (IsLoaded && ChangeButton.IsEnabled && !note.IsEmpty)
             await Revision.Submit(note, call => state.Station.Do("projects.changePlan", call));
     }
-    async void OnContinue(object sender, RoutedEventArgs args) => await state.Do("resume");
+    async void OnContinue(object sender, RoutedEventArgs args) => await RoundReopeningDialog.Resume(state, XamlRoot);
 
     static Visibility When(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
 }

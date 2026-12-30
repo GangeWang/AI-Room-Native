@@ -97,7 +97,7 @@ public sealed partial class AcceptanceCard : UserControl
         if (accepting || returning || state.Result is not { } result || state.Project is not { } asked || state.WriteRecovery is not null) return;
         if (result.RemainingTasks > 0)
         {
-            await state.Do("resume");
+            await RoundReopeningDialog.Resume(state, XamlRoot);
             return;
         }
         accepting = true;
@@ -129,7 +129,7 @@ public sealed partial class AcceptanceCard : UserControl
         if (!IsLoaded || !ReturnButton.IsEnabled || !CanReturn) return;
         returning = true;
         Allow();
-        try { await opinion.Submit(text => state.Do("return", project => new { project, note = text })); }
+        try { await opinion.Submit(text => RoundReopeningDialog.Return(state, XamlRoot, text)); }
         finally { returning = false; if (IsLoaded) Allow(); }
     }
 

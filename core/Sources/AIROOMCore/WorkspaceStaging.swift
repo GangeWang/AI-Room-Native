@@ -84,11 +84,13 @@ public final class WorkspaceStaging {
 
     /// There while `prepare` fills a copy. In one that still has it, a missing file was never copied: nobody deleted it.
     private func unfinishedMark(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("preparing") }
+    private func reopeningMark(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("reopening") }
+    private func unfinished(_ id: UUID) -> Bool { copies.exists(unfinishedMark(id)) || copies.exists(reopeningMark(id)) }
 
     /// Whether the copy can be worked in and written back: all of it is there, and it was finished.
     public func isComplete(_ id: UUID) -> Bool {
         guard (try? checkedDirectory(id)) != nil else { return false }
-        return !copies.exists(unfinishedMark(id)) && [stageDirectory(id), baselineDirectory(id), workingDirectory(id)]
+        return !unfinished(id) && [stageDirectory(id), baselineDirectory(id), workingDirectory(id)]
             .allSatisfy { (try? copies.snapshots.isPlainDirectory($0)) == true }
     }
 
@@ -99,7 +101,7 @@ public final class WorkspaceStaging {
 
     func requireFinished(_ id: UUID) throws {
         _ = try checkedDirectory(id)
-        guard !copies.exists(unfinishedMark(id)) else { throw WorkspaceError.missing(workingDirectory(id).path) }
+        guard !unfinished(id) else { throw WorkspaceError.missing(workingDirectory(id).path) }
     }
 
     /// Folders a build tool regenerates, plus Finder files. A Swift package's .build alone
@@ -231,6 +233,35 @@ public final class WorkspaceStaging {
     func prepareChecked(id: UUID, source: URL, checkCancellation: () throws -> Void = {},
                         replacingAttempt: Bool = false, checkChildPaths: Bool = true,
                         beforeReplacing: () throws -> Void = {}) throws -> URL {
+        try prepareCopy(id: id, source: source, checkCancellation: checkCancellation, replacingAttempt: replacingAttempt,
+                        checkChildPaths: checkChildPaths, beforeReplacing: beforeReplacing) { _ in
+            try copies.remove(unfinishedMark(id))
+        }
+    }
+
+    /// Mark the fully copied folder separately from an interrupted transfer. A
+    /// crash or failed save can leave it here even if discard also fails.
+    func prepareForReopening(id: UUID, source: URL, commit: (URL) throws -> Void) throws {
+        _ = try prepareCopy(id: id, source: source) { work in
+            try copies.move(unfinishedMark(id), to: reopeningMark(id))
+            try commit(work)
+        }
+    }
+
+    /// Called only once the saved project can start the approved round.
+    func finishReopening(id: UUID) throws {
+        _ = try checkedDirectory(id)
+        let marker = reopeningMark(id)
+        guard copies.exists(marker) else { return }
+        try requireDirectory(stageDirectory(id))
+        try requireNoWriteBack(id)
+        guard try TransactionFiles().entry(at: marker)?.kind == .regular else { throw WorkspaceError.unsafeFile(marker.path) }
+        try copies.remove(marker)
+    }
+
+    private func prepareCopy(id: UUID, source: URL, checkCancellation: () throws -> Void = {},
+                             replacingAttempt: Bool = false, checkChildPaths: Bool = true,
+                             beforeReplacing: () throws -> Void = {}, finish: (URL) throws -> Void) throws -> URL {
         let folder = source.standardizedFileURL
         if copies.overlaps(folder, storage) {
             throw WorkspaceError.unsafeFile(FailureNote.copyInsideProject.text())
@@ -244,7 +275,7 @@ public final class WorkspaceStaging {
         let replacing = copies.exists(stage)
         if replacing {
             // The app stopped while it made this one.
-            guard replacingAttempt || copies.exists(unfinishedMark(id))
+            guard replacingAttempt || unfinished(id)
                     || !(copies.exists(baselineDirectory(id)) || copies.exists(workingDirectory(id))) else {
                 throw WorkspaceError.unsafeFile(FailureNote.copyExists.text())
             }
@@ -269,7 +300,7 @@ public final class WorkspaceStaging {
                     try copies.copy(sourceFile, to: destination)
                 }
             }
-            try copies.remove(unfinishedMark(id))
+            try finish(work)
             return work
         } catch {
             try? discard(id: id)

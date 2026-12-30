@@ -50,11 +50,13 @@ final class ProjectsPage: HostPage {
     private struct Created: Encodable { let id: UUID }
 
     func add(to views: HostViews, _ commands: HostCommands) {
-        views.add("projects", onClose: { [writes, handoffs] key in
+        views.add("projects", onClose: { [writes, handoffs, reopening = door.reopening] key in
+            reopening.close(key)
             writes.close(key)
             handoffs.close(key)
         }) { [self] key in content(key) }
         handoffs.add(to: commands)
+        door.reopening.add(to: commands, door: door)
         writes.add(to: commands) { [weak views] in views?.changed() }
         reports.listen { [weak self, weak views] report in
             switch report {

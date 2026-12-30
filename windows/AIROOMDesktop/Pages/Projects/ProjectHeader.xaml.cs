@@ -46,7 +46,7 @@ public sealed partial class ProjectHeader : UserControl
         if (state.Activity is { } words && ActivityText.Text != words) ActivityText.Text = words;
     }
 
-    async void OnResume(object sender, RoutedEventArgs args) => await state.Do("resume");
+    async void OnResume(object sender, RoutedEventArgs args) => await RoundReopeningDialog.Resume(state, XamlRoot);
     async void OnPause(object sender, RoutedEventArgs args) => await state.Do("pause");
     async void OnStop(object sender, RoutedEventArgs args) => await state.Do("stop");
 

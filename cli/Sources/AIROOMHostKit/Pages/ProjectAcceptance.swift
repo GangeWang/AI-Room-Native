@@ -23,7 +23,7 @@ final class ProjectAcceptance {
     #if os(Windows)
     private let deletions = ProtectedDeletions()
     #endif
-    private struct Return: Decodable { let project: UUID, note: String }
+    private struct Return: Decodable { let project: UUID, note: String, reopening: ProjectReopeningPrompt.Answer? }
     private struct File: Decodable { let project: UUID, path: String }
     struct Sides: Encodable { let before: String, after: String }
 
@@ -74,9 +74,10 @@ final class ProjectAcceptance {
         #endif
         commands.on("projects.return") { [self] (with: Return) in
             defer { changed() }
+            let decision = try door.reopening.take(with.reopening, project: with.project, action: .revise, text: with.note)
             let flow = try waiting(with.project)
             var returned = false
-            try door.carryOut { returned = engine.returnRound(flow.id, opinion: with.note) }
+            try door.carryOut { returned = engine.returnRound(flow.id, opinion: with.note, decision: decision) }
             guard returned else { throw door.refusal(.notCarriedOut) }
         }
     }

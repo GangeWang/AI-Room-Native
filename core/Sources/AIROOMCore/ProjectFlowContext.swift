@@ -1,7 +1,5 @@
-import Foundation
-#if os(Windows)
 import AIROOMFiles
-#endif
+import Foundation
 
 /// The saved projects as every part of a project flow reads and changes them.
 @MainActor
@@ -14,6 +12,18 @@ extension ProjectFlowRecords {
         // Opening a workspace for execution may create its directories.
         guard state.storageAvailable, let store = state.persistence else { return nil }
         return try? ProjectWorkspace(root: store.root, flowID: id)
+    }
+
+    /// Inspection must leave a missing location vacant for a copy that can
+    /// still be restored from AI Room Trash. Do not reserve a short name.
+    func reviewWorkspace(_ id: UUID) throws -> ProjectWorkspace? {
+        guard state.storageAvailable, let store = state.persistence else { return nil }
+        let project = try WorkspacePaths.project(store.root, id)
+        func stage(tasks: Bool) -> WorkspaceStaging {
+            WorkspaceStaging(reading: WorkspacePaths.stages(in: project, tasks: tasks),
+                             copies: WorkspaceCopies(), shortNames: true)
+        }
+        return ProjectWorkspace(rounds: stage(tasks: false), tasks: stage(tasks: true))
     }
 
     #if os(Windows)

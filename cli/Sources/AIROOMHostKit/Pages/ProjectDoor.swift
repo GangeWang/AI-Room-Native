@@ -16,6 +16,7 @@ struct ProjectDoor {
 
     let host: WorkstationHost
     let reports: HostReports
+    let reopening = ProjectReopeningPrompt()
     var words: HostWords { HostWords(host) }
 
     func refusal(_ why: Refusal) -> HostError { HostError(why.rawValue, words.projectRefusal(why)) }
