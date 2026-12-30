@@ -101,20 +101,20 @@ public final class ArchiveState: SavedStateHolding {
     /// into the live archive, so retry it even without another keystroke.
     package func saveBeforeQuit(_ drafts: ChatDraftBook, commandsPending: Bool = false) {
         guard storageAvailable, drafts.flushPending() || commandsPending || lastSaveFailed else { return }
-        // The quit warning owns the error, including a retry of an earlier failed save.
-        savePendingChanges(reportFailure: false)
+        // After a successful load the live archive may be the only readable copy.
+        // Use the ordinary write path. Quit confirmation handles a failed attempt.
+        try? saveArchive()
     }
 
-    /// A forced save must not cover up a damaged archive just before the
-    /// owner tries to export, restore or leave. Keep the live edits for retry.
-    func savePendingChanges(reportFailure: Bool) {
+    /// Backup, export and restore must see a damaged primary before any forced write.
+    func saveBeforeCopy() {
         guard storage.canPersist, let persistence else { return }
         do {
             try persistence.verifyBeforeFlush()
             try saveArchive()
         } catch {
             lastSaveFailed = true
-            if reportFailure { report(error, archive.settings.language) }
+            report(error, archive.settings.language)
         }
     }
 

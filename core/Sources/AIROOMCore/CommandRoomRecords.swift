@@ -75,8 +75,9 @@ final class CommandRoomRecords {
     /// A host can quit or replace its archive before the half-second timer fires.
     /// Do not turn a request to flush into a rewrite of an idle or suspended store.
     func flushPendingSave() {
-        guard takePendingSave(), !state.lastSaveFailed else { return }
-        state.savePendingChanges(reportFailure: true)
+        // A rescue copy uses memory. Leave the scheduled write free to retry.
+        guard !state.lastSaveFailed, takePendingSave() else { return }
+        state.saveBeforeCopy()
     }
 
     /// Quit can fold both the room and the editor into a single write.

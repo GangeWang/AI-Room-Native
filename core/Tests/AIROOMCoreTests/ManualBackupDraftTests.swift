@@ -344,6 +344,32 @@ final class ManualBackupDraftTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
     }
 
+    func testAnOldAttachmentOnTheSameTopicDoesNotExcuseAMissingNewOne() throws {
+        let disk = try store()
+        let old = ChatAttachment(fileName: "kept.txt", kind: .text, mediaType: "text/plain", byteCount: 3)
+        let new = ChatAttachment(fileName: "added.txt", kind: .text, mediaType: "text/plain", byteCount: 3)
+        let prior = SavedState(conversations: [Conversation(agent: .claude, draftAttachments: [old])])
+        try disk.storeAttachment(Data("old".utf8), id: old.id)
+        try disk.save(prior)
+        let state = host(disk, prior)
+        let book = ChatDraftBook(state: state, scheduler: DraftTestClock()) { _ in ("edited", [old, new]) }
+        let c = center(state, book)
+        _ = try exported(c)
+        let original = try Data(contentsOf: output)
+        book.changed(.claude)
+        c.backup()
+        guard case .backupFailed = reports.last else { return XCTFail("Only the old attachment was saved") }
+        XCTAssertTrue(disk.backups().isEmpty)
+        XCTAssertFalse(c.exportPortable(to: output, password: password))
+        XCTAssertEqual(try Data(contentsOf: output), original)
+        XCTAssertNotNil(book.pendingBackupDrafts())
+        try disk.storeAttachment(Data("new".utf8), id: new.id)
+        XCTAssertEqual(try backup(c).conversations.first?.draftAttachments, [old, new])
+        let attachments = try exported(c).attachments
+        XCTAssertEqual(attachments[old.id.uuidString], Data("old".utf8))
+        XCTAssertEqual(attachments[new.id.uuidString], Data("new".utf8))
+    }
+
     func testMissingFirstAttachmentCannotUseTheStagedSnapshotAsItsOwnEvidence() throws {
         let disk = try store()
         let state = host(disk, SavedState(conversations: [Conversation(agent: .claude)]))

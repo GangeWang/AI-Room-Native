@@ -104,6 +104,12 @@ for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
             QuotaAndStateTests/testCallObserverDropsQueuedEventsAfterHostRelease \
             RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelectionChanges \
             WorkstationHostTests/testQuitSavesTheLastCommandMessageWithoutAnEditorAndWithoutAnExtraWrite \
+            WorkstationHostTests/testQuitRecoversAnUnflushedCommandAfterDamageToTheLoadedFile \
+            WorkstationHostTests/testQuitRecoversAPendingDraftAfterDamageToTheLoadedFile \
+            WorkstationHostTests/testQuitRetriesAFailedSaveAfterDamageToTheLoadedFileWithoutAnotherEdit \
+            WorkstationHostTests/testBackupAndExportLeaveADamagedFileAloneUntilActualQuit \
+            WorkstationHostTests/testRescueCopiesAfterAFailedSaveKeepTheCommandTimerAlive \
+            ManualBackupDraftTests/testAnOldAttachmentOnTheSameTopicDoesNotExcuseAMissingNewOne \
             WorkstationHostTests/testCommandExportIncludesImmediateChangesAndRescuesAFailedWrite \
             WorkstationHostTests/testCorruptStateSurvivesCommandFlushQuitAndThePendingRestoreQuestion \
             ManualBackupDraftTests/testEditingTextAroundAnAlreadyMissingAttachmentKeepsAllThreeSnapshotsReadable \
