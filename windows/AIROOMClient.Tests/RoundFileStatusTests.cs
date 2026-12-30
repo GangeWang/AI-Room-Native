@@ -7,7 +7,7 @@ namespace AIROOM.Client.Tests;
 public sealed class RoundFileStatusTests
 {
     static RoundFileStatus Read(string json) =>
-        JsonSerializer.Deserialize<RoundFileStatus>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        JsonSerializer.Deserialize<RoundFileStatus>(json, JsonSerializerOptions.Web);
 
     [Fact]
     public void OnlyAnExplicitZeroIsAnEmptyRound()

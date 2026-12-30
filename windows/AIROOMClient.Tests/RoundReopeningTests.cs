@@ -34,7 +34,7 @@ public sealed class RoundReopeningTests
     [Fact]
     public async Task OnlyAnExplicitReadyReplyCanContinueWithoutAnAnswer()
     {
-        var ready = JsonSerializer.Deserialize<RoundReopening.Check>("""{"ready":true}""", new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var ready = JsonSerializer.Deserialize<RoundReopening.Check>("""{"ready":true}""", JsonSerializerOptions.Web);
         Assert.True(await Run(ready));
         Assert.Null(Assert.Single(replies));
         Assert.False(await Run(null));
