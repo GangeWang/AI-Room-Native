@@ -13,6 +13,7 @@ final class ProjectFlowStore: ObservableObject {
     private var sharedChanges: AnyCancellable?
     let quotas: AccountQuotaStore
     private let lounge: LoungeSession
+    private let confirmMissing: @MainActor (MissingRoundCopy, InterfaceLanguage) -> MissingRoundCopy.Choice?
 
     @Published var selectedFlowID: UUID?
     /// What the project room is doing right now, shown inline.
@@ -24,12 +25,14 @@ final class ProjectFlowStore: ObservableObject {
     func showProgress(_ value: ProjectProgress?) { progress = value }
 
     init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
-         session: ProjectSession, quotas: AccountQuotaStore, lounge: LoungeSession) {
+         session: ProjectSession, quotas: AccountQuotaStore, lounge: LoungeSession,
+         confirmMissing: @escaping @MainActor (MissingRoundCopy, InterfaceLanguage) -> MissingRoundCopy.Choice? = MissingRoundConfirmation.ask) {
         self.archiveStore = archiveStore
         self.activity = activity
         self.status = status
         self.quotas = quotas
         self.lounge = lounge
+        self.confirmMissing = confirmMissing
         self.session = session
         sharedChanges = Publishers.Merge3(archiveStore.objectWillChange, activity.objectWillChange, quotas.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -95,7 +98,9 @@ final class ProjectFlowStore: ObservableObject {
     func startRound(_ id: UUID, note: String) -> Bool { coordinator.startRound(id, note: note) }
     func pauseFlow(_ id: UUID) { coordinator.pause(id) }
     /// 繼續 / 接著做: failed tasks go again (a fix or review resumes on its copy); quota waits are cleared.
-    func resumeFlow(_ id: UUID) { coordinator.resume(id) }
+    func resumeFlow(_ id: UUID) {
+        _ = continuing(id, .finishTasks) { coordinator.resume(id, decision: $0) }
+    }
     func stopFlow(_ id: UUID) { coordinator.stop(id) }
     var runningProject: ProjectFlow? {
         guard flowRunning, let id = coordinator.runningProjectID else { return nil }
@@ -141,20 +146,38 @@ final class ProjectFlowStore: ObservableObject {
     }
 
     func flowQuotaTick(now: Date = .now) { session.quotaWaits.tick(now: now) }
-    func flowRoundChanges(_ id: UUID) -> [FileChange] { coordinator.roundChanges(id) }
+    func flowRoundChanges(_ id: UUID) -> ProjectRoundFiles {
+        ProjectRoundFiles(words: ProjectPresentation(language: language)) { try coordinator.roundChanges(id) }
+    }
     func flowPreview(_ id: UUID, path: String) -> (before: String, after: String)? { coordinator.preview(id, path: path) }
     /// Step 5: 通過 writes the round into the project folder (conflict-checked).
     func acceptRound(_ id: UUID) {
-        coordinator.acceptRound(id)
+        _ = continuing(id, .finishTasks) { coordinator.acceptRound(id, decision: $0) }
         // An interrupted write can leave a new journal without changing the saved plan.
         objectWillChange.send()
     }
     /// 駁回: the round goes back with the user's opinion; each member gets a fix task on the same copy.
-    func returnRound(_ id: UUID, opinion: String) -> Bool { coordinator.returnRound(id, opinion: opinion) }
+    func returnRound(_ id: UUID, opinion: String) -> Bool {
+        continuing(id, .revise) { coordinator.returnRound(id, opinion: opinion, decision: $0) } ?? false
+    }
     /// 開始新的一段工作: keeps the room and carries this segment's summary forward.
     func startNewSegment(_ id: UUID) { coordinator.startNewSegment(id) }
     /// @ a member at work: 安排新任務.
-    func addFlowTask(_ id: UUID, member: MemberID, goal: String) -> Bool { coordinator.addTask(id, member: member, goal: goal) }
+    func addFlowTask(_ id: UUID, member: MemberID, goal: String) -> Bool {
+        continuing(id, .addTask) { coordinator.addTask(id, member: member, goal: goal, decision: $0) } ?? false
+    }
+
+    private func continuing<T>(_ id: UUID, _ action: MissingRoundCopy.Action,
+                               run: (MissingRoundCopy.Decision?) -> T) -> T? {
+        do {
+            guard let question = try coordinator.missingCopy(id, for: action) else { return run(nil) }
+            guard let choice = confirmMissing(question, language) else { return nil }
+            return run(question.choosing(choice))
+        } catch {
+            status.message = ProjectPresentation(language: language).report(.applyFailed(error))
+            return nil
+        }
+    }
     /// @ a member at work: 補充到他目前的任務.
     func supplementFlowTask(_ id: UUID, member: MemberID, text: String) -> Bool { coordinator.supplementTask(id, member: member, text: text) }
 

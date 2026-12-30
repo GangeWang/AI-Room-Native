@@ -108,7 +108,9 @@ public sealed partial class RoomComposer : UserControl
         isSending = true;
         ShowPurpose();
         var purpose = ChosenPurpose;
-        var isDone = await draft.Submit(text => state.Do("send", project => new { project, text, purpose }));
+        var isDone = await draft.Submit(text => purpose == "task"
+            ? RoundReopeningDialog.AddTask(state, XamlRoot, text)
+            : state.Do("send", project => new { project, text, purpose }));
         isSending = false;
         if (isDone)
         {

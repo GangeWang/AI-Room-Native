@@ -156,6 +156,8 @@ public struct FlowRound: Identifiable, Codable, Equatable, Sendable {
     /// Why the user returned this round, if they did.
     public var userOpinion: String
     public var changes: [FileChange]
+    /// Optional for reports created before modification-only recovery checks.
+    var reportedEdits: ReportedEdits?
 
     public init(id: UUID = UUID(), key: String, title: String, goal: String) {
         self.id = id; self.key = key; self.title = String(title.prefix(120)); self.goal = String(goal.prefix(4_000))
@@ -165,6 +167,7 @@ public struct FlowRound: Identifiable, Codable, Equatable, Sendable {
     func accepting(_ review: DeletionReview?, language: InterfaceLanguage) -> Self {
         var result = self
         result.status = .accepted
+        result.reportedEdits = nil
         if let review, !review.kept.isEmpty {
             result.changes.removeAll { review.kept.contains($0.path) }
             result.retainedFilesNote = review.note(english: language == .english)
@@ -197,6 +200,24 @@ public struct FlowPlan: Codable, Equatable, Sendable {
                 rounds: [FlowRound], tasks: [FlowTask], version: Int = 1) {
         self.objective = objective; self.scope = scope; self.deliverables = deliverables
         self.acceptance = acceptance; self.rounds = rounds; self.tasks = tasks; self.version = version
+    }
+
+    mutating func addRevisions(for round: FlowRound, opinion: String) {
+        let owners = Array(Set(tasks(in: round).map(\.member))).sorted { $0.rawValue < $1.rawValue }
+        for (n, member) in owners.enumerated() {
+            let mine = tasks(in: round).filter { $0.member == member }
+            let files = mine.contains { $0.files.isEmpty } ? [] : mine.flatMap(\.files)
+            tasks.append(FlowTask(key: "\(round.key)-fix\(tasks.count + n)", roundKey: round.key,
+                                  title: AppName.revisionTask.text(), member: member, goal: opinion,
+                                  criteria: ["驗收意見中提到的問題都已處理"], files: files))
+        }
+    }
+
+    mutating func repeatTasks(in round: FlowRound) {
+        for t in tasks.indices where tasks[t].roundKey == round.key {
+            tasks[t].status = .pending
+            tasks[t].failedAt = nil
+        }
     }
     public func tasks(in round: FlowRound) -> [FlowTask] { tasks.filter { $0.roundKey == round.key } }
     /// Whether nothing is left to do in the round, so that it can be reported on and accepted.
@@ -281,6 +302,13 @@ public struct ProjectFlow: Identifiable, Codable, Equatable, Sendable {
             step = .executing
         }
         if step == .executing, activeRound?.status == .awaitingAcceptance { step = .acceptance }
+    }
+
+    mutating func reopen(_ round: FlowRound, keepingTasks: Bool) {
+        if !keepingTasks { plan?.repeatTasks(in: round) }
+        plan?.rounds[currentRound].status = .executing
+        step = .executing
+        paused = false
     }
 
     /// Up to 0.7.0 tasks could be added to a round that waited for the owner, and stayed undone. It goes back to work first.
@@ -560,6 +588,11 @@ public final class ProjectWorkspace {
                                      copies: WorkspaceCopies(), shortNames: true)
     }
 
+    init(rounds: WorkspaceStaging, tasks: WorkspaceStaging) {
+        self.rounds = rounds
+        self.tasks = tasks
+    }
+
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
     /// The round's integration copy, taken from the project folder when the round starts. `fresh` when no work went into
@@ -578,6 +611,23 @@ public final class ProjectWorkspace {
     public func hasRound(_ round: UUID) -> Bool { exists(rounds.stageDirectory(round)) }
     /// Whether the round has a copy that work can go on in. One that was cut off holds nobody's work.
     public func hasWholeRound(_ round: UUID) -> Bool { rounds.isComplete(round) }
+
+    func recordChanges(for round: inout FlowRound) throws {
+        let changes = try rounds.changes(id: round.id)
+        round.reportedEdits = ReportedEdits.applies(to: changes)
+            ? try ReportedEdits(changes, in: rounds.workingDirectory(round.id), staging: rounds, original: false) : nil
+        round.changes = changes
+    }
+
+    /// Only the saved switch to execution with prior tasks kept may activate
+    /// a prepared replacement. A new run must start from the current folder.
+    func hasWorkToResume(in round: FlowRound, plan: FlowPlan?) throws -> Bool {
+        if round.status == .executing, ReportedEdits.applies(to: round.changes),
+           plan?.tasks(in: round).contains(where: { $0.status == .done }) == true {
+            try rounds.finishReopening(id: round.id)
+        }
+        return hasWholeRound(round.id)
+    }
 
     /// Whether the project folder shows that the listed changes are not in it. Edited files do not tell.
     private func lacks(_ changes: [FileChange], original: String) -> Bool {
@@ -622,9 +672,13 @@ public final class ProjectWorkspace {
         if let receipt = try read(mergeMark(task, round: round)) { return receipt }
         guard tasks.wasInterrupted(task) else { return nil }
         try rounds.requireNoWriteBack(round)
+        try rounds.requireFinished(round)
         let receipt = try read(coverage(task)) ?? FlowMergeReceipt(count: 0)
-        do { try tasks.finishWriteBack(id: task, original: rounds.workingDirectory(round)) { try remember(task, round: round, receipt) } }
-        catch WorkspaceError.conflict { return nil } // Then it is done again. Any other failure can pass, and the work is kept.
+        do {
+            try tasks.finishWriteBack(id: task, original: rounds.workingDirectory(round), mergingInto: rounds) {
+                try remember(task, round: round, receipt)
+            }
+        } catch WorkspaceError.conflict { return nil } // Then it is done again. Any other failure can pass, and the work is kept.
         try? tasks.discard(id: task)
         return receipt
     }
@@ -647,16 +701,31 @@ public final class ProjectWorkspace {
     @discardableResult
     func mergeTask(_ task: UUID, round: UUID, receipt: FlowMergeReceipt) throws -> [FileChange] {
         try rounds.requireNoWriteBack(round)
+        try rounds.requireFinished(round)
         try receipt.encoded().write(to: coverage(task), options: .atomic)
         // Part of the merge: when it cannot be remembered, the files go back.
-        let merged = try tasks.apply(id: task, original: rounds.workingDirectory(round), rebaseline: false) { _ in try remember(task, round: round, receipt) }
+        let merged = try tasks.apply(id: task, original: rounds.workingDirectory(round), rebaseline: false, mergingInto: rounds) { _ in
+            try remember(task, round: round, receipt)
+        }
         if merged.isEmpty { try remember(task, round: round, receipt) }
         // The work is merged. A copy that cannot be removed now is cleared when the task needs a new one.
         try? tasks.discard(id: task)
         return merged
     }
 
-    public func roundChanges(_ round: UUID) -> [FileChange] { (try? rounds.changes(id: round)) ?? [] }
+    public func roundChanges(_ round: UUID) throws -> [FileChange] { try rounds.changes(id: round) }
+
+    /// An absent or half-removed copy can still show the saved report for
+    /// reopening. Writing and previewing still require the actual files.
+    func changesForReview(_ round: FlowRound) throws -> [FileChange] {
+        let directory = try rounds.checkedDirectory(round.id)
+        guard let entry = try TransactionFiles().entry(at: directory) else { return round.changes }
+        guard entry.kind == .directory else { throw WorkspaceError.unsafeFile(directory.path) }
+        if hasWholeRound(round.id) { return try roundChanges(round.id) }
+        guard round.status == .awaitingAcceptance else { throw WorkspaceError.missing(directory.path) }
+        try rounds.requireIncompleteRound(round.id)
+        return round.changes
+    }
 
     public func preview(round: UUID, path: String) throws -> (before: String, after: String) {
         try rounds.preview(id: round, file: path)
@@ -669,6 +738,9 @@ public final class ProjectWorkspace {
         try rounds.requireNoWriteBack(round)
         let folder = URL(fileURLWithPath: original)
         guard rounds.isComplete(round) else {
+            // This low-level entry has neither a report digest nor an owner
+            // decision. ProjectRoundReopening handles modification-only loss.
+            guard !ReportedEdits.applies(to: reported) else { throw WorkspaceError.missing(rounds.workingDirectory(round).path) }
             _ = try roundFolder(round, original: original)
             return !lacks(reported, original: original)
         }

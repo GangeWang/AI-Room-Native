@@ -97,6 +97,17 @@ class ProjectFlowBenchCase: XCTestCase {
         let project = try WorkspacePaths.project(XCTUnwrap(bench.state.persistence).root, bench.id)
         return WorkspacePaths.folder(WorkspacePaths.stages(in: project, tasks: false), round)
     }
+
+    /// Use the live project's layout, including reserved short names on Windows.
+    func limitedWorkspace(_ bench: Bench, files: Int = 2000, bytes: Int64 = 256 * 1024 * 1024) throws -> ProjectWorkspace {
+        let live = try ProjectWorkspace(root: XCTUnwrap(bench.state.persistence).root, flowID: bench.id)
+        func limited(_ stage: WorkspaceStaging) throws -> WorkspaceStaging {
+            try WorkspaceStaging(storage: stage.storage, maximumFiles: files, maximumBytes: bytes,
+                                 copies: WorkspaceCopies(), shortNames: true)
+        }
+        return try ProjectWorkspace(rounds: limited(live.rounds), tasks: limited(live.tasks))
+    }
+
     func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
     /// The first call that matches waits until the returned continuation is finished.

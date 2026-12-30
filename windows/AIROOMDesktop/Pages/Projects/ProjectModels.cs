@@ -20,7 +20,10 @@ public sealed record ProjectPlan(int Version, string? Lead, string Objective, st
 public sealed record ProjectRound(int Number, string Title, string Goal, bool IsPending, int Done, int Total);
 public sealed record DisputedPoint(string Id, string Location, string Request, string Reason, string? LeadNote);
 public sealed record DisputedTask(Guid Task, string Title, string Author, string? Reviewer, int Waivers, string? Ruling, IReadOnlyList<DisputedPoint> Points, bool HasReport);
-public sealed record RoundResult(int Number, string Report, IReadOnlyList<ChangedFile> Files, int Count, bool IsOpen, int RemainingTasks);
+public sealed record RoundResult(int Number, string Report, IReadOnlyList<ChangedFile> Files, int? Count, bool IsOpen, int RemainingTasks, string? ReadError = null)
+{
+    internal RoundFileStatus FileStatus => new(Count, ReadError);
+}
 public sealed record TaskCardInfo(Guid Id, string Title, string Member, int Column, string Status, string Label, string? Reviewer, int Returns, int Changes, int Waivers,
     bool IsLeadRuling, string? Failure, bool HasReview, IReadOnlyList<string> Files, string Findings, bool HasReport);
 public sealed record RoomMessage(string? Member, string Name, string Body, DateTimeOffset CreatedAt, string? State);
@@ -31,6 +34,7 @@ public sealed record CreatedProject(Guid Id);
 /// <summary>What the page knows about the project it shows. Only parts that changed are read again.</summary>
 public sealed class ProjectState(Workstation station)
 {
+    internal RoundReopening Reopening { get; } = new();
     HostView? displayed;
     internal bool HasCurrentView => station.IsOpen && displayed is { IsCurrent: true, IsGone: false };
     internal void Leave() => displayed = null;

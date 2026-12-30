@@ -1,0 +1,16 @@
+platform	bytes	ownerBytes	mustStop	independent	first	stopped	present	shown	read	taskRetained	accepted	owner	log_sha256
+mac	true	268435456	false	1,1	1	false	3	2	true	false	true	3	7e726d89a59b56b4203a14d01df9923c52a313c6b8e2537705ecba34d4c63b6b
+mac	false	2000	false	500,500	500	false	2000	1000	true	false	true	2000	7e726d89a59b56b4203a14d01df9923c52a313c6b8e2537705ecba34d4c63b6b
+mac	true	134217729	true	1,1	1	true	2	1	true	true	true	2	7e726d89a59b56b4203a14d01df9923c52a313c6b8e2537705ecba34d4c63b6b
+mac	false	1700	true	700,700	700	true	1700	700	true	true	true	1700	7e726d89a59b56b4203a14d01df9923c52a313c6b8e2537705ecba34d4c63b6b
+mac	false	1500	true	500,501	500	true	1500	500	true	true	true	1500	7e726d89a59b56b4203a14d01df9923c52a313c6b8e2537705ecba34d4c63b6b
+linux	true	268435456	false	1,1	1	false	3	2	true	false	true	3	42f4ab1163236f4fc7cef917aea75a603fd574513f7e60e74c7c7367bc8cfae5
+linux	false	2000	false	500,500	500	false	2000	1000	true	false	true	2000	42f4ab1163236f4fc7cef917aea75a603fd574513f7e60e74c7c7367bc8cfae5
+linux	true	134217729	true	1,1	1	true	2	1	true	true	true	2	42f4ab1163236f4fc7cef917aea75a603fd574513f7e60e74c7c7367bc8cfae5
+linux	false	1700	true	700,700	700	true	1700	700	true	true	true	1700	42f4ab1163236f4fc7cef917aea75a603fd574513f7e60e74c7c7367bc8cfae5
+linux	false	1500	true	500,501	500	true	1500	500	true	true	true	1500	42f4ab1163236f4fc7cef917aea75a603fd574513f7e60e74c7c7367bc8cfae5
+windows	true	268435456	false	1,1	1	false	3	2	true	false	true	3	51690aaa5d9187b59c0dca88c8e4b111691899a031ffe94fae32ae5f18177b1d
+windows	false	2000	false	500,500	500	false	2000	1000	true	false	true	2000	51690aaa5d9187b59c0dca88c8e4b111691899a031ffe94fae32ae5f18177b1d
+windows	true	134217729	true	1,1	1	true	2	1	true	true	true	2	51690aaa5d9187b59c0dca88c8e4b111691899a031ffe94fae32ae5f18177b1d
+windows	false	1700	true	700,700	700	true	1700	700	true	true	true	1700	51690aaa5d9187b59c0dca88c8e4b111691899a031ffe94fae32ae5f18177b1d
+windows	false	1500	true	500,501	500	true	1500	500	true	true	true	1500	51690aaa5d9187b59c0dca88c8e4b111691899a031ffe94fae32ae5f18177b1d

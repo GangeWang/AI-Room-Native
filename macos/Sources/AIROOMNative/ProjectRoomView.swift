@@ -368,31 +368,40 @@ struct FlowDetailView: View {
         if let round = flow.activeRound {
             Text(t("下一步：查看第 \(flow.currentRound + 1) 輪成品並驗收", "Next: review round \(flow.currentRound + 1) and accept")).font(.headline)
             RichText(round.report, font: .callout).textSelection(.enabled)
-            let changes = store.flowRoundChanges(flow.id)
-            Text(t("改動的檔案（點一下看前後對比）：", "Changed files (click to compare):")).font(.caption.weight(.semibold))
-            ForEach(changes) { change in
-                Button {
-                    if let result = store.flowPreview(flow.id, path: change.path) { preview = (change.path, result.before, result.after) }
-                } label: {
-                    Label(change.path, systemImage: change.kind == .added ? "plus.circle" : change.kind == .deleted ? "minus.circle" : "pencil.circle")
-                        .font(.caption.monospaced())
-                }.buttonStyle(.link)
+            let listing = store.flowRoundChanges(flow.id)
+            if let error = listing.readError {
+                Text(error).foregroundStyle(.red).textSelection(.enabled)
+                Button(t("重新讀取變更", "Retry reading changes")) { store.objectWillChange.send() }.disabled(busy)
+            } else {
+                acceptanceActions(round, changes: listing.files)
             }
-            if changes.isEmpty { Text(t("這一輪沒有檔案改動。", "No file changes this round.")).font(.caption).foregroundStyle(.secondary) }
-            let open = flow.canContinue ? flow.plan?.tasks(in: round).filter { $0.status != .done }.count ?? 0 : 0
-            Text(open > 0 ? t("這一輪還有 \(open) 項任務沒做。做完會重新寫報告，再由你驗收。", "Tasks not done in this round: \(open). They are finished and reported on before you review it.")
-                 : t("通過後才會寫進你的專案資料夾；寫入前會檢查衝突。", "Only a pass writes into your project folder, after a conflict check."))
-                .font(.caption2).foregroundStyle(.secondary)
-            HStack {
-                if flow.canContinue {
-                    Button(t("先做完剩下的任務", "Finish the remaining tasks")) { store.resumeFlow(flow.id) }.buttonStyle(.studioPrimary).disabled(busy)
-                } else {
-                    Button(t("通過", "Accept")) { store.acceptRound(flow.id) }.buttonStyle(.studioPrimary).disabled(busy)
-                }
-                TextField(t("駁回意見：哪裡要改", "What needs to change"), text: $opinion).textFieldStyle(.roundedBorder)
-                Button(t("駁回", "Return")) { if store.returnRound(flow.id, opinion: opinion) { opinion = "" } }
-                    .disabled(busy || opinion.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
+
+    @ViewBuilder private func acceptanceActions(_ round: FlowRound, changes: [FileChange]) -> some View {
+        Text(t("改動的檔案（點一下看前後對比）：", "Changed files (click to compare):")).font(.caption.weight(.semibold))
+        ForEach(changes) { change in
+            Button {
+                if let result = store.flowPreview(flow.id, path: change.path) { preview = (change.path, result.before, result.after) }
+            } label: {
+                Label(change.path, systemImage: change.kind == .added ? "plus.circle" : change.kind == .deleted ? "minus.circle" : "pencil.circle")
+                    .font(.caption.monospaced())
+            }.buttonStyle(.link)
+        }
+        if changes.isEmpty { Text(t("這一輪沒有檔案改動。", "No file changes this round.")).font(.caption).foregroundStyle(.secondary) }
+        let open = flow.canContinue ? flow.plan?.tasks(in: round).filter { $0.status != .done }.count ?? 0 : 0
+        Text(open > 0 ? t("這一輪還有 \(open) 項任務沒做。做完會重新寫報告，再由你驗收。", "Tasks not done in this round: \(open). They are finished and reported on before you review it.")
+             : t("通過後才會寫進你的專案資料夾；寫入前會檢查衝突。", "Only a pass writes into your project folder, after a conflict check."))
+            .font(.caption2).foregroundStyle(.secondary)
+        HStack {
+            if flow.canContinue {
+                Button(t("先做完剩下的任務", "Finish the remaining tasks")) { store.resumeFlow(flow.id) }.buttonStyle(.studioPrimary).disabled(busy)
+            } else {
+                Button(t("通過", "Accept")) { store.acceptRound(flow.id) }.buttonStyle(.studioPrimary).disabled(busy)
             }
+            TextField(t("駁回意見：哪裡要改", "What needs to change"), text: $opinion).textFieldStyle(.roundedBorder)
+            Button(t("駁回", "Return")) { if store.returnRound(flow.id, opinion: opinion) { opinion = "" } }
+                .disabled(busy || opinion.trimmingCharacters(in: .whitespaces).isEmpty)
         }
     }
 }

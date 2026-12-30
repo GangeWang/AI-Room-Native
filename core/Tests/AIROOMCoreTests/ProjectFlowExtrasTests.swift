@@ -374,7 +374,7 @@ final class ProjectFlowExtrasTests: XCTestCase {
         try space.mergeTask(one, round: roundID)
         try space.mergeTask(two, round: roundID)
         XCTAssertThrowsError(try space.mergeTask(three, round: roundID), "the same file changed under it")
-        XCTAssertEqual(Set(space.roundChanges(roundID).map(\.path)), ["a.txt", "b.txt"])
+        XCTAssertEqual(Set(try space.roundChanges(roundID).map(\.path)), ["a.txt", "b.txt"])
         XCTAssertNotNil(space.existingTaskFolder(three), "a conflicted copy stays for a look")
     }
 }

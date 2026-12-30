@@ -25,7 +25,10 @@ for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostT
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandLockPublicationTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
-             ProjectFlowTests RoundReportTests PlanChangeRetryTests ProjectWritingHandoffTests ProjectFlowCoordinatorTests ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
+             ProjectMergeLimitTests ProjectReportCompatibilityTests ProjectModifiedRoundTests \
+             ProjectFlowTests RoundReportTests PlanChangeRetryTests ProjectWritingHandoffTests ProjectFlowCoordinatorTests \
+             ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests \
+             ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
              LiveStageTests \
              OBSShowDirectorTests LiveStageDirectorTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
@@ -140,6 +143,11 @@ for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
             VTubeStudioClientTests/testRigDiagnosticReachesOnlyTheConnectedMembersSample \
             ProjectStorageTests/testApproveWorkflowRequiresStorage \
             ProjectStorageTests/testResumeRequiresStorage \
+            ProjectModifiedRoundTests/testRepeatingAfterTransferRunsTheOriginalBeforeAnUnrelatedRevision \
+            ProjectModifiedRoundTests/testOnlyAFullMatchOfEveryReportedFileCanContinueWithoutAsking \
+            ProjectModifiedRoundTests/testAnUnremovableCopyAfterAFailedSaveCannotStandInForTheMissingWork \
+            ProjectModifiedRoundTests/testReopenedRoundChecksCombinedBytesAndKeepsTheSecondTaskForRetry \
+            ProjectReportCompatibilityTests/testPortableReportNeedsTheExactContentsToSkipConfirmation \
             CommandRoomEngineTests/testAWorkerClaimsCommitsAndTheCommanderHearsTheResult \
             OBSShowDirectorTests/testMissingSourcesKeepHostAndStreamInParticipantOrder \
             OBSShowDirectorTests/testSceneFailureRetainsProtocolCodeAndInput \

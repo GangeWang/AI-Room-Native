@@ -1,0 +1,6 @@
+case	initial_log	first	seconds_first	complete_run	seconds_complete_run	observation
+ProjectRoundRefreshTests.testAddingATaskRefreshesTheAcceptanceListForTheSameRound	b2pre.log	failed	0.951	passed	0.613	初稿測試沿用舊資料夾，改用實際工作區
+ProjectMergeLimitTests.testSupplementAfterAnOversizedMergeContinuesOnTheRetainedTaskCopy	b2pre.log	failed	0.57	passed	0.908	初稿測試找不到任務副本，改用實際工作區
+CommandRoomEngineTests.testAWorkerClaimsCommitsAndTheCommanderHearsTheResult	b2full/split-worker.txt	failed	23.831	passed	3.171	10 秒後仍等待工作完成
+AgentSessionReplyTests.testLateSubAgentCompletionUpdatesItsTimeoutWarning	b2full/split-main01.txt	failed	3.115	passed	1.337	超時提示出現，後續已中斷訊息未到
+CLIOutputIntegrationTests.testModelListsAreReadFromTheProgramsOwnAnswers	b2full/split-main01.txt	failed	12.51	passed	0.255	模型清單耗時 12.376 秒，超過 8 秒時限

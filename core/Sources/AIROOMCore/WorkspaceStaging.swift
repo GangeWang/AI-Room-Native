@@ -71,7 +71,9 @@ public final class WorkspaceStaging {
         shortNames ? WorkspacePaths.folder(storage, id) : storage.appendingPathComponent(id.uuidString, isDirectory: true)
     }
 
-    private func checkedDirectory(_ id: UUID, reserve: Bool = false) throws -> URL {
+    func checkedDirectory(_ id: UUID) throws -> URL { try checkedDirectory(id, reserve: false) }
+
+    private func checkedDirectory(_ id: UUID, reserve: Bool) throws -> URL {
         #if os(Windows)
         if shortNames { return try WorkspacePaths.resolve(storage, id, reserve: reserve) }
         #endif
@@ -84,11 +86,13 @@ public final class WorkspaceStaging {
 
     /// There while `prepare` fills a copy. In one that still has it, a missing file was never copied: nobody deleted it.
     private func unfinishedMark(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("preparing") }
+    private func reopeningMark(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("reopening") }
+    private func unfinished(_ id: UUID) -> Bool { copies.exists(unfinishedMark(id)) || copies.exists(reopeningMark(id)) }
 
     /// Whether the copy can be worked in and written back: all of it is there, and it was finished.
     public func isComplete(_ id: UUID) -> Bool {
         guard (try? checkedDirectory(id)) != nil else { return false }
-        return !copies.exists(unfinishedMark(id)) && [stageDirectory(id), baselineDirectory(id), workingDirectory(id)]
+        return !unfinished(id) && [stageDirectory(id), baselineDirectory(id), workingDirectory(id)]
             .allSatisfy { (try? copies.snapshots.isPlainDirectory($0)) == true }
     }
 
@@ -99,7 +103,7 @@ public final class WorkspaceStaging {
 
     func requireFinished(_ id: UUID) throws {
         _ = try checkedDirectory(id)
-        guard !copies.exists(unfinishedMark(id)) else { throw WorkspaceError.missing(workingDirectory(id).path) }
+        guard !unfinished(id) else { throw WorkspaceError.missing(workingDirectory(id).path) }
     }
 
     /// Folders a build tool regenerates, plus Finder files. A Swift package's .build alone
@@ -231,6 +235,58 @@ public final class WorkspaceStaging {
     func prepareChecked(id: UUID, source: URL, checkCancellation: () throws -> Void = {},
                         replacingAttempt: Bool = false, checkChildPaths: Bool = true,
                         beforeReplacing: () throws -> Void = {}) throws -> URL {
+        try prepareCopy(id: id, source: source, checkCancellation: checkCancellation, replacingAttempt: replacingAttempt,
+                        checkChildPaths: checkChildPaths, beforeReplacing: beforeReplacing) { _ in
+            try copies.remove(unfinishedMark(id))
+        }
+    }
+
+    /// 0.7.0 could stop while removing a written round in place. A missing
+    /// half is recoverable. An unreadable entry or a link is not a missing half.
+    func requireIncompleteRound(_ id: UUID) throws {
+        let stage = try checkedDirectory(id)
+        let files = TransactionFiles()
+        guard let entry = try files.entry(at: stage) else { return }
+        guard entry.kind == .directory else { throw WorkspaceError.unsafeFile(stage.path) }
+        try requireNoWriteBack(id)
+        var missing = 0
+        for folder in [baselineDirectory(id), workingDirectory(id)] {
+            guard let child = try files.entry(at: folder) else { missing += 1; continue }
+            guard child.kind == .directory else { throw WorkspaceError.unsafeFile(folder.path) }
+        }
+        // Without either directory or a preparation mark, a remaining stage
+        // can contain just write recovery material. Keep the read error.
+        if unfinished(id) { return }
+        guard missing < 2 else { throw WorkspaceError.missing(stage.path) }
+        guard missing == 1 else { throw WorkspaceError.unsafeFile(FailureNote.copyExists.text()) }
+    }
+
+    /// Mark the fully copied folder separately from an interrupted transfer. A
+    /// crash or failed save can leave it here even if discard also fails.
+    func prepareForReopening(id: UUID, source: URL, commit: (URL) throws -> Void) throws {
+        // Recheck after inventory. Never replace a whole copy restored in the meantime.
+        _ = try prepareCopy(id: id, source: source, replacingAttempt: true, beforeReplacing: {
+            try self.requireIncompleteRound(id)
+        }) { work in
+            try copies.move(unfinishedMark(id), to: reopeningMark(id))
+            try commit(work)
+        }
+    }
+
+    /// Called only once the saved project can start the approved round.
+    func finishReopening(id: UUID) throws {
+        _ = try checkedDirectory(id)
+        let marker = reopeningMark(id)
+        guard copies.exists(marker) else { return }
+        try requireDirectory(stageDirectory(id))
+        try requireNoWriteBack(id)
+        guard try TransactionFiles().entry(at: marker)?.kind == .regular else { throw WorkspaceError.unsafeFile(marker.path) }
+        try copies.remove(marker)
+    }
+
+    private func prepareCopy(id: UUID, source: URL, checkCancellation: () throws -> Void = {},
+                             replacingAttempt: Bool = false, checkChildPaths: Bool = true,
+                             beforeReplacing: () throws -> Void = {}, finish: (URL) throws -> Void) throws -> URL {
         let folder = source.standardizedFileURL
         if copies.overlaps(folder, storage) {
             throw WorkspaceError.unsafeFile(FailureNote.copyInsideProject.text())
@@ -244,7 +300,7 @@ public final class WorkspaceStaging {
         let replacing = copies.exists(stage)
         if replacing {
             // The app stopped while it made this one.
-            guard replacingAttempt || copies.exists(unfinishedMark(id))
+            guard replacingAttempt || unfinished(id)
                     || !(copies.exists(baselineDirectory(id)) || copies.exists(workingDirectory(id))) else {
                 throw WorkspaceError.unsafeFile(FailureNote.copyExists.text())
             }
@@ -269,7 +325,7 @@ public final class WorkspaceStaging {
                     try copies.copy(sourceFile, to: destination)
                 }
             }
-            try copies.remove(unfinishedMark(id))
+            try finish(work)
             return work
         } catch {
             try? discard(id: id)
@@ -334,7 +390,37 @@ public final class WorkspaceStaging {
         return folder
     }
 
-    func apply(id: UUID, original: URL, rebaseline: Bool, commit: ([FileChange]) throws -> Void) throws -> [FileChange] {
+    /// A task may have started before its siblings finished. Project only
+    /// changed paths on the current round, counting replacements just once
+    /// and crediting all deletions before checking either limit.
+    private func checkMerge(in folder: URL, edits: [WorkspaceDirectory.Edit]) throws {
+        var combined = try inventory(folder)
+        for edit in edits { combined[edit.path] = edit.after }
+        var remaining = maximumBytes
+        for (index, path) in combined.keys.sorted().enumerated() {
+            guard index < maximumFiles, let file = combined[path] else { throw WorkspaceError.exceedsLimit(path) }
+            let size = Int64(try copies.size(of: file))
+            guard size >= 0, size <= remaining else { throw WorkspaceError.exceedsLimit(path) }
+            remaining -= size
+        }
+    }
+
+    /// Normal and interrupted task merges both target another bounded copy.
+    /// Writes into the owner's original folder keep their existing rules.
+    private func install(_ edits: [WorkspaceDirectory.Edit], in folder: URL, target: WorkspaceDirectory,
+                         journal: URL, round: WorkspaceStaging?, commit: () throws -> Void) throws {
+        try round?.checkMerge(in: folder, edits: edits)
+        guard !edits.isEmpty else { return try commit() }
+        try target.transact(edits, journal: journal) {
+            // Contents can change after preflight. Fail inside the transaction
+            // to roll back only this task, before recording its receipt.
+            if let round { _ = try round.inventory(folder) }
+            try commit()
+        }
+    }
+
+    func apply(id: UUID, original: URL, rebaseline: Bool, mergingInto round: WorkspaceStaging? = nil,
+               commit: ([FileChange]) throws -> Void) throws -> [FileChange] {
         try requireFinished(id)
         let folder = try validatedWriteFolder(original)
         let target = try WorkspaceDirectory(folder, copies: copies)
@@ -360,9 +446,12 @@ public final class WorkspaceStaging {
         let before = try inventory(rebaseline ? previous : old)
         let after = try inventory(rebaseline ? next : work)
         let changes = try Self.compare(before, after)
-        guard !changes.isEmpty else { return [] }
+        guard !changes.isEmpty else {
+            if let round { _ = try round.inventory(folder) }
+            return []
+        }
         let edits = changes.map { WorkspaceDirectory.Edit(path: $0.path, before: before[$0.path], after: after[$0.path]) }
-        try target.transact(edits, journal: journal) {
+        try install(edits, in: folder, target: target, journal: journal, round: round) {
             if rebaseline {
                 try Self.replaceSnapshots([(old, next)], copies: copies) { try commit(changes) }
             } else {
@@ -558,6 +647,7 @@ public final class WorkspaceStaging {
     /// With `remembers`, what is written is noted as part of the same transaction: the saved state may never say so, and the
     /// copy goes on changing. The baseline stays, for the owner can take the files back.
     func writeBack(id: UUID, original: URL, remembers: Bool = false, review: DeletionReview? = nil,
+                   mergingInto round: WorkspaceStaging? = nil,
                    commit: () throws -> Void = {}) throws {
         try requireNoWriteBack(id)
         let journal = stageDirectory(id).appendingPathComponent("write-back.json")
@@ -591,7 +681,7 @@ public final class WorkspaceStaging {
         #endif
         guard remembers, !delivered.isEmpty else {
             // Task merges and legacy projects keep their own commit and resume protocols.
-            if edits.isEmpty { try commit() } else { try compared.target.transact(edits, journal: journal, commit: commit) }
+            try install(edits, in: original, target: compared.target, journal: journal, round: round, commit: commit)
             return
         }
 
@@ -625,14 +715,14 @@ public final class WorkspaceStaging {
 
     /// Goes on with it: every file there is either as it was or already replaced. The mark stays until it worked. A folder of
     /// the owner's needs their decision instead.
-    func finishWriteBack(id: UUID, original: URL, commit: () throws -> Void) throws {
+    func finishWriteBack(id: UUID, original: URL, mergingInto round: WorkspaceStaging, commit: () throws -> Void) throws {
         let journal = stageDirectory(id).appendingPathComponent("write-back.json")
         let mark = stageDirectory(id).appendingPathComponent("interrupted.json")
         if copies.exists(journal) {
             if copies.exists(mark) { try copies.remove(mark) }
             try copies.move(journal, to: mark)
         }
-        try writeBack(id: id, original: original, commit: commit)
+        try writeBack(id: id, original: original, mergingInto: round, commit: commit)
     }
 
     /// A first receipt has no predecessor to restore. Only allow comparison on

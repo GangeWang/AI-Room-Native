@@ -24,9 +24,11 @@
     <Compile Include="..\AIROOMDesktop\Log.cs" Link="Log.cs" />
     <Compile Include="..\AIROOMDesktop\Controls\RoundtableDrafts.cs" Link="RoundtableDrafts.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectDraftBook.cs" Link="ProjectDraftBook.cs" />
+    <Compile Include="..\AIROOMDesktop\Pages\Projects\RoundReopening.cs" Link="RoundReopening.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\PlanRequest.cs" Link="PlanRequest.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectWritePrompt.cs" Link="ProjectWritePrompt.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectWriteText.cs" Link="ProjectWriteText.cs" />
+    <Compile Include="..\AIROOMDesktop\Pages\Projects\RoundFileStatus.cs" Link="RoundFileStatus.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\QuotaWait.cs" Link="QuotaWait.cs" />
     <Compile Include="..\AIROOMDesktop\Installation.cs" Link="Installation.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Live\LiveDraft.cs" Link="LiveDraft.cs" />

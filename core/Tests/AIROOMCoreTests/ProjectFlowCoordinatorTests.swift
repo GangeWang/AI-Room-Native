@@ -131,7 +131,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(quotas.cleared.map(\.1), [false])
         try await waitUntil { !running && state.archive.projectFlows.first?.step == .acceptance }
         XCTAssertEqual(state.archive.projectFlows.first?.plan?.tasks.first?.status, .done)
-        XCTAssertEqual(flows.roundChanges(id).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try flows.roundChanges(id).map(\.path), ["sample.txt"])
         XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("sample.txt"), encoding: .utf8), "Original fixture")
         XCTAssertEqual(progress.last, .some(nil))
 
@@ -681,7 +681,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(writes.count, 2)
         XCTAssertEqual(writes.first?.settings.workspacePath, writes.last?.settings.workspacePath)
         XCTAssertTrue(try XCTUnwrap(writes.last).prompt.contains(#"把 "Hello" 改成 "Hi"。"#))
-        XCTAssertEqual(flows.roundChanges(id).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try flows.roundChanges(id).map(\.path), ["sample.txt"])
         XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("sample.txt"), encoding: .utf8),
                        "Original fixture")
     }
@@ -739,7 +739,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(failed.openFindings.map(\.request), previousReturns == 0 ? [] : ["Add header"])
         let message = ArchiveText.reviewFailed.text(in: state.archive.settings.language)
         XCTAssertEqual(failed.error, message + "\n" + invalid)
-        XCTAssertTrue(flows.roundChanges(id).isEmpty)
+        XCTAssertTrue(try flows.roundChanges(id).isEmpty)
         XCTAssertEqual(reads.count, previousReturns + 2)
         XCTAssertEqual(runner.requests.filter { $0.access == .stagedWrite }.count, previousReturns + 1)
         guard case .paused(let detail)? = reports.last ?? nil else { return XCTFail("Expected a recoverable pause") }
@@ -766,7 +766,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(resumed.step, .acceptance)
         XCTAssertEqual(resumed.plan?.tasks.first?.status, .done)
         XCTAssertNil(resumed.plan?.tasks.first?.error)
-        XCTAssertEqual(restored.roundChanges(id).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try restored.roundChanges(id).map(\.path), ["sample.txt"])
         XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("sample.txt"), encoding: .utf8),
                        "Original fixture")
     }
@@ -824,7 +824,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         let room = try XCTUnwrap(state.archive.rooms.first { $0.projectID == id })
         XCTAssertTrue(room.entries.contains { $0.agent == .claude && $0.body.contains("【裁定") && $0.body.contains("The brief asks for no header.") },
                       "the lead's ruling is recorded in the meeting room")
-        XCTAssertEqual(flows.roundChanges(id).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try flows.roundChanges(id).map(\.path), ["sample.txt"])
     }
 }
 

@@ -1061,7 +1061,7 @@ final class WindowsDownloadUndoTests: XCTestCase {
             _ = try stream(file, writing: mark)
             try set(pinned | unindexed, on: file)
         }
-        let reported = project.roundChanges(id)
+        let reported = try project.roundChanges(id)
         try project.acceptRound(id, original: source.path, reported: reported)
         XCTAssertFalse(fm.fileExists(atPath: old.path))
         XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
@@ -1080,7 +1080,7 @@ final class WindowsDownloadUndoTests: XCTestCase {
         let project = try ProjectWorkspace(root: store, flowID: flow)
         let work = try project.roundFolder(id, original: source.path)
         try change(work)
-        let changes = project.roundChanges(id)
+        let changes = try project.roundChanges(id)
         let identity = try WorkspaceRoot.readRegularFile(old).identity
         struct Stop: Error {}
         var attempted = false

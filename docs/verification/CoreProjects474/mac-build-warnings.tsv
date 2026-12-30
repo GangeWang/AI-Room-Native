@@ -1,0 +1,11 @@
+file	message	before	after
+DeskFolderSwitchTests.swift	'RoundRemovalFailure' inherits an unavailable 'Sendable' conformance; conforming here risks data races [#UnavailableSendableConformance]	1	1
+EditedTextBinding.swift	passing non-Sendable parameter 'get' to function expecting a '@Sendable' closure	4	4
+LiveStartButtonTests.swift	'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]	2	2
+ProjectFlowBench.swift	'HalfwayRemoval' inherits an unavailable 'Sendable' conformance; conforming here risks data races [#UnavailableSendableConformance]	1	1
+ProjectFlowRecoveryTests.swift	'CopyFailure' inherits an unavailable 'Sendable' conformance; conforming here risks data races [#UnavailableSendableConformance]	1	1
+ProjectInputFieldTests.swift	'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]	2	2
+ProjectWriteRecoveryTests.swift	'FailedReceiptRestore' inherits an unavailable 'Sendable' conformance; conforming here risks data races [#UnavailableSendableConformance]	1	2
+Scale478.swift	no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]	1	0
+WorkbenchFixture.swift	'accessibilityAttributeValue' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]	1	1
+WorkbenchFixture.swift	'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]	2	2

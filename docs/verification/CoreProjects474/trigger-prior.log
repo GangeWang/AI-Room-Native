@@ -1,0 +1,18 @@
+ok core-linux.yml 5 x checkout v7
+FAIL cli/Sources/AIROOMHostKit/Pages/DeskAttachments.swift expected=true matched=false
+FAIL cli/Sources/AIROOMHostKit/HostSession.swift expected=true matched=false
+FAIL cli/Tests/AIROOMHostTests/DeskFileDeliveryTests.swift expected=true matched=false
+FAIL cli/Tests/AIROOMHostTests/Fixtures/sub/example.json expected=true matched=false
+ok cli/README.md expected=false matched=false
+ok README.md expected=false matched=false
+ok docs/verification/report.md expected=false matched=false
+ok cli/Sources/airoom-host/main.swift expected=false matched=false
+ok windows/AIROOMDesktop/App.xaml expected=false matched=false
+ok Package.swift expected=true matched=true
+ok Package.resolved expected=true matched=true
+ok core/Tests/a.swift expected=true matched=true
+ok macos/Sources/a.swift expected=true matched=true
+ok .github/workflows/core-linux.yml expected=true matched=true
+ok .github/scripts/test-tested.sh expected=true matched=true
+ok .github/workflows/windows.yml expected=false matched=false
+ok macos.yml 5 x checkout v7

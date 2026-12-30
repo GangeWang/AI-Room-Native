@@ -24,7 +24,7 @@ final class ProjectTalk {
     struct Answer: Encodable, Equatable { let text: String }
     private enum Purpose: String, Decodable { case ask, task, supplement }
     private struct Draft: Decodable { let project: UUID, text: String }
-    private struct Send: Decodable { let project: UUID, text: String, purpose: Purpose }
+    private struct Send: Decodable { let project: UUID, text: String, purpose: Purpose, reopening: ProjectReopeningPrompt.Answer? }
     private struct Question: Decodable { let project: UUID, member: MemberID, text: String }
     private struct Named: Encodable { let member: MemberID? }
 
@@ -84,6 +84,8 @@ final class ProjectTalk {
     }
 
     private func send(_ message: Send) throws {
+        let decision = try door.reopening.take(message.reopening, project: message.project, action: .addTask, text: message.text)
+        guard decision == nil || message.purpose == .task else { throw HostError.badCall }
         let flow = try door.flow(message.project)
         try host.mustBePersistent()
         let text = try door.written(message.text)
@@ -100,7 +102,7 @@ final class ProjectTalk {
             let body = text.replacingOccurrences(of: "@\(host.archive.memberName(member))", with: "").trimmingCharacters(in: .whitespaces)
             try door.carryOut {
                 isDone = message.purpose == .task
-                    ? host.projectFlow.addTask(flow.id, member: member, goal: body)
+                    ? host.projectFlow.addTask(flow.id, member: member, goal: body, decision: decision)
                     : host.projectFlow.supplementTask(flow.id, member: member, text: body)
             }
         }

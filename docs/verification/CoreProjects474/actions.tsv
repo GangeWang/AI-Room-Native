@@ -1,0 +1,13 @@
+file	target	change	passed_before	observed_failure	passed_restored
+core-linux.yml	checkout-1	checkout v7 → v4	18	FAIL core-linux.yml checkout actions/checkout@v4,actions/checkout@v7,actions/checkout@v7,actions/checkout@v7,actions/checkout@v7	18
+core-linux.yml	checkout-2	checkout v7 → v4	18	FAIL core-linux.yml checkout actions/checkout@v7,actions/checkout@v4,actions/checkout@v7,actions/checkout@v7,actions/checkout@v7	18
+core-linux.yml	checkout-3	checkout v7 → v4	18	FAIL core-linux.yml checkout actions/checkout@v7,actions/checkout@v7,actions/checkout@v4,actions/checkout@v7,actions/checkout@v7	18
+core-linux.yml	checkout-4	checkout v7 → v4	18	FAIL core-linux.yml checkout actions/checkout@v7,actions/checkout@v7,actions/checkout@v7,actions/checkout@v4,actions/checkout@v7	18
+core-linux.yml	checkout-5	checkout v7 → v4	18	FAIL core-linux.yml checkout actions/checkout@v7,actions/checkout@v7,actions/checkout@v7,actions/checkout@v7,actions/checkout@v4	18
+core-linux.yml	cli/Sources/AIROOMHostKit/**	移除該觸發條件	18	FAIL cli/Sources/AIROOMHostKit/Pages/DeskAttachments.swift expected=true matched=false | FAIL cli/Sources/AIROOMHostKit/HostSession.swift expected=true matched=false	18
+core-linux.yml	cli/Tests/AIROOMHostTests/**	移除該觸發條件	18	FAIL cli/Tests/AIROOMHostTests/DeskFileDeliveryTests.swift expected=true matched=false | FAIL cli/Tests/AIROOMHostTests/Fixtures/sub/example.json expected=true matched=false	18
+macos.yml	checkout-1	checkout v7 → v4	18	FAIL macos.yml checkout actions/checkout@v4,actions/checkout@v7,actions/checkout@v7,actions/checkout@v7,actions/checkout@v7	18
+macos.yml	checkout-2	checkout v7 → v4	18	FAIL macos.yml checkout actions/checkout@v7,actions/checkout@v4,actions/checkout@v7,actions/checkout@v7,actions/checkout@v7	18
+macos.yml	checkout-3	checkout v7 → v4	18	FAIL macos.yml checkout actions/checkout@v7,actions/checkout@v7,actions/checkout@v4,actions/checkout@v7,actions/checkout@v7	18
+macos.yml	checkout-4	checkout v7 → v4	18	FAIL macos.yml checkout actions/checkout@v7,actions/checkout@v7,actions/checkout@v7,actions/checkout@v4,actions/checkout@v7	18
+macos.yml	checkout-5	checkout v7 → v4	18	FAIL macos.yml checkout actions/checkout@v7,actions/checkout@v7,actions/checkout@v7,actions/checkout@v7,actions/checkout@v4	18

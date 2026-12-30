@@ -10,7 +10,7 @@
         <ScrollViewer x:Name="FilesPart" MaxHeight="220">
             <StackPanel x:Name="Files" Margin="-8,0,12,0" />
         </ScrollViewer>
-        <TextBlock x:Name="NoFilesText" Style="{StaticResource StudioCaption}" />
+        <TextBlock x:Name="NoFilesText" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
         <TextBlock x:Name="PromiseText" Style="{StaticResource StudioCaption}" />
         <Grid x:Name="Decision" ColumnSpacing="8">
             <Grid.ColumnDefinitions>

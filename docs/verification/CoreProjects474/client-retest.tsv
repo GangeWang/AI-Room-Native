@@ -1,0 +1,181 @@
+test	first	first_seconds	final	final_seconds
+AIROOM.Client.Tests.DeskDiscardTests.ARefusalNeverOffersPermanentDeletion(comparison: 42, success: False)	passed	00:00:00.0084688	passed	00:00:00.0277353
+AIROOM.Client.Tests.DeskDiscardTests.ARefusalNeverOffersPermanentDeletion(comparison: null, success: True)	passed	00:00:00.0004003	passed	00:00:00.0003413
+AIROOM.Client.Tests.DeskDiscardTests.CancellingOrLeavingTheTopicNeverDiscards(current: False, accept: True, stay: True)	passed	00:00:00.0000040	passed	00:00:00.0000037
+AIROOM.Client.Tests.DeskDiscardTests.CancellingOrLeavingTheTopicNeverDiscards(current: True, accept: False, stay: True)	passed	00:00:00.0002075	passed	00:00:00.0001867
+AIROOM.Client.Tests.DeskDiscardTests.CancellingOrLeavingTheTopicNeverDiscards(current: True, accept: True, stay: False)	passed	00:00:00.0015148	passed	00:00:00.0049693
+AIROOM.Client.Tests.DeskDraftTests.ACombinedCharacterAndAnEmojiEachUseOnePlaceInTheDraft	passed	00:00:00.0016316	passed	00:00:00.0022200
+AIROOM.Client.Tests.DeskDraftTests.AMessageThatWentOutEmptiesTheEditor	passed	00:00:00.0001520	passed	00:00:00.0002247
+AIROOM.Client.Tests.DeskDraftTests.APostSubmissionEditDoesNotLeakIntoAnotherTopic	passed	00:00:00.0001796	passed	00:00:00.0002065
+AIROOM.Client.Tests.DeskDraftTests.AfterARefusedChangeTheHostIsHeardAgain	passed	00:00:00.0717593	passed	00:00:00.0037918
+AIROOM.Client.Tests.DeskDraftTests.AfterTheHostWasRestartedItIsToldAgain	passed	00:00:00.0001718	passed	00:00:00.0002634
+AIROOM.Client.Tests.DeskDraftTests.AnEchoOfOlderTypingIsNotShown	passed	00:00:00.0001697	passed	00:00:00.0002238
+AIROOM.Client.Tests.DeskDraftTests.AnotherTopicBringsItsOwnWordsEvenWhenTheyAreTheSame	passed	00:00:00.0001738	passed	00:00:00.0001624
+AIROOM.Client.Tests.DeskDraftTests.TextTypedAfterSubmissionIsKeptEvenWhenTheMessageEchoNeverCame(failed: False)	passed	00:00:00.0001543	passed	00:00:00.0002076
+AIROOM.Client.Tests.DeskDraftTests.TextTypedAfterSubmissionIsKeptEvenWhenTheMessageEchoNeverCame(failed: True)	passed	00:00:00.0001546	passed	00:00:00.0001689
+AIROOM.Client.Tests.DeskDraftTests.TheFirstWordsComeFromTheHostAndCountingGoesOn	passed	00:00:00.0000788	passed	00:00:00.0000889
+AIROOM.Client.Tests.DeskDraftTests.WhatWasSentJustBeforeTheHostEndedDoesNotComeBack	passed	00:00:00.0002436	passed	00:00:00.0002360
+AIROOM.Client.Tests.DeskFileIntakeTests.AChangedTopicCannotReceiveFilesStillBeingRead	passed	00:00:00.0030848	passed	00:00:00.0078864
+AIROOM.Client.Tests.DeskFileIntakeTests.AFailedHandoffReleasesItsTemporaryFileAndDoesNotMasqueradeAsAReadFailure	passed	00:00:00.0020068	passed	00:00:00.0008879
+AIROOM.Client.Tests.DeskFileIntakeTests.AReadFailureIsVisibleWithoutLeakingThePathAndAllowsRetry	passed	00:00:00.0013379	passed	00:00:00.0013892
+AIROOM.Client.Tests.DeskFileIntakeTests.AStaleReadCannotUnlockAnImportOnAnotherTopic	passed	00:00:00.0247541	passed	00:00:00.0028018
+AIROOM.Client.Tests.DeskFileIntakeTests.AnIncompleteHostReplyIsVisibleEvenWithoutAnExplanation	passed	00:00:00.0032680	passed	00:00:00.0027830
+AIROOM.Client.Tests.DeskFileIntakeTests.AnotherTopicCanSendAndAttachWhileTheOriginalReadWaits	passed	00:00:00.0017073	passed	00:00:00.0020165
+AIROOM.Client.Tests.DeskFileIntakeTests.CancellingDoesNotSendOrShowAnError	passed	00:00:00.0011601	passed	00:00:00.0011110
+AIROOM.Client.Tests.DeskFileIntakeTests.MixedSelectionKeepsOrderAndReportsEachKindOfRefusal	passed	00:00:00.0010041	passed	00:00:00.0007931
+AIROOM.Client.Tests.DeskFileIntakeTests.OnlyFoldersOrPathlessItemsReportASkipWithoutAskingTheHost	passed	00:00:00.0008323	passed	00:00:00.0009595
+AIROOM.Client.Tests.DeskFileIntakeTests.TheImageIsKeptAndAnotherReadCannotStartUntilTheHostReplies	passed	00:00:00.0017793	passed	00:00:00.0018955
+AIROOM.Client.Tests.HostClientTests.AClosedReferenceCannotCloseTheNextPageWithTheSameKey	passed	00:00:00.0016629	passed	00:00:00.0011375
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""delta"", afterNewReset: True)"	passed	00:00:00.0020718	passed	00:00:00.0018281
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""gone"", afterNewReset: False)"	passed	00:00:00.0012893	passed	00:00:00.0010361
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""gone"", afterNewReset: True)"	passed	00:00:00.0008775	passed	00:00:00.0009253
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""reset"", afterNewReset: False)"	passed	00:00:00.0009621	passed	00:00:00.0006430
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""reset"", afterNewReset: True)"	passed	00:00:00.0009134	passed	00:00:00.0007494
+AIROOM.Client.Tests.HostClientTests.AHostThatCrashesComesBackWithTheOpenPages	passed	00:00:00.0027168	passed	00:00:00.0016115
+AIROOM.Client.Tests.HostClientTests.ARefusedOpenCannotEnableThePageOrBlockAnotherKey	passed	00:00:00.0018862	passed	00:00:00.0013617
+AIROOM.Client.Tests.HostClientTests.AnOlderCloseReplyCannotDeactivateTheNewOpening	passed	00:00:00.0022585	passed	00:00:00.0029264
+AIROOM.Client.Tests.HostClientTests.AnotherProtocolOrARefusalStopsBeforeAnythingIsOpened	passed	00:00:00.0020058	passed	00:00:00.0010326
+AIROOM.Client.Tests.HostClientTests.AnswersReachTheirCallsAndRefusalsKeepTheirCode	passed	00:00:00.0112293	passed	00:00:00.0129228
+"AIROOM.Client.Tests.HostClientTests.IncompleteAnswersSettleEveryOutstandingRequest(suffix: ""{\""error\"":{\""code\"":\""test\"",\""message\"":4}}"")"	passed	00:00:00.0024474	passed	00:00:00.0019188
+"AIROOM.Client.Tests.HostClientTests.IncompleteAnswersSettleEveryOutstandingRequest(suffix: ""{\""error\"":{}}"")"	passed	00:00:00.0036318	passed	00:00:00.0034976
+"AIROOM.Client.Tests.HostClientTests.IncompleteAnswersSettleEveryOutstandingRequest(suffix: ""{}"")"	passed	00:00:00.0005062	passed	00:00:00.0004396
+AIROOM.Client.Tests.HostClientTests.InitialStartupHasNoEditsToLose	passed	00:00:00.0003647	passed	00:00:00.0003356
+AIROOM.Client.Tests.HostClientTests.OneThatKeepsCrashingIsLeftAlone	passed	00:00:00.0017043	passed	00:00:00.0013526
+AIROOM.Client.Tests.HostClientTests.QueuedFrameFromOldHostCannotReachTheSameObjectAfterReconnect	passed	00:00:00.0027820	passed	00:00:00.0018630
+AIROOM.Client.Tests.HostClientTests.QuittingAsksFirstWhenSomethingWouldBeLost	passed	00:00:00.0026501	passed	00:00:00.0021869
+AIROOM.Client.Tests.HostClientTests.QuittingDuringRecoveryKeepsTheRestartAliveUntilConfirmed	passed	00:00:00.0061899	passed	00:00:00.0044138
+AIROOM.Client.Tests.HostClientTests.ReopenCanPrecedeTheFirstHostsOpenReply	passed	00:00:00.0302765	passed	00:00:00.0397648
+AIROOM.Client.Tests.HostClientTests.ReopeningTheSamePageIgnoresAnOldDeltaWaitingOnTheInterfaceThread	passed	00:00:00.0057519	passed	00:00:00.0137946
+AIROOM.Client.Tests.HostClientTests.ShowsWhatTheHostSaysAndKeepsWhatDidNotChange	passed	00:00:00.0081139	passed	00:00:00.0050272
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data"", "" ""])"	passed	00:00:00.0703712	passed	00:00:00.0034827
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data"", """"])"	passed	00:00:00.0002095	passed	00:00:00.0001198
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data"", ""--other""])"	passed	00:00:00.0000060	passed	00:00:00.0000037
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data"", ""first"", ""--data"", ""second""])"	passed	00:00:00.0000129	passed	00:00:00.0000079
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data""])"	passed	00:00:00.0000099	passed	00:00:00.0000076
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data=first""])"	passed	00:00:00.0000054	passed	00:00:00.0000030
+AIROOM.Client.Tests.InstallationTests.TheInstallationHintIsLimitedToTheFailedStageAndItsOwnLengthUnit	passed	00:00:00.0017415	passed	00:00:00.0003097
+AIROOM.Client.Tests.InstallationTests.TheTrialUsesOnlyTheRequestedFolder	passed	00:00:00.0002110	passed	00:00:00.0002632
+AIROOM.Client.Tests.LiveDraftTests.ADeclinedCutInDoesNotSendOrEraseTheViewerComment	passed	00:00:00.0005213	passed	00:00:00.0002864
+AIROOM.Client.Tests.LiveDraftTests.AReplyAfterSwitchingPagesOnlyAcknowledgesTheSameEdit	passed	00:00:00.0009653	passed	00:00:00.0005361
+AIROOM.Client.Tests.LiveDraftTests.AnOldShowCannotPopulateTheNextOrTakeItsReply	passed	00:00:00.0001398	passed	00:00:00.0001492
+AIROOM.Client.Tests.LiveDraftTests.CountGraphemesAfterTrimmingExactlyAsTheHostDoes	passed	00:00:00.0706730	passed	00:00:00.0014652
+AIROOM.Client.Tests.LiveStateTests.DisconnectingAnIdleStudioDoesNotRequireOrGrantWriteAccess(canEdit: False, canSave: False)	passed	00:00:00.0019187	passed	00:00:00.0009693
+AIROOM.Client.Tests.LiveStateTests.DisconnectingAnIdleStudioDoesNotRequireOrGrantWriteAccess(canEdit: False, canSave: True)	passed	00:00:00.0001543	passed	00:00:00.0001453
+AIROOM.Client.Tests.LiveStateTests.DisconnectingAnIdleStudioDoesNotRequireOrGrantWriteAccess(canEdit: True, canSave: False)	passed	00:00:00.0000041	passed	00:00:00.0000052
+AIROOM.Client.Tests.LiveStateTests.DisconnectingAnIdleStudioDoesNotRequireOrGrantWriteAccess(canEdit: True, canSave: True)	passed	00:00:00.0000022	passed	00:00:00.0000011
+AIROOM.Client.Tests.LiveStateTests.DoNotInterruptAnActiveShowDeviceOperationOrUnconfirmedOutput(active: False, busy: False, pending: True)	passed	00:00:00.0000562	passed	00:00:00.0000575
+AIROOM.Client.Tests.LiveStateTests.DoNotInterruptAnActiveShowDeviceOperationOrUnconfirmedOutput(active: False, busy: True, pending: False)	passed	00:00:00.0003049	passed	00:00:00.0002307
+AIROOM.Client.Tests.LiveStateTests.DoNotInterruptAnActiveShowDeviceOperationOrUnconfirmedOutput(active: True, busy: False, pending: False)	passed	00:00:00.0703616	passed	00:00:00.0021080
+AIROOM.Client.Tests.NavigationChoicesTests.AChangedNameInvalidatesOnlyTheChangedChoice	passed	00:00:00.0003414	passed	00:00:00.0002692
+AIROOM.Client.Tests.NavigationChoicesTests.ATranslationCannotRedirectTheOldPageChoiceToAMember	passed	00:00:00.1082847	passed	00:00:00.1053805
+AIROOM.Client.Tests.NavigationChoicesTests.AnOldSelectionCannotTakeThePlaceOfANewProjectWithTheSameName	passed	00:00:00.0002779	passed	00:00:00.0003074
+AIROOM.Client.Tests.NavigationChoicesTests.DroppingADuplicateDoesNotSilentlyPickTheRemainingDestination	passed	00:00:00.0004496	passed	00:00:00.0005364
+"AIROOM.Client.Tests.NavigationChoicesTests.ExactSelectionsUseIdentityEvenAcrossThreeKindsOfDestination(page: ""Home"", name: ""HOME"")"	passed	00:00:00.0001711	passed	00:00:00.0002424
+"AIROOM.Client.Tests.NavigationChoicesTests.ExactSelectionsUseIdentityEvenAcrossThreeKindsOfDestination(page: ""首頁"", name: ""首頁"")"	passed	00:00:00.0013590	passed	00:00:00.0013847
+AIROOM.Client.Tests.NavigationChoicesTests.TypingCanFindAUniqueNameOrSubstringButAmbiguityDoesNotSend	passed	00:00:00.0002512	passed	00:00:00.0003071
+AIROOM.Client.Tests.OfflineProfileTests.ChildrenGetOnlyPrivateFoldersWindowsAndTheSwiftRuntime	passed	00:00:00.0153931	passed	00:00:00.0048246
+AIROOM.Client.Tests.OfflineProfileTests.FreshStateDisablesChecksSchedulesAndAllFiveCliLookups	passed	00:00:00.0114986	passed	00:00:00.0197812
+AIROOM.Client.Tests.PickerSelectionTests.AProviderFailureDoesNotReturnAPartialSelection	passed	00:00:00.0023154	passed	00:00:00.0017988
+AIROOM.Client.Tests.PickerSelectionTests.AShortShellNameMustBeTheAliasOfTheRequestedItem	passed	00:00:00.0005218	passed	00:00:00.0003412
+AIROOM.Client.Tests.PickerSelectionTests.CancellationStaysSilentForBothKindsOfDialog	passed	00:00:00.0011061	passed	00:00:00.0013797
+AIROOM.Client.Tests.PickerSelectionTests.DeviceAndAmbiguousNamesAreNotRewrittenAsRegularItems	passed	00:00:00.0001964	passed	00:00:00.0002392
+AIROOM.Client.Tests.PickerSelectionTests.ExplorerDoesNotOpenADifferentOrTruncatedItem	passed	00:00:00.0006576	passed	00:00:00.0004041
+AIROOM.Client.Tests.PickerSelectionTests.ExplorerMustAcknowledgeTheSelection	passed	00:00:00.0002031	passed	00:00:00.0001744
+AIROOM.Client.Tests.PickerSelectionTests.FailedResolutionDoesNotSelectEvenWhenItSuppliesAMatchingPath	passed	00:00:00.0002353	passed	00:00:00.0001811
+AIROOM.Client.Tests.PickerSelectionTests.InvalidOrMissingTargetsNeverReachTheShell	passed	00:00:00.0002106	passed	00:00:00.0001929
+AIROOM.Client.Tests.PickerSelectionTests.LongPathsAreNotShortenedOrRejectedByThePickerBoundary	passed	00:00:00.0105530	passed	00:00:00.0035913
+AIROOM.Client.Tests.PickerSelectionTests.NativeShellResolvesLongFilesAndFoldersBeforeOpening	passed	00:00:00.0938435	passed	00:00:00.0749209
+AIROOM.Client.Tests.PickerSelectionTests.ParseMustReturnSuccessAndAnItemBeforeResolution	passed	00:00:00.0004505	passed	00:00:00.0003460
+AIROOM.Client.Tests.PickerSelectionTests.PickerFailuresWarnOnceWithoutExposingPaths	passed	00:00:00.0009397	passed	00:00:00.0005893
+AIROOM.Client.Tests.PickerSelectionTests.SelectionWithoutALocalPathIsNotCancellation	passed	00:00:00.0007358	passed	00:00:00.0006151
+AIROOM.Client.Tests.PickerSelectionTests.ShellInitializationBalancesOnlySuccessfulCalls	passed	00:00:00.0004217	passed	00:00:00.0003222
+AIROOM.Client.Tests.PickerSelectionTests.ShellSpellingDoesNotChangeTheTarget	passed	00:00:00.0100690	passed	00:00:00.0112421
+AIROOM.Client.Tests.PickerSelectionTests.UnexpectedShellExceptionStillReleasesTheItemAndApartment	passed	00:00:00.0002383	passed	00:00:00.0003021
+AIROOM.Client.Tests.PlanRequestTests.AReplyForAnOldCardDoesNotDisableAReplacement	passed	00:00:00.0043222	passed	00:00:00.0055657
+"AIROOM.Client.Tests.PlanRequestTests.EvenWhitespaceOrTheSameRequestProtectsTheDraft(text: ""  保留照片 \ud83c\udf75\r\n換一行\né  "")"	passed	00:00:00.0000015	passed	00:00:00.0000014
+"AIROOM.Client.Tests.PlanRequestTests.EvenWhitespaceOrTheSameRequestProtectsTheDraft(text: "" "")"	passed	00:00:00.0022103	passed	00:00:00.0058540
+"AIROOM.Client.Tests.PlanRequestTests.EvenWhitespaceOrTheSameRequestProtectsTheDraft(text: ""\t\r\n"")"	passed	00:00:00.0000053	passed	00:00:00.0000049
+"AIROOM.Client.Tests.PlanRequestTests.EvenWhitespaceOrTheSameRequestProtectsTheDraft(text: ""　"")"	passed	00:00:00.0000017	passed	00:00:00.0000026
+"AIROOM.Client.Tests.PlanRequestTests.EvenWhitespaceOrTheSameRequestProtectsTheDraft(text: ""另有修改"")"	passed	00:00:00.0001713	passed	00:00:00.0001473
+AIROOM.Client.Tests.PlanRequestTests.NeverOfferOrSubmitAgainstStaleOrBlockedInput	passed	00:00:00.0012329	passed	00:00:00.0009603
+"AIROOM.Client.Tests.PlanRequestTests.OldPlansHaveNoRetryButAllowANewRequest(pending: """")"	passed	00:00:00.0006780	passed	00:00:00.0004812
+AIROOM.Client.Tests.PlanRequestTests.OldPlansHaveNoRetryButAllowANewRequest(pending: null)	passed	00:00:00.0001461	passed	00:00:00.0001139
+AIROOM.Client.Tests.PlanRequestTests.RetrySendsOnlyTheOriginalAndProjectOnceIncludingBeforeTheNextObservation	passed	00:00:00.0050530	passed	00:00:00.0047200
+AIROOM.Client.Tests.PlanRequestTests.TheHostSeesTheEntireDraftAndARefusalCanBeCorrected	passed	00:00:00.0011094	passed	00:00:00.0010845
+AIROOM.Client.Tests.ProjectDraftTests.ARejectedOrUnrelatedOpinionStaysAvailable	passed	00:00:00.0001058	passed	00:00:00.0001096
+AIROOM.Client.Tests.ProjectDraftTests.AReplyFromThePreviousProjectCannotClearTheCurrentOne	passed	00:00:00.0720330	passed	00:00:00.0043033
+AIROOM.Client.Tests.ProjectDraftTests.ReturningThroughANewPageRetainsTheDraftAndIgnoresAnOldResponse	passed	00:00:00.0001677	passed	00:00:00.0001281
+"AIROOM.Client.Tests.ProjectDraftTests.TypingEvenTheSameWordsAgainIsANewEdit(next: ""第一版"")"	passed	00:00:00.0001377	passed	00:00:00.0001062
+"AIROOM.Client.Tests.ProjectDraftTests.TypingEvenTheSameWordsAgainIsANewEdit(next: ""還在補充"")"	passed	00:00:00.0001161	passed	00:00:00.0001021
+AIROOM.Client.Tests.ProjectWritePromptTests.CancelOrStalePageCannotAnswerTheCurrentPrompt(manual: False)	passed	00:00:00.0003159	passed	00:00:00.0002643
+AIROOM.Client.Tests.ProjectWritePromptTests.CancelOrStalePageCannotAnswerTheCurrentPrompt(manual: True)	passed	00:00:00.0001544	passed	00:00:00.0000959
+AIROOM.Client.Tests.ProjectWritePromptTests.CheckingOrMissingEvidenceCannotBeApproved	passed	00:00:00.0003324	passed	00:00:00.0005648
+"AIROOM.Client.Tests.ProjectWritePromptTests.CleanupAfterRestoreNamesTheSameDestination(english: False, expected: ""AI Room 回收區"", oldName: ""資源回收筒"")"	passed	00:00:00.0002364	passed	00:00:00.0001603
+"AIROOM.Client.Tests.ProjectWritePromptTests.CleanupAfterRestoreNamesTheSameDestination(english: True, expected: ""AI Room Trash"", oldName: ""Recycle Bin"")"	passed	00:00:00.0001804	passed	00:00:00.0001038
+AIROOM.Client.Tests.ProjectWritePromptTests.ConfirmEchoesOnlyTheProjectTicketAndExplicitConsent	passed	00:00:00.0017983	passed	00:00:00.0019151
+"AIROOM.Client.Tests.ProjectWritePromptTests.EnglishConfirmationUsesTheSameOperationAndListsOnlyAffectedVersions(mode: ""archiveOnly"", button: ""I handled this manually"", detail: ""Conflicts will still block"")"	passed	00:00:00.0001729	passed	00:00:00.0001498
+"AIROOM.Client.Tests.ProjectWritePromptTests.EnglishConfirmationUsesTheSameOperationAndListsOnlyAffectedVersions(mode: ""compareFirstWrite"", button: ""I handled this manually"", detail: ""first write for this round"")"	passed	00:00:00.0009746	passed	00:00:00.0007390
+"AIROOM.Client.Tests.ProjectWritePromptTests.EnglishConfirmationUsesTheSameOperationAndListsOnlyAffectedVersions(mode: ""updateReceipt"", button: ""Keep written versions"", detail: ""updates the receipt"")"	passed	00:00:00.0000593	passed	00:00:00.0000447
+"AIROOM.Client.Tests.ProjectWritePromptTests.ManualDecisionDescribesTheDisplayedVersionsAndOnlyEchoesTheTicket(action: ""archiveOnly"", recover: False, label: ""我已手動處理"", detail: ""之後遇到衝突仍會停止"")"	passed	00:00:00.0002701	passed	00:00:00.0002242
+"AIROOM.Client.Tests.ProjectWritePromptTests.ManualDecisionDescribesTheDisplayedVersionsAndOnlyEchoesTheTicket(action: ""compareFirstWrite"", recover: False, label: ""我已手動處理"", detail: ""本輪第一次寫入"")"	passed	00:00:00.0038185	passed	00:00:00.0033087
+"AIROOM.Client.Tests.ProjectWritePromptTests.ManualDecisionDescribesTheDisplayedVersionsAndOnlyEchoesTheTicket(action: ""updateReceipt"", recover: True, label: ""保留已寫入的版本"", detail: ""只會更新寫入紀錄"")"	passed	00:00:00.0000708	passed	00:00:00.0000698
+AIROOM.Client.Tests.ProjectWritePromptTests.MissingOrInconsistentReceiptCannotFallBackToArchive	passed	00:00:00.0021149	passed	00:00:00.0015362
+AIROOM.Client.Tests.QuotaWaitTests.AChangedWaitOrProjectInvalidatesTheButtonEvenWithTheSameCandidate	passed	00:00:00.0022807	passed	00:00:00.0018929
+AIROOM.Client.Tests.QuotaWaitTests.NoFallbackToTheRosterOrToAWriter	passed	00:00:00.0020482	passed	00:00:00.0020664
+AIROOM.Client.Tests.QuotaWaitTests.OnlyOfferedMembersGetButtonsAndTheClickEchoesTheOriginalTicket	passed	00:00:00.0110641	passed	00:00:00.0116258
+AIROOM.Client.Tests.RealBodyTests.ClosingTheRoomInterruptsAnOutstandingAvatarRequestEvenWithOpenMcpInput	passed	00:00:00.0627285	passed	00:00:00.0654263
+AIROOM.Client.Tests.RealBodyTests.DroppingDuringSetupRestartsWithoutFalseSuccessOrRepeatedApproval	passed	00:00:00.2397873	passed	00:00:00.1996550
+AIROOM.Client.Tests.RealBodyTests.MissingArgumentsHaveNoStdout	passed	00:00:00.2909108	passed	00:00:00.2225209
+AIROOM.Client.Tests.RealBodyTests.OnlyMcpRepliesUseStdoutAndThePipeControlsTheFloor	passed	00:00:00.2227494	passed	00:00:00.0700239
+AIROOM.Client.Tests.RealBodyTests.ReconnectingUsesTheIssuedTokenAndAnExpiredGrantStopsWithoutAnotherPrompt	passed	00:00:03.0228961	passed	00:00:02.7959967
+AIROOM.Client.Tests.RealHostTests.ALongTrialFolderStaysExclusiveUntilTheHostExits	passed	00:00:02.9998113	passed	00:00:02.4926641
+AIROOM.Client.Tests.RealHostTests.OldDataIsLookedForBeforeAnythingIsOpened	passed	00:00:00.3091055	passed	00:00:00.2448374
+AIROOM.Client.Tests.RealHostTests.PreparationCannotWriteInOldDataOrProvideALockForAnotherFolder	passed	00:00:00.2775797	passed	00:00:00.2462019
+AIROOM.Client.Tests.RealHostTests.TheLoginFolderCannotMoveUntilTheHostExits	passed	00:00:00.4266730	passed	00:00:00.3520587
+AIROOM.Client.Tests.RealHostTests.TypedTextSurvivesACrashOfTheHostAndASecondHostIsRefused	passed	00:00:02.6514293	passed	00:00:02.1504984
+AIROOM.Client.Tests.RecycledCopiesTests.AKeptSnapshotOnlyOffersOneRetryAndUsesTheDisplayedTicket	passed	00:00:00.0044777	passed	00:00:00.0027050
+"AIROOM.Client.Tests.RecycledCopiesTests.AStaleTicketOrFailedDeletionReportsTheActualHostError(delete: False, code: ""recycleChanged"")"	passed	00:00:00.0001956	passed	00:00:00.0001493
+"AIROOM.Client.Tests.RecycledCopiesTests.AStaleTicketOrFailedDeletionReportsTheActualHostError(delete: True, code: ""recycleOccupied"")"	passed	00:00:00.0007893	passed	00:00:00.0006922
+"AIROOM.Client.Tests.RecycledCopiesTests.AnUnreadableSizeIsNotAnEmptyCopy(english: False, unknown: ""大小未知"", total: ""總大小未知"")"	passed	00:00:00.0002619	passed	00:00:00.0001841
+"AIROOM.Client.Tests.RecycledCopiesTests.AnUnreadableSizeIsNotAnEmptyCopy(english: True, unknown: ""Size unknown"", total: ""Total size unknown"")"	passed	00:00:00.0100230	passed	00:00:00.0089874
+AIROOM.Client.Tests.RecycledCopiesTests.AnUnverifiedEntryIsVisibleButCannotBeRestoredDeletedOrRetried	passed	00:00:00.0011563	passed	00:00:00.0009549
+AIROOM.Client.Tests.RecycledCopiesTests.ClosingCancellingOrLosingPermissionInvalidatesTheDialog(delete: False)	passed	00:00:00.0001160	passed	00:00:00.0001079
+AIROOM.Client.Tests.RecycledCopiesTests.ClosingCancellingOrLosingPermissionInvalidatesTheDialog(delete: True)	passed	00:00:00.0010942	passed	00:00:00.0008650
+AIROOM.Client.Tests.RecycledCopiesTests.LateListAfterAStateChangeCannotReenableAnAction	passed	00:00:00.0009083	passed	00:00:00.0008164
+AIROOM.Client.Tests.RecycledCopiesTests.MalformedRetainedItemsCannotBeTreatedAsOrdinaryTrash	passed	00:00:00.0010026	passed	00:00:00.0005632
+AIROOM.Client.Tests.RecycledCopiesTests.ManualRecoveryRejectsConflictingOrEmptyInformation	passed	00:00:00.0005404	passed	00:00:00.0007168
+AIROOM.Client.Tests.RecycledCopiesTests.ManualRecoveryShowsAPathAndRequiresSeparateRemovalConfirmation	passed	00:00:00.0020705	passed	00:00:00.0019637
+AIROOM.Client.Tests.RecycledCopiesTests.MixedUnavailableAndActionableFieldsInvalidateTheReply	passed	00:00:00.0007493	passed	00:00:00.0004560
+AIROOM.Client.Tests.RecycledCopiesTests.NoSecondActionDuringAConfirmationOrWhileWaitingForTheHost	passed	00:00:00.0026561	passed	00:00:00.0022719
+AIROOM.Client.Tests.RecycledCopiesTests.OccupiedOriginalRequiresANewSelectionAndNeverTriggersOverwrite(leave: False)	passed	00:00:00.0008858	passed	00:00:00.0008060
+AIROOM.Client.Tests.RecycledCopiesTests.OccupiedOriginalRequiresANewSelectionAndNeverTriggersOverwrite(leave: True)	passed	00:00:00.0001396	passed	00:00:00.0001254
+"AIROOM.Client.Tests.RecycledCopiesTests.OnlyTheSelectedTicketIsSentAfterConfirmation(delete: False, command: ""settings.recycleRestore"")"	passed	00:00:00.0021960	passed	00:00:00.0019214
+"AIROOM.Client.Tests.RecycledCopiesTests.OnlyTheSelectedTicketIsSentAfterConfirmation(delete: True, command: ""settings.recycleDelete"")"	passed	00:00:00.0002104	passed	00:00:00.0001736
+AIROOM.Client.Tests.RecycledCopiesTests.RefuseInvalidListsAndNeverFallBackToThePreviousChoice	passed	00:00:00.0008071	passed	00:00:00.0007383
+AIROOM.Client.Tests.RecycledCopiesTests.WarningSumsKnownCopiesWithoutOverflowOrSelectingOne(first: 1073741822, second: 1, warn: False)	passed	00:00:00.0065956	passed	00:00:00.0043754
+AIROOM.Client.Tests.RecycledCopiesTests.WarningSumsKnownCopiesWithoutOverflowOrSelectingOne(first: 1073741823, second: 1, warn: True)	passed	00:00:00.0001110	passed	00:00:00.0000376
+AIROOM.Client.Tests.RecycledCopiesTests.WarningSumsKnownCopiesWithoutOverflowOrSelectingOne(first: 9223372036854775807, second: 9223372036854775807, warn: True)	passed	00:00:00.0004338	passed	00:00:00.0002703
+AIROOM.Client.Tests.RecycledCopiesTests.WireDatesAndPathsAreReadableButAResidualCanOnlyBeDeleted	passed	00:00:00.0050045	passed	00:00:00.0030426
+AIROOM.Client.Tests.RecycledCopiesTests.WorkingOrWaitingForRestoreClearsTheListAndBlocksRefresh(canRestore: False, hasQuestion: False)	passed	00:00:00.0002429	passed	00:00:00.0002112
+AIROOM.Client.Tests.RecycledCopiesTests.WorkingOrWaitingForRestoreClearsTheListAndBlocksRefresh(canRestore: True, hasQuestion: True)	passed	00:00:00.0006877	passed	00:00:00.0005978
+AIROOM.Client.Tests.RoundFileStatusTests.AReadFailureSuppressesRowsAndTheOwnerDecisionEvenWithAnOldCount	passed	00:00:00.0002123	passed	00:00:00.0002811
+AIROOM.Client.Tests.RoundFileStatusTests.OnlyAnExplicitZeroIsAnEmptyRound	passed	00:00:00.0162096	passed	00:00:00.0070975
+AIROOM.Client.Tests.RoundReopeningTests.ASecondClickCannotReplaceAnOpenQuestion	passed	00:00:00.0006428	passed	00:00:00.0005472
+AIROOM.Client.Tests.RoundReopeningTests.CancellationAndNavigationDoNotSubmitTheDraft	passed	00:00:00.0058120	passed	00:00:00.0055927
+AIROOM.Client.Tests.RoundReopeningTests.OnlyAnExplicitReadyReplyCanContinueWithoutAnAnswer	passed	00:00:00.0064089	passed	00:00:00.0062795
+"AIROOM.Client.Tests.RoundReopeningTests.SendsTheChoiceWithTheSameTicketExactlyOnce(repeat: False, value: ""useCurrentFolder"")"	passed	00:00:00.0002762	passed	00:00:00.0002257
+"AIROOM.Client.Tests.RoundReopeningTests.SendsTheChoiceWithTheSameTicketExactlyOnce(repeat: True, value: ""repeatTasks"")"	passed	00:00:00.0016611	passed	00:00:00.0012817
+AIROOM.Client.Tests.RoundtableDraftsTests.ARefusalAllowsOneRetryAndAnOldAcknowledgementCannotFinishIt	passed	00:00:00.0015797	passed	00:00:00.0017624
+AIROOM.Client.Tests.RoundtableDraftsTests.EditingBackToTheSameTextStillCreatesANewDraft	passed	00:00:00.0001462	passed	00:00:00.0001729
+AIROOM.Client.Tests.RoundtableDraftsTests.RejectionKeepsTheMostRecentDraftIncludingWhitespace	passed	00:00:00.0001432	passed	00:00:00.0002164
+AIROOM.Client.Tests.RoundtableDraftsTests.TheReplyOnlyClearsItsOwnUneditedTopic	passed	00:00:00.0001596	passed	00:00:00.0002022
+AIROOM.Client.Tests.RoundtableDraftsTests.TypingDuringTheSendCannotSendTwiceOrBeLostToTheReply	passed	00:00:00.0002027	passed	00:00:00.0002367
+AIROOM.Client.Tests.WriteSelectionTests.AFailedWriteOrAnotherQuestionCannotClearTheDraft	passed	00:00:00.0010039	passed	00:00:00.0010526
+AIROOM.Client.Tests.WriteSelectionTests.AnIncompletePromptCannotBeConfirmed	passed	00:00:00.0009935	passed	00:00:00.0008738
+AIROOM.Client.Tests.WriteSelectionTests.AnOrdinaryWriteDoesNotAskOrRunTwice	passed	00:00:00.0006491	passed	00:00:00.0006041
+AIROOM.Client.Tests.WriteSelectionTests.ConfirmationShowsNativePathsWithoutRewritingWirePathsOrReasons	passed	00:00:00.0012145	passed	00:00:00.0010499
+AIROOM.Client.Tests.WriteSelectionTests.NoQuestionOrWriteAfterNavigation	passed	00:00:00.0006015	passed	00:00:00.0006820
+AIROOM.Client.Tests.WriteSelectionTests.OnlyExplicitConsentOnTheSamePageCanReturnTheTicket(accept: False, stay: True)	passed	00:00:00.0000342	passed	00:00:00.0000368
+AIROOM.Client.Tests.WriteSelectionTests.OnlyExplicitConsentOnTheSamePageCanReturnTheTicket(accept: True, stay: False)	passed	00:00:00.0739392	passed	00:00:00.0072096
+AIROOM.Client.Tests.WriteSelectionTests.OnlyExplicitConsentOnTheSamePageCanReturnTheTicket(accept: True, stay: True)	passed	00:00:00.0032131	passed	00:00:00.0020699
+AIROOM.Client.Tests.WriteSelectionTests.ReadTheTwoHostRepliesWithoutTreatingAQuestionAsSuccess	passed	00:00:00.0090806	passed	00:00:00.0088013

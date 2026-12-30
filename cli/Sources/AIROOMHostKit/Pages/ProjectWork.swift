@@ -126,10 +126,12 @@ struct ProjectWork {
             guard host.activity.flowRunning, engine.runningProjectID == flow.id, !flow.paused else { throw door.refusal(.notRunning) }
             engine.pause(flow.id)
         }
-        commands.on("projects.resume") { [self] (with: ProjectDoor.Which) in
+        struct Resume: Decodable { let project: UUID, reopening: ProjectReopeningPrompt.Answer? }
+        commands.on("projects.resume") { [self] (with: Resume) in
+            let decision = try door.reopening.take(with.reopening, project: with.project, action: .finishTasks)
             let flow = try door.quiet(with.project)
             guard flow.canContinue else { throw door.refusal(.otherStep) }
-            try door.carryOut { engine.resume(flow.id) }
+            try door.carryOut { engine.resume(flow.id, decision: decision) }
         }
         commands.on("projects.stop") { [self] (with: ProjectDoor.Which) in
             guard host.activity.flowRunning, engine.runningProjectID == with.project else { throw door.refusal(.notRunning) }

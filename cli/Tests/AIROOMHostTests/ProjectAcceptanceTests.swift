@@ -1,6 +1,7 @@
 @testable import AIROOMCore
 @testable import AIROOMHostKit
 import AIROOMIdentity
+import AIROOMWording
 import Foundation
 import XCTest
 
@@ -9,6 +10,22 @@ import XCTest
 final class ProjectAcceptanceTests: XCTestCase {
     private var bench: ProjectBench!
     override func tearDown() async throws { bench?.close() }
+
+    func testRoundListingAndMergeRefusalsExplainWhatHappenedInBothLanguages() {
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let words = ProjectPresentation(language: language)
+            let empty = ProjectRoundFiles(words: words) { [] }
+            XCTAssertEqual(empty.count, 0)
+            XCTAssertNil(empty.readError)
+            let failed = ProjectRoundFiles(words: words) { throw WorkspaceError.exceedsLimit("sample.txt") }
+            XCTAssertNil(failed.count)
+            XCTAssertTrue(failed.readError?.contains("sample.txt") == true)
+            XCTAssertTrue(failed.readError?.contains(language == .english ? "Could not read" : "無法讀取") == true)
+            let limit = words.failure(FailureNote.roundTooLarge.text())
+            XCTAssertTrue(limit.contains(language == .english ? "file count or total size" : "檔案數或總容量"))
+            XCTAssertTrue(limit.contains(language == .english ? "intact" : "保留"))
+        }
+    }
 
     /// A round with a changed, an added and a deleted file, in real folders.
     static func waitingForTheOwner() async throws -> ProjectBench {
@@ -33,6 +50,77 @@ final class ProjectAcceptanceTests: XCTestCase {
         bench.host.state.persist()
         try await bench.wait("acceptance") { bench.step == "acceptance" }
         return bench
+    }
+
+    func testUnreadableListingStaysCachedUntilTheViewOrReportChanges() async throws {
+        bench = try await Self.waitingForTheOwner()
+        var flow = try XCTUnwrap(bench.host.state.archive.projectFlows.first)
+        let round = try XCTUnwrap(flow.activeRound)
+        let workspace = try ProjectWorkspace(root: XCTUnwrap(bench.host.stateRoot), flowID: flow.id)
+        let blocked = workspace.rounds.workingDirectory(round.id).appendingPathComponent(".env")
+        let page = ProjectAcceptance(door: ProjectDoor(host: bench.host, reports: HostReports()))
+        func content() throws -> ProjectAcceptance.Content {
+            try XCTUnwrap(page.content(flow, blocked: false))
+        }
+        try Data("fixture".utf8).write(to: blocked)
+        let first = try content()
+        XCTAssertNotNil(first.readError)
+        XCTAssertNil(first.count)
+        try FileManager.default.removeItem(at: blocked)
+        for _ in 0..<10 {
+            flow.calls += 1
+            XCTAssertEqual(try content(), first)
+        }
+        page.close()
+        XCTAssertEqual(try content().count, 3)
+        try Data("fixture".utf8).write(to: blocked)
+        page.close()
+        XCTAssertNotNil(try content().readError)
+        try FileManager.default.removeItem(at: blocked)
+        flow.plan!.rounds[0].report += " updated"
+        XCTAssertEqual(try content().count, 3)
+    }
+
+    func testListingErrorUpdatesWithTheLanguageAndIsClearedWhenBlocked() async throws {
+        bench = try await Self.waitingForTheOwner()
+        let flow = try XCTUnwrap(bench.host.state.archive.projectFlows.first)
+        let round = try XCTUnwrap(flow.activeRound)
+        let workspace = try ProjectWorkspace(root: XCTUnwrap(bench.host.stateRoot), flowID: flow.id)
+        let blocked = workspace.rounds.workingDirectory(round.id).appendingPathComponent(".env")
+        let page = ProjectAcceptance(door: ProjectDoor(host: bench.host, reports: HostReports()))
+        try Data("fixture".utf8).write(to: blocked)
+        bench.host.state.archive.settings.language = .zhTW
+        XCTAssertTrue(page.content(flow, blocked: false)?.readError?.contains("無法讀取") == true)
+        bench.host.state.archive.settings.language = .english
+        XCTAssertTrue(page.content(flow, blocked: false)?.readError?.contains("Could not read") == true)
+        XCTAssertNil(page.content(flow, blocked: true))
+        try FileManager.default.removeItem(at: blocked)
+        XCTAssertEqual(page.content(flow, blocked: false)?.count, 3)
+    }
+
+    func testAnUnreadableListCannotBeApprovedAsEmptyAndRetryOnlyRefreshes() async throws {
+        bench = try await Self.waitingForTheOwner()
+        let round = try XCTUnwrap(bench.host.state.archive.projectFlows.first?.activeRound)
+        let workspace = try ProjectWorkspace(root: XCTUnwrap(bench.host.stateRoot), flowID: ProjectStates.siteID)
+        let work = workspace.rounds.workingDirectory(round.id)
+        let blocked = work.appendingPathComponent(".env")
+        let original = bench.site.appendingPathComponent("index.html")
+        let oldList = try await bench.project("changes")
+        try Data("not a secret".utf8).write(to: blocked)
+        let message = try await bench.refused("changes", code: "failed")
+        try await bench.wait("list failure") { self.bench.object("acceptance")["readError"] as? String == message }
+        XCTAssertNil(bench.object("acceptance")["count"])
+        for files in [oldList, [[String: Any]]() as Any] {
+            try await bench.refused("accept", ["files": files], code: "failed")
+        }
+        XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "<h1>舊</h1>")
+        try FileManager.default.removeItem(at: blocked)
+        let updated = try await bench.project("changes")
+        XCTAssertEqual((updated as? [[String: Any]])?.count, 3)
+        try await bench.wait("readable again") { self.bench.object("acceptance")["count"] as? Int == 3 }
+        XCTAssertNil(bench.object("acceptance")["readError"])
+        XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "<h1>舊</h1>")
+        XCTAssertEqual(bench.step, "acceptance")
     }
 
     func testAConflictIsReportedAndNothingIsWritten() async throws {

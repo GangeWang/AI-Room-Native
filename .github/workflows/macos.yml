@@ -27,7 +27,7 @@ jobs:
       name: ${{ steps.scope.outputs.name }}
       run: ${{ steps.scope.outputs.run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test the lookup
         run: bash .github/scripts/test-tested.sh
       - name: Look for an earlier pass of the same content
@@ -49,7 +49,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Leave out the documents
         run: bash .github/scripts/tested.sh drop
       - name: Show toolchain
@@ -81,7 +81,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Leave out the documents
         run: bash .github/scripts/tested.sh drop
       - name: Replay desk and recovery without the app or Apple PDF target
@@ -105,7 +105,7 @@ jobs:
             select: --skip
     name: suite (${{ matrix.part }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Leave out the documents
         run: bash .github/scripts/tested.sh drop
       - name: Build
@@ -125,7 +125,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Require every part or an earlier pass
         env:
           NEEDS: ${{ toJSON(needs) }}

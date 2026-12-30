@@ -205,7 +205,7 @@ final class ProjectFlowContinuationTests: ProjectFlowBenchCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: space.tasks.storage.path)
         #endif
         XCTAssertEqual(try space.mergeTask(task, round: round).map(\.path), ["sample.txt"])
-        XCTAssertEqual(space.roundChanges(round).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try space.roundChanges(round).map(\.path), ["sample.txt"])
 
         // The next attempt at the task still starts from a fresh copy of the round.
         #if os(Windows)
@@ -271,7 +271,7 @@ final class ProjectFlowContinuationTests: ProjectFlowBenchCase {
         let flows = try await acceptedWithoutSaving(bench)
         XCTAssertTrue(flows.returnRound(bench.id, opinion: "Revise it"))
         try await waitUntil { !running && bench.flow.step == .acceptance }
-        XCTAssertEqual(flows.roundChanges(bench.id).map(\.path), ["new.txt", "sample.txt"], "The report covers the whole round.")
+        XCTAssertEqual(try flows.roundChanges(bench.id).map(\.path), ["new.txt", "sample.txt"], "The report covers the whole round.")
 
         flows.acceptRound(bench.id)
 
@@ -614,7 +614,7 @@ final class ProjectFlowContinuationTests: ProjectFlowBenchCase {
         XCTAssertThrowsError(try space.mergeTask(task, round: round))
 
         XCTAssertNil(try space.merged(task, round: round))
-        XCTAssertEqual(space.roundChanges(round), [])
+        XCTAssertEqual(try space.roundChanges(round), [])
         XCTAssertEqual(try String(contentsOf: work, encoding: .utf8), "Changed")
         try FileManager.default.removeItem(at: marks)
         XCTAssertEqual(try space.mergeTask(task, round: round).map(\.path), ["sample.txt"])
