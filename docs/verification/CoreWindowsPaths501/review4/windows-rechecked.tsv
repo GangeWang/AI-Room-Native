@@ -1,0 +1,9 @@
+suite	case	first	duration_first	repeat	duration_repeat	prior_attempt1	prior_attempt2	prior_attempt3
+root	AIROOMCoreTests.AccountProbeTests.testShortAndLargeModelListsFinishBeforeTheDeadline	failed	4.302	passed	0.432	passed	passed	passed
+root	AIROOMCoreTests.AccountProbeTests.testTimeoutReapsAChildThatIgnoresTermination	failed	1.198	passed	0.794	passed	passed	passed
+root	AIROOMCoreTests.AgentSessionReplyTests.testASubAgentIsReportedStoppedOnlyWhenCodexSaysSo	failed	3.89	passed	0.756	passed	passed	passed
+root	AIROOMCoreTests.AgentSessionReplyTests.testLateSubAgentCompletionUpdatesItsTimeoutWarning	failed	7.487	passed	1.352	passed	passed	passed
+root	AIROOMCoreTests.AgentSessionReplyTests.testTimedOutQueuedTextIsWithdrawnButSentTextMayHaveUsedACall	failed	4.399	passed	2.083	passed	passed	passed
+root	AIROOMCoreTests.CommandRoomEngineTests.testAWorkerClaimsCommitsAndTheCommanderHearsTheResult	failed	40.51	passed	2.477	passed	passed	passed
+root	AIROOMCoreTests.CommandRoomEngineTests.testDeliveryWaitsForAnAlreadyStartedCommit	failed	8.474	passed	2.482	passed	passed	passed
+root	AIROOMCoreTests.OBSStopNoticeTests.testARetryOBSAcceptsNoLongerAsksTheOwner	failed	22.84	passed	0.42	passed	passed	passed

@@ -1,0 +1,10 @@
+case	step	action	state	affected	unaffected	priorRetained	export	pid	prior_device	device	log_sha256
+locked	open	imported	imported	replacement	unchanged	true	imported	9427	-	-	-
+locked	retry	imported	imported	replacement	unchanged	true	imported	9428	-	-	-
+locked	check	imported	imported	replacement	unchanged	true	imported	9429	-	-	-
+stop	open	exit 88	imported	replacement	unchanged	true	imported	9422	-	-	-
+stop	retry	exit 88	imported	replacement	unchanged	true	imported	9423	-	-	-
+stop	check	exit 88	imported	replacement	unchanged	true	imported	9425	-	-	-
+remounted	open	exit 88 and remount	imported	replacement	unchanged	true	imported	9498	16777245	16777249	7b2587dcc681277a1809803132b129efd7de6966e450dd306403fb8adb0a6dfd
+remounted	retry	exit 88 and remount	imported	replacement	unchanged	true	imported	9499	16777245	16777249	0898a0b73e00c2d1fb01a46adcaf4f7ac0c217fd5f522db73eea69d926bd247d
+remounted	check	exit 88 and remount	imported	replacement	unchanged	true	imported	9500	16777245	16777249	77420d7d347026cf3fa4c35e504bdce17b986b2da74abe208e186090683bcd15
