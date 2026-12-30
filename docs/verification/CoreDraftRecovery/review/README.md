@@ -1,5 +1,7 @@
 # #523 初審修正與作者複驗
 
+> 本頁記錄 `9ef3280c` 的結果。[二審修正](../second-review/README.md)已更新 #524 結束時的行為，取代本頁「主檔不可讀時反覆要求結束不會覆寫」及反向 R18 的舊預期。
+
 ［驗證 Codex 2026-12-30 21:50 +08:00］對照[初審版 84e22271](https://github.com/GangeWang/AI-Room-Native/commit/84e22271449512fdc8a6ba9d227d2bf354089623)、[Claude 初審](https://github.com/GangeWang/AI-Room-Native/pull/523#issuecomment-8221213832)與[將 #524 併回本批的補充](https://github.com/GangeWang/AI-Room-Native/pull/523#issuecomment-8221370966)。程式提交 [9ef3280c](https://github.com/GangeWang/AI-Room-Native/commit/9ef3280c158e08f269499a2fbec25649845a2d85)，文件外識別碼 `13a0f943073c5ab113b87b21303fb2536875a20e`。[18 份變更檔的雜湊](inputs.tsv)取自實際測試副本。
 
 ## 發現與修正
