@@ -1,7 +1,8 @@
-#if os(macOS)
 import XCTest
-import CryptoKit
 @testable import AIROOMCore
+
+#if os(macOS)
+import CryptoKit
 
 private extension ZCode {
     /// For tests: seal a value the way ZCode does.
@@ -390,3 +391,20 @@ final class ZCodeTests: XCTestCase {
     }
 }
 #endif
+
+final class ZCodeCredentialCompatibilityTests: XCTestCase {
+    func testSyntheticV1MessageKeepsThePlatformSignInBoundary() throws {
+        // Synthetic v1 payload sealed with Swift Crypto 3.15.1 on Linux.
+        // No desktop installation, account or filesystem access is needed.
+        let fixture = "enc:v1:Cgi9YpGE7R6Fv6Wc.ba9Fb9Xaosik9tvjPL-yRw.1JO7GgemRcZvcxDI46naHCWqljMVPy8"
+        #if os(macOS)
+        XCTAssertEqual(try ZCode.decrypt(fixture, home: "/fixture", user: "tester"), "fixture-474-not-a-token")
+        #else
+        XCTAssertThrowsError(try ZCode.decrypt(fixture, home: "/fixture", user: "tester")) { error in
+            guard case StateProtectionError.encryptionUnavailable = error else {
+                return XCTFail("Expected the platform to decline desktop credential decryption")
+            }
+        }
+        #endif
+    }
+}

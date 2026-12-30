@@ -69,6 +69,17 @@ final class CryptoTests: XCTestCase {
         XCTAssertFalse(AuthenticatedCipher.rejectsBox(CryptoKitError.underlyingCoreCryptoError(error: -1)))
     }
 
+    func testOpensCombinedMessageWrittenBySwiftCrypto3151() throws {
+        // Produced once on Linux with the old package. A round trip using only
+        // the current implementation would miss a change to the stored format.
+        let box = try XCTUnwrap(Data(base64Encoded: "t4uVcBl5fn8kReIR6hNs9AIat01wndlhqH9FeNB5gzyCpEBYjcjEkXSNOhp+IecHWRAoQQ=="))
+        let key = Data(repeating: 7, count: 32)
+        let header = Data("fixture-v1".utf8)
+        let plaintext = try AuthenticatedCipher.openCombined(box, key: key, authenticating: header)
+        XCTAssertEqual(plaintext, Data("AI Room 相容測試 474".utf8))
+        XCTAssertThrowsError(try AuthenticatedCipher.openCombined(box, key: key, authenticating: Data("fixture-v2".utf8)))
+    }
+
     func testCombinedMessagesNeedTheirKeyAndHeader() throws {
         let key = Data(repeating: 7, count: 32), text = Data("內容".utf8), header = Data("header".utf8)
         let box = try AuthenticatedCipher.sealCombined(text, key: key, authenticating: header)

@@ -86,7 +86,9 @@ swift test --package-path core/Packages/AIROOMCrypto
 swift build --target AIROOMCrypto
 ```
 
-`core/Packages/AIROOMCrypto` 獨立測試整份與串流 SHA-256、分離式 AES-GCM 密文和驗證標記。Mac 使用系統 CryptoKit。Linux 和 Windows 由 SwiftPM 取用 Apple Swift Crypto 3.15.1，首次解析需要網路，無需 Apple SDK 或登入模型帳號。請保留 `core/Packages` 與根目錄 `Package.swift` 的相對位置。既有呼叫端仍可從 AIROOMCore 使用 `ContentHash`、`SHA256Hashing` 與 `SHA256Stream`。
+`core/Packages/AIROOMCrypto` 獨立測試整份與串流 SHA-256、分離式 AES-GCM 密文和驗證標記，也用舊版寫出的固定資料檢查存檔相容性。Mac 使用系統 CryptoKit。Linux 和 Windows 由 SwiftPM 取用 [Apple Swift Crypto 5.4.0](https://github.com/apple/swift-crypto/releases/tag/5.4.0)，[需要 Swift 6.2 以上](https://github.com/apple/swift-crypto/blob/5.4.0/Package.swift#L1)。首次解析需要網路，無需 Apple SDK 或登入模型帳號。請保留 `core/Packages` 與根目錄 `Package.swift` 的相對位置。既有呼叫端仍可從 AIROOMCore 使用 `ContentHash`、`SHA256Hashing` 與 `SHA256Stream`。
+
+升級時在 Linux 或 Windows 更新 `core/Packages/AIROOMCrypto/Package.swift` 的版本，再從倉庫根目錄執行 `swift package resolve`，核對 `Package.resolved` 的 Swift Crypto 和 Swift ASN.1 版本。單獨測試子套件時，SwiftPM 不會讀取根目錄的鎖檔。Windows 封裝另會核對 Swift Crypto 內的 `Sources/CCryptoBoringSSL/hash.txt` 和 [BoringSSL 授權來源](../windows/Scripts/Packaging/Notices/sources.json)，升級時請一併檢查修訂與授權文字。
 
 完整核心另以 `swift build --target AIROOMCore` 檢查。非 Mac 平台仍須處理檔案與媒體相依。上述測試不啟動 ZCode，亦不會替換 Windows 應用程式現用的 .NET 核心。
 
