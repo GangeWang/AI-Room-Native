@@ -145,6 +145,32 @@ final class TransferredRepairTests: XCTestCase {
         XCTAssertNil(try disk.entry(at: old))
     }
 
+    func testInterruptedAbortCannotTurnAnUnpublishedRetryIntoApproval() throws {
+        let stages = try stageRetry(publish: false)
+        let marker = stages.new.appendingPathComponent("reimport.json")
+        let state = stages.new.appendingPathComponent("state.aesgcm")
+        XCTAssertNotNil(try disk.entry(at: marker))
+        // Simulate a recursive removal interrupted just after deleting the
+        // staged state. Without the ordering guard this looks like publication.
+        let interrupted = MaterialTransaction(root: copy, removeStage: { folder in
+            XCTAssertEqual(folder, stages.new)
+            try self.disk.unlinkIfPresent(state)
+            throw CocoaError(.fileWriteNoPermission)
+        })
+        try interrupted.finish(stages.new)
+        XCTAssertNil(try disk.entry(at: state))
+        XCTAssertNil(try disk.entry(at: marker))
+        XCTAssertNotNil(try disk.entry(at: stages.new))
+        let reopened = try store(copy)
+        verifyBlocked(try reopened.loadAttachment(id: id))
+        XCTAssertEqual(try reopened.load().settings.userName, "before")
+        verifyBlocked(try reopened.loadAttachment(id: id))
+        verifyBlocked(try reopened.exportPortable(password: "fixture password", rounds: 10_000))
+        XCTAssertNotNil(try disk.entry(at: stages.old))
+        XCTAssertEqual(try reopened.importPortable(retry()).settings.userName, "retry")
+        XCTAssertEqual(try reopened.loadAttachment(id: id), replacement)
+    }
+
     func testRetryInterruptedAfterPublicationStillApprovesAttachments() throws {
         let stages = try stageRetry(publish: true)
         try assertPublished(stages.old)

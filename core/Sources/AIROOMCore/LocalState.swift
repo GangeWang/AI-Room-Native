@@ -285,12 +285,19 @@ public final class LocalStateStore {
         var restored = try shelf.open(file)
         prepare(&restored)
         try shelf.preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
+        try restoreStateOnly(restored)
+        return restored
+    }
+
+    /// Like opening the account, replacing only the state can leave a new,
+    /// unpublished attachment for a later cleanup. A copied repair still
+    /// needs a complete import before we may overwrite the current state.
+    private func restoreStateOnly(_ state: SavedState) throws {
         let transaction = MaterialTransaction(root: root)
         try transaction.locked {
-            try transaction.recover()
-            try save(restored)
+            if let copy = try transaction.recover(openingState: true).first { throw copy }
+            try save(state)
         }
-        return restored
     }
 
     /// Only a plain file directly inside the backup folder can be deleted.
@@ -351,6 +358,10 @@ public final class LocalStateStore {
         var state = export.state
         state.clearMachineSettings()
         prepare(&state)
+        if incoming.isEmpty {
+            try restoreStateOnly(state)
+            return (state, nil)
+        }
         let retained = try commit(state, additions: incoming, reuseIdentical: true)
         return (state, retained)
     }
