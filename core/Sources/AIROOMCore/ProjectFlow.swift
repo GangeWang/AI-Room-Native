@@ -665,15 +665,16 @@ public final class ProjectWorkspace {
         try mergeReceipt(task, round: round)?.count
     }
 
+    private func receipt(at file: URL) throws -> FlowMergeReceipt? {
+        exists(file) ? FlowMergeReceipt(data: try Data(contentsOf: file)) : nil
+    }
+
     func mergeReceipt(_ task: UUID, round: UUID) throws -> FlowMergeReceipt? {
-        func read(_ file: URL) throws -> FlowMergeReceipt? {
-            exists(file) ? FlowMergeReceipt(data: try Data(contentsOf: file)) : nil
-        }
-        if let receipt = try read(mergeMark(task, round: round)) { return receipt }
+        if let receipt = try receipt(at: mergeMark(task, round: round)) { return receipt }
         guard tasks.wasInterrupted(task) else { return nil }
         try rounds.requireNoWriteBack(round)
         try rounds.requireFinished(round)
-        let receipt = try read(coverage(task)) ?? FlowMergeReceipt(count: 0)
+        let receipt = try pendingCoverage(task)
         do {
             try tasks.finishWriteBack(id: task, original: rounds.workingDirectory(round), mergingInto: rounds) {
                 try remember(task, round: round, receipt)
@@ -685,6 +686,10 @@ public final class ProjectWorkspace {
 
     /// The same receipt beside the task's copy, for a merge that does not get as far as the mark.
     private func coverage(_ task: UUID) -> URL { tasks.stageDirectory(task).appendingPathComponent("supplements") }
+
+    func pendingCoverage(_ task: UUID) throws -> FlowMergeReceipt {
+        try receipt(at: coverage(task)) ?? FlowMergeReceipt(count: 0)
+    }
 
     private func remember(_ task: UUID, round: UUID, _ receipt: FlowMergeReceipt) throws {
         let mark = mergeMark(task, round: round)

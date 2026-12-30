@@ -725,6 +725,24 @@ public final class WorkspaceStaging {
         try writeBack(id: id, original: original, mergingInto: round, commit: commit)
     }
 
+    /// The task fits on its own but an older merge may already have installed
+    /// some of it. Leave its work and the journal available for a retry.
+    func unwindInterruptedMerge(_ id: UUID, round: WorkspaceStaging, roundID: UUID) throws -> InterruptedTaskMerge {
+        try round.requireNoWriteBack(roundID)
+        try round.requireFinished(roundID)
+        try requireNoWriteBack(id)
+        let marker = try checkedDirectory(id).appendingPathComponent("interrupted.json")
+        let folder = round.workingDirectory(roundID)
+        let current = try comparison(id, with: folder)
+        let edits = try Self.compare(current.before, current.after).map {
+            WorkspaceDirectory.Edit(path: $0.path, before: current.before[$0.path], after: current.after[$0.path])
+        }
+        let merge = try InterruptedTaskMerge.unwind(task: id, marker: marker, destination: folder,
+                                                     target: current.target, edits: edits)
+        _ = try round.inventory(folder)
+        return merge
+    }
+
     /// A first receipt has no predecessor to restore. Only allow comparison on
     /// reopen when the entire reviewed version is already in both locations.
     func matchesFirstWrite(id: UUID, original: URL, reported: [FileChange], files: any ProjectWriteFiles,

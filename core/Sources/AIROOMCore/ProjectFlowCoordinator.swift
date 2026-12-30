@@ -311,19 +311,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         if let round = archive.projectFlows[index].activeRound, round.status == .executing, var plan = archive.projectFlows[index].plan,
            let workspace = flowWorkspace(id) {
             for t in plan.tasks.indices where plan.tasks[t].roundKey == round.key
-                && ![.done, .disputed, .pending].contains(plan.tasks[t].status) { goOn(&plan.tasks[t], in: workspace) }
+                && ![.done, .disputed, .pending].contains(plan.tasks[t].status) { FlowMergeRecovery.resume(&plan.tasks[t], in: workspace) }
             archive.projectFlows[index].plan = plan
         }
         guard saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
         if archive.projectFlows[index].activeRound?.status == .executing { runRound(id) }
-    }
-
-    /// Where a task that stopped goes on: a fix or a review in its copy, anything else from the start.
-    private func goOn(_ task: inout FlowTask, in workspace: ProjectWorkspace?) {
-        let step = task.status == .failed ? task.failedAt : task.status
-        let keepsCopy = (step == .fixing || step == .reviewing) && workspace?.existingTaskFolder(task.id) != nil
-        task.status = keepsCopy ? step! : .pending
-        task.failedAt = nil
     }
 
     /// Project controls are scoped. The unqualified stop remains for Stop All.
@@ -354,20 +346,17 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             // The saved state can be older than the round's copy: what was merged into it is done. No job was running, so
             // a task that still says it is was cut off, also when a ruling and not 繼續 brought the round back.
             guard var restored = archive.projectFlows[index].plan else { return }
-            // A follow-up may itself have merged before a second save failure. Walk the updated
-            // plan so its receipt is checked too, before the scheduler sees any pending work.
-            var position = 0
-            while position < restored.tasks.count {
-                defer { position += 1 }
-                let task = restored.tasks[position]
-                guard task.roundKey == round.key, task.status != .done else { continue }
-                if whole, let receipt = try workspace.mergeReceipt(task.id, round: round.id) {
-                    receipt.apply(to: &restored, at: position)
-                } else if task.status == .running {
-                    goOn(&restored.tasks[position], in: workspace)
+            let recovery = FlowMergeRecovery(workspace: workspace, round: round)
+            let recoveredMerges = try recovery.restore(&restored, whole: whole)
+            if !recoveredMerges.isEmpty {
+                archive.projectFlows[index].plan = restored
+                guard state.persistConfirmed() else {
+                    archive.projectFlows[index].paused = true
+                    services.report(.storageUnavailable)
+                    return
                 }
-            }
-            if restored != archive.projectFlows[index].plan {
+                for merge in recoveredMerges { try merge.finish(in: workspace.tasks) }
+            } else if restored != archive.projectFlows[index].plan {
                 archive.projectFlows[index].plan = restored
                 persist()
             }
@@ -476,7 +465,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         plan.rounds[flow.currentRound].status = .executing
         for t in handoff.indices {
             plan.tasks[t].member = other
-            goOn(&plan.tasks[t], in: workspace)
+            FlowMergeRecovery.resume(&plan.tasks[t], in: workspace)
             plan.tasks[t].error = nil
         }
         let previous = archive
