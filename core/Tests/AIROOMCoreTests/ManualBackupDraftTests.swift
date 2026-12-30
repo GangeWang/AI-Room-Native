@@ -133,6 +133,9 @@ final class ManualBackupDraftTests: XCTestCase {
         drafts.changed(.codex)
         let c = center(live, drafts)
         XCTAssertEqual(try backup(c).conversations.first?.draft, "pending")
+        // Verify migration before export or load could perform it on their own.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: disk.root.appendingPathComponent("state.aesgcm").path))
         XCTAssertEqual(try exported(c).state.conversations.first?.draft, "pending")
         XCTAssertEqual(try disk.load().conversations.first?.draft, "old")
         XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
@@ -268,6 +271,94 @@ final class ManualBackupDraftTests: XCTestCase {
             XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
         }
         XCTAssertEqual(try disk.load().conversations, prior.conversations)
+    }
+
+    func testEditingTextAroundAnAlreadyMissingAttachmentKeepsAllThreeSnapshotsReadable() throws {
+        let disk = try store()
+        let old = ChatAttachment(fileName: "gone.txt", kind: .text, mediaType: "text/plain", byteCount: 12)
+        let prior = SavedState(conversations: [Conversation(agent: .claude, draft: "old", draftAttachments: [old])])
+        try disk.save(prior)
+        let state = host(disk, prior)
+        let scheduler = DraftTestClock()
+        let book = ChatDraftBook(state: state, scheduler: scheduler) { _ in ("edited", [old]) }
+        let c = center(state, book)
+        func check(_ text: String) throws {
+            let local = try backup(c)
+            let copy = try exported(c)
+            for result in [local, copy.state] {
+                XCTAssertEqual(result.conversations.first?.draft, text)
+                XCTAssertEqual(result.conversations.first?.draftAttachments, [old])
+            }
+            XCTAssertNil(copy.attachments[old.id.uuidString])
+        }
+        try check("old")
+        book.changed(.claude)
+        try check("edited")
+        XCTAssertTrue(scheduler.hasPendingSave)
+        XCTAssertEqual(try disk.load().conversations.first?.draft, "old")
+        scheduler.fire()
+        try check("edited")
+    }
+
+    func testArchivedMissingAttachmentCannotBlockARescueCopyAfterSaveFailure() throws {
+        let disk = try store()
+        let gone = ChatAttachment(fileName: "archived.txt", kind: .text, mediaType: "text/plain", byteCount: 1)
+        let item = ChatAttachment(fileName: "live.txt", kind: .text, mediaType: "text/plain", byteCount: 1)
+        let bytes = Data([65])
+        let prior = SavedState(conversations: [Conversation(agent: .claude, draft: "before"),
+            Conversation(agent: .claude, archived: true, draft: "archived", draftAttachments: [gone])])
+        try disk.save(prior)
+        try disk.storeAttachment(bytes, id: item.id)
+        let state = host(try limitedStore(disk), prior)
+        let clock = DraftTestClock()
+        let book = ChatDraftBook(state: state, scheduler: clock) { _ in ("last edit", [item]) }
+        let c = center(state, book)
+        book.changed(.claude)
+        clock.fire()
+        XCTAssertTrue(state.lastSaveFailed)
+        let copy = try exported(c)
+        XCTAssertEqual(copy.state.conversations.map(\.draft), ["last edit", "archived"])
+        XCTAssertEqual(copy.state.conversations[1], prior.conversations[1])
+        XCTAssertEqual(copy.attachments[item.id.uuidString], bytes)
+        XCTAssertNil(copy.attachments[gone.id.uuidString])
+        try FileManager.default.removeItem(at: blocked)
+        XCTAssertEqual(try backup(c).conversations, copy.state.conversations)
+        XCTAssertTrue(state.lastSaveFailed)
+        XCTAssertEqual(try disk.load().conversations, prior.conversations)
+    }
+
+    func testAnotherTopicCannotExemptANewMissingDraftAttachment() throws {
+        let disk = try store()
+        let item = ChatAttachment(fileName: "other.txt", kind: .text, mediaType: "text/plain", byteCount: 2)
+        let prior = SavedState(conversations: [Conversation(agent: .claude),
+            Conversation(agent: .codex, draftAttachments: [item])])
+        try disk.save(prior)
+        let state = host(disk, prior)
+        let book = ChatDraftBook(state: state, scheduler: DraftTestClock()) { _ in ("edited", [item]) }
+        let c = center(state, book)
+        book.changed(.claude)
+        c.backup()
+        guard case .backupFailed = reports.last else { return XCTFail("Missing in this topic") }
+        XCTAssertTrue(disk.backups().isEmpty)
+        XCTAssertFalse(c.exportPortable(to: output, password: password))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
+    func testMissingFirstAttachmentCannotUseTheStagedSnapshotAsItsOwnEvidence() throws {
+        let disk = try store()
+        let state = host(disk, SavedState(conversations: [Conversation(agent: .claude)]))
+        let item = ChatAttachment(fileName: "first.txt", kind: .text, mediaType: "text/plain", byteCount: 3)
+        let book = ChatDraftBook(state: state, scheduler: DraftTestClock()) { _ in ("first", [item]) }
+        let c = center(state, book)
+        book.changed(.claude)
+        c.backup()
+        guard case .backupFailed = reports.last else { return XCTFail("No prior reference") }
+        XCTAssertTrue(disk.backups().isEmpty)
+        XCTAssertFalse(c.exportPortable(to: output, password: password))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+        try disk.storeAttachment(Data("abc".utf8), id: item.id)
+        XCTAssertEqual(try backup(c).conversations.first?.draftAttachments, [item])
+        XCTAssertEqual(try exported(c).attachments[item.id.uuidString], Data("abc".utf8))
     }
 
     func testMissingPendingAttachmentLeavesTheExistingExportAloneUntilRetry() throws {

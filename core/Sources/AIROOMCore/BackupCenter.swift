@@ -14,6 +14,8 @@ import Foundation
     private let state: ArchiveState
     private let drafts: ChatDraftBook
     private let restorer: StateRestorer
+    /// Only the workstation has a command-room log waiting for its own timer.
+    var flushPendingCommands: (@MainActor () -> Void)?
     private let fileAccess: any ScopedFileAccess
     private let report: @MainActor (BackupReport) -> Void
     /// Change observers and completion reports run synchronously on either host.
@@ -101,6 +103,7 @@ import Foundation
     /// Do not flush the editor or reset its timer just to make a copy. A
     /// failed save may already have drained the timer's set of pending topics.
     private var draftsForCopy: BackupDrafts? {
+        if state.storage.canPersist { flushPendingCommands?() }
         let pending = drafts.pendingBackupDrafts()
         // A pending confirmation must keep the frozen snapshot, even if saving failed before the question.
         guard state.storage.canPersist, state.lastSaveFailed else { return pending }

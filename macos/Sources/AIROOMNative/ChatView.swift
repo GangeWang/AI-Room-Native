@@ -457,7 +457,7 @@ struct ChatView: View {
                 Spacer()
                 Image(systemName: "lock.shield").foregroundStyle(.secondary)
                 Text((topic?.workFolder.isEmpty ?? true ? t("個人資料夾", "Personal folder") : t("任務副本", "Task copy"))
-                     + (topic?.canContinueSession == true ? t(" · 延續 CLI 對話", " · Continuing CLI session") : "")
+                     + (topic.map { store.showsContinuation(for: $0) } == true ? t(" · 延續 CLI 對話", " · Continuing CLI session") : "")
                      + t(" · 不自動重送", " · No auto-retry"))
                     .font(.caption).foregroundStyle(.secondary)
                 if busy {

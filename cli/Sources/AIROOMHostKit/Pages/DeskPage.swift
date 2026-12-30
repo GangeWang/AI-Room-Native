@@ -142,7 +142,7 @@ final class DeskPage: HostPage {
             "canEdit": host.storage != .unavailable, "canSave": host.storage == .saved,
             "topic": topic.map {
                 Topic(id: $0.id, title: names.topic($0.title), model: $0.model, effort: $0.effort, workFolder: $0.workFolder,
-                      continues: $0.canContinueSession, canProposeMemories: Self.canPropose($0, host),
+                      continues: host.desk.engine.showsContinuation(for: $0), canProposeMemories: Self.canPropose($0, host),
                       isProposingMemories: host.memberLife.proposingMemory.contains($0.id))
             },
             "draftLimit": CLIRunOptions.promptLimit,

@@ -103,6 +103,11 @@ for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
             QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForcingASave \
             QuotaAndStateTests/testCallObserverDropsQueuedEventsAfterHostRelease \
             RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelectionChanges \
+            WorkstationHostTests/testQuitSavesTheLastCommandMessageWithoutAnEditorAndWithoutAnExtraWrite \
+            WorkstationHostTests/testCommandExportIncludesImmediateChangesAndRescuesAFailedWrite \
+            WorkstationHostTests/testCorruptStateSurvivesCommandFlushQuitAndThePendingRestoreQuestion \
+            ManualBackupDraftTests/testEditingTextAroundAnAlreadyMissingAttachmentKeepsAllThreeSnapshotsReadable \
+            ManualBackupDraftTests/testArchivedMissingAttachmentCannotBlockARescueCopyAfterSaveFailure \
             ManualBackupDraftTests/testCopiesMergeOnlyEditedTopicsKeepAttachmentBytesAndLeaveAutosaveAlone \
             ManualBackupDraftTests/testRejectedLocalSaveStillExportsTheLiveStateAndLaterClearWithAttachments \
             ManualBackupDraftTests/testRestoreSafetyCopyKeepsFailedAutosaveAndNewerPendingClear \

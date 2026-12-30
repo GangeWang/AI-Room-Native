@@ -412,6 +412,147 @@ final class WorkstationHostTests: XCTestCase {
         func open(_ ciphertext: Data) throws -> Data { try key.open(ciphertext) }
     }
 
+    private func pendingRoom(_ host: WorkstationHost, _ text: String = "owner-pending") throws -> UUID {
+        let id = try XCTUnwrap(host.commands.create(title: "Pending", goal: "Wait", folder: root.path,
+                                                    commander: .claude, members: [], budgetLimit: 3))
+        host.commands.send(id, text)
+        XCTAssertFalse(host.anythingRunning)
+        XCTAssertTrue(host.commands.room(id)?.entries.contains { $0.body == text } == true)
+        return id
+    }
+
+    private func commandIsSaved(_ state: SavedState, _ id: UUID, _ text: String = "owner-pending") -> Bool {
+        state.commandRooms.rooms.contains { $0.id == id && $0.entries.contains { $0.body == text } }
+    }
+
+    func testQuitSavesTheLastCommandMessageWithoutAnEditorAndWithoutAnExtraWrite() async throws {
+        let gate = WriteGate()
+        let disk = try LocalStateStore(root: stateRoot, protector: gate)
+        let host = try await launch(disk, runner: runner, services: services())
+        let id = try pendingRoom(host)
+        XCTAssertFalse(commandIsSaved(try disk.load(), id))
+        let attempts = gate.attempts
+        XCTAssertNil(host.quitReason)
+        XCTAssertEqual(gate.attempts, attempts)
+        XCTAssertNil(host.prepareToQuit())
+        XCTAssertTrue(commandIsSaved(try disk.load(), id))
+        XCTAssertEqual(gate.attempts, attempts + 1)
+        XCTAssertNil(host.prepareToQuit())
+        host.backup()
+        XCTAssertEqual(gate.attempts, attempts + 1)
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    func testQuitCoalescesTheDeskAndCommandsAndKeepsFailureUntilRetry() async throws {
+        let gate = WriteGate(), clock = DraftTestClock()
+        let disk = try LocalStateStore(root: stateRoot, protector: gate)
+        try disk.save(SavedState(conversations: [Conversation(agent: .claude, draft: "before")]))
+        let host = try await launch(disk, runner: runner, services: services(scheduler: clock))
+        let id = try pendingRoom(host)
+        host.setDraft("also pending", for: .claude)
+        host.draftChanged(.claude)
+        let attempts = gate.attempts
+        gate.refusesWrite = true
+        XCTAssertEqual(host.prepareToQuit(), .saveFailed)
+        XCTAssertEqual(gate.attempts, attempts + 1)
+        XCTAssertFalse(clock.hasPendingSave)
+        XCTAssertFalse(commandIsSaved(try disk.load(), id))
+        gate.refusesWrite = false
+        XCTAssertNil(host.prepareToQuit())
+        let saved = try disk.load()
+        XCTAssertTrue(commandIsSaved(saved, id))
+        XCTAssertEqual(saved.conversations.first { $0.agent == .claude }?.draft, "also pending")
+        XCTAssertEqual(gate.attempts, attempts + 2)
+    }
+
+    func testManualBackupFlushesCommandEditsWithoutCancellingTheDeskTimer() async throws {
+        let clock = DraftTestClock()
+        let disk = try store(SavedState(conversations: [Conversation(agent: .claude, draft: "before")]))
+        let host = try await launch(disk, runner: runner, services: services(scheduler: clock))
+        let id = try pendingRoom(host)
+        host.setDraft("new draft", for: .claude)
+        host.draftChanged(.claude)
+        host.backup()
+        let file = try XCTUnwrap(disk.backups().first)
+        let reader = try LocalStateStore(root: root.appendingPathComponent("reader"), protector: BackupTestProtector())
+        let copy = try reader.restore(from: file.url)
+        XCTAssertTrue(commandIsSaved(copy, id))
+        XCTAssertTrue(commandIsSaved(try disk.load(), id))
+        XCTAssertEqual(copy.conversations.first { $0.agent == .claude }?.draft, "new draft")
+        XCTAssertTrue(clock.hasPendingSave)
+        clock.fire()
+        XCTAssertTrue(commandIsSaved(try disk.load(), id))
+    }
+
+    func testCommandExportIncludesImmediateChangesAndRescuesAFailedWrite() async throws {
+        let gate = WriteGate()
+        let disk = try LocalStateStore(root: stateRoot, protector: gate, exportCrypto: fixtureExportCrypto)
+        let host = try await launch(disk, runner: runner, services: services())
+        let id = try pendingRoom(host)
+        let file = root.appendingPathComponent("rescue.airoomexport")
+        let key = "fixture-only"
+        XCTAssertTrue(host.desk.backups.exportPortable(to: file, password: key))
+        XCTAssertTrue(commandIsSaved(try disk.openPortable(file, password: key).state, id))
+        XCTAssertTrue(commandIsSaved(try disk.load(), id))
+        host.commands.setBudget(id, limit: 9)
+        gate.refusesWrite = true
+        XCTAssertTrue(host.desk.backups.exportPortable(to: file, password: key))
+        XCTAssertEqual(try disk.openPortable(file, password: key).state.commandRooms.rooms.first?.budget.limit, 9)
+        XCTAssertEqual(try disk.load().commandRooms.rooms.first?.budget.limit, 3)
+        XCTAssertEqual(host.quitReason, .saveFailed)
+        gate.refusesWrite = false
+        XCTAssertNil(host.prepareToQuit())
+        XCTAssertEqual(try disk.load().commandRooms.rooms.first?.budget.limit, 9)
+    }
+
+    func testRestoreProtectsPendingCommandEntriesBeforeReplacingTheArchive() async throws {
+        let disk = try store(SavedState())
+        let file = try disk.backup()
+        let host = try await launch(disk, runner: runner, services: services())
+        let id = try pendingRoom(host)
+        host.restore(from: .backup(file))
+        XCTAssertNil(host.commands.room(id))
+        let before = try XCTUnwrap(disk.backups().first { $0.beforeRestore && !$0.unverified })
+        let reader = try LocalStateStore(root: root.appendingPathComponent("safety"), protector: BackupTestProtector())
+        XCTAssertTrue(commandIsSaved(try reader.restore(from: before.url), id))
+        XCTAssertFalse(commandIsSaved(try disk.load(), id))
+    }
+
+    func testCorruptStateSurvivesCommandFlushQuitAndThePendingRestoreQuestion() async throws {
+        let disk = try store(SavedState())
+        let other = try disk.backup()
+        let host = try await launch(disk, runner: runner, services: services())
+        let id = try pendingRoom(host)
+        let file = stateRoot.appendingPathComponent("state.aesgcm")
+        let broken = Data("synthetic-broken".utf8)
+        try broken.write(to: file)
+        host.restore(from: .backup(other))
+        let unverified = try XCTUnwrap(host.unverifiedCopy)
+        XCTAssertEqual(try Data(contentsOf: unverified), broken)
+        XCTAssertNotNil(host.prepareToQuit())
+        host.backup()
+        XCTAssertFalse(host.desk.backups.exportPortable(to: root.appendingPathComponent("none"), password: "fixture-only"))
+        XCTAssertEqual(try Data(contentsOf: file), broken)
+        host.confirmRestore()
+        let saved = try XCTUnwrap(disk.backups().first { $0.beforeRestore && !$0.unverified })
+        let reader = try LocalStateStore(root: root.appendingPathComponent("safe"), protector: BackupTestProtector())
+        XCTAssertTrue(commandIsSaved(try reader.restore(from: saved.url), id))
+        XCTAssertEqual(try Data(contentsOf: unverified), broken)
+    }
+
+    func testQuitDoesNotOverwriteADamagedFileForAnUnflushedCommand() async throws {
+        let disk = try store(SavedState())
+        let host = try await launch(disk, runner: runner, services: services())
+        _ = try pendingRoom(host)
+        let file = stateRoot.appendingPathComponent("state.aesgcm")
+        let broken = Data("unreadable-before-quit".utf8)
+        try broken.write(to: file)
+        XCTAssertEqual(host.prepareToQuit(), .saveFailed)
+        XCTAssertEqual(host.prepareToQuit(), .saveFailed)
+        XCTAssertEqual(try Data(contentsOf: file), broken)
+    }
+
+
     func testFailedSaveWarnsUntilARealRetrySucceeds() async throws {
         let gate = WriteGate(), clock = DraftTestClock()
         let store = try LocalStateStore(root: stateRoot, protector: gate)

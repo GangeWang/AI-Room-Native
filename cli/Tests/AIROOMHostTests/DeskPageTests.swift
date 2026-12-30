@@ -55,6 +55,75 @@ final class DeskPageTests: XCTestCase {
         XCTAssertEqual(bench.object("topic")["continues"] as? Bool, true)
     }
 
+    func testContinuationReflectsTheRunningRequestThroughProgressAndCompletion() async throws {
+        try await open(Self.state(Self.exchange) {
+            $0.sessionID = "existing"
+            $0.sessionThrough = $0.messages.last?.id
+        })
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, true)
+        try await type("continue")
+        try await bench.desk("submit")
+        try await bench.wait("resumed and visible") {
+            bench.runner.calls.count == 1 && bench.list("messages").count == 4 && bench.value("isBusy") as? Bool == true
+        }
+        XCTAssertEqual(bench.runner.calls[0].options.session?.resumeID, "existing")
+        XCTAssertFalse(bench.host.archive.conversations[0].canContinueSession)
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, true)
+        bench.runner.calls[0].progress("partial")
+        try await bench.wait("stream") { bench.list("messages").last?["body"] as? String == "partial" }
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, true)
+        bench.runner.answer(.success(CLIRunResult(text: "done", sessionID: "updated")))
+        try await bench.wait("finished") { bench.value("isBusy") as? Bool == false }
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, true)
+        try await type("stop this one", edit: 2)
+        try await bench.desk("submit")
+        try await bench.wait("resumed again") { bench.runner.calls.count == 2 && bench.value("isBusy") as? Bool == true }
+        XCTAssertEqual(bench.runner.calls[1].options.session?.resumeID, "updated")
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, true)
+        try await bench.desk("stop")
+        try await bench.wait("cancelled") { bench.value("isBusy") as? Bool == false }
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, false)
+    }
+
+    func testRebuildingAMissingCopyDoesNotAdvertiseTheOldSessionDuringTheRound() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await open(Self.state(Self.exchange) {
+            $0.workFolder = folder.path
+            $0.sessionID = "old-copy"
+            $0.sessionThrough = $0.messages.last?.id
+        })
+        XCTAssertTrue(bench.host.archive.conversations[0].canContinueSession)
+        try await type("new copy")
+        try await bench.desk("submit")
+        try await bench.wait("copy created") {
+            bench.runner.calls.count == 1 && bench.list("messages").count == 4 && bench.value("isBusy") as? Bool == true
+        }
+        XCTAssertNil(bench.runner.calls[0].options.session?.resumeID)
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, false)
+        bench.runner.answer(.success(CLIRunResult(text: "ready", sessionID: "new-copy")))
+        try await bench.wait("finished") { bench.value("isBusy") as? Bool == false }
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, true)
+    }
+
+    func testANewSessionIsNotAdvertisedAsContinuingWhileItRuns() async throws {
+        try await open(Self.state(Self.exchange) {
+            $0.sessionID = "stale"
+            $0.sessionThrough = $0.messages.first?.id
+        })
+        try await type("start fresh")
+        try await bench.desk("submit")
+        try await bench.wait("fresh and visible") {
+            bench.runner.calls.count == 1 && bench.list("messages").count == 4 && bench.value("isBusy") as? Bool == true
+        }
+        XCTAssertNil(bench.runner.calls[0].options.session?.resumeID)
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, false)
+        bench.runner.answer(.success(CLIRunResult(text: "first", sessionID: "fresh")))
+        try await bench.wait("finished") { bench.value("isBusy") as? Bool == false }
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, true)
+    }
+
     func testAReplyThatFailsOrIsStoppedSaysSo() async throws {
         try await open()
         try await bench.refused("stop", code: "notWorking")

@@ -43,12 +43,20 @@ public struct BackupDrafts {
         topics = nil
     }
 
-    var attachmentIDs: Set<UUID> {
-        var ids = Set<UUID>()
-        for topic in state.conversations where topics?.contains(topic.id) ?? true {
-            ids.formUnion(topic.draftAttachments.map(\.id))
+    /// Preserve existing references even if their files have gone missing.
+    /// A reference in another topic cannot vouch for a newly attached file.
+    func addedAttachmentIDs(since disk: SavedState?) -> Set<UUID> {
+        var previous = [UUID: Set<UUID>]()
+        for topic in disk?.conversations ?? [] where !topic.draftAttachments.isEmpty {
+            previous[topic.id] = Set(topic.draftAttachments.map(\.id))
         }
-        return ids
+        var added = Set<UUID>()
+        for topic in state.conversations where topics?.contains(topic.id) ?? true {
+            for item in topic.draftAttachments where previous[topic.id]?.contains(item.id) != true {
+                added.insert(item.id)
+            }
+        }
+        return added
     }
 
     func merging(into disk: SavedState?) -> SavedState {
@@ -94,7 +102,8 @@ struct StateBackups {
     #endif
 
     func make(beforeRestore: Bool, drafts: BackupDrafts? = nil,
-              currentAlreadyPreserved: Bool = false) throws -> URL {
+              currentAlreadyPreserved: Bool = false,
+              checkAddedAttachments: ((Set<UUID>) throws -> Void)? = nil) throws -> URL {
         let fm = FileManager.default
         let target = try FileAccessPath.url(directory)
         #if os(Windows)
@@ -142,6 +151,11 @@ struct StateBackups {
             let unverified = directory.appendingPathComponent(name + Self.unverifiedTag + suffix, isDirectory: false)
             try fm.moveItem(at: staged, to: FileAccessPath.url(unverified))
             throw LocalBackupError.unverifiedSafetyBackup(unverified)
+        }
+        // Compare with the same verified revision that receives the draft edits.
+        // On first save the staged file contains the edits themselves.
+        if let drafts, let checkAddedAttachments {
+            try checkAddedAttachments(drafts.addedAttachmentIDs(since: copyFromDisk ? decoded : nil))
         }
         if let drafts, copyFromDisk {
             try files.write(try files.seal(drafts.merging(into: decoded)), to: temporary)
