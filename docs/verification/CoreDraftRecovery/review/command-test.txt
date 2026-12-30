@@ -1,0 +1,30 @@
+    func testAuthorQACommandBackupBeforeAndAfterTheNextSave() async throws {
+        let store = try store(SavedState(rooms: [meeting()]))
+        let host = try await launch(store, runner: runner, services: services())
+        let command = try XCTUnwrap(host.commands.create(title: "QA", goal: "Wait", folder: root.path,
+                                                         commander: .claude, members: [], budgetLimit: 3))
+        let marker = "QA-command-unsaved-523"
+        func contains(_ archive: SavedState) throws -> Bool {
+            String(decoding: try JSONEncoder().encode(archive.commandRooms), as: UTF8.self).contains(marker)
+        }
+        func check(_ tag: String, present: Bool) throws {
+            let previous = Set(store.backups().map(\.id))
+            let file = root.appendingPathComponent("\(tag).airoomexport")
+            host.backup()
+            let copy = try XCTUnwrap(store.backups().first { !previous.contains($0.id) })
+            let read = try LocalStateStore(root: root.appendingPathComponent("qa-\(tag)"), protector: BackupTestProtector())
+            let local = try contains(read.restore(from: copy.url))
+            XCTAssertTrue(host.desk.backups.exportPortable(to: file, password: "fixture-only"))
+            let moved = try contains(read.openPortable(file, password: "fixture-only").state)
+            print("COMMAND-523 \(tag) backup=\(local) portable=\(moved)")
+            XCTAssertEqual(local, present)
+            XCTAssertEqual(moved, present)
+        }
+        host.commands.send(command, marker)
+        XCTAssertTrue(try contains(host.archive))
+        XCTAssertFalse(try contains(store.load()))
+        try check("immediate", present: false)
+        try await Task.sleep(for:.milliseconds(950))
+        XCTAssertTrue(try contains(store.load()))
+        try check("later", present: true)
+    }
