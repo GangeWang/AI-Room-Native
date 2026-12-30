@@ -128,14 +128,6 @@ final class DeskPage: HostPage {
             && topic.hasReplyForMemories
     }
 
-    private static func continues(_ topic: Conversation) -> Bool {
-        #if os(Windows)
-        return topic.canContinueSession
-        #else
-        return topic.sessionID != nil
-        #endif
-    }
-
     private func content(_ agent: MemberID) -> ViewContent? {
         guard let card = host.member(agent) else { return nil }
         let words = door.words, topic = host.activeTopic(for: agent), executor = host.executor(of: agent)
@@ -150,7 +142,7 @@ final class DeskPage: HostPage {
             "canEdit": host.storage != .unavailable, "canSave": host.storage == .saved,
             "topic": topic.map {
                 Topic(id: $0.id, title: names.topic($0.title), model: $0.model, effort: $0.effort, workFolder: $0.workFolder,
-                      continues: Self.continues($0), canProposeMemories: Self.canPropose($0, host),
+                      continues: $0.canContinueSession, canProposeMemories: Self.canPropose($0, host),
                       isProposingMemories: host.memberLife.proposingMemory.contains($0.id))
             },
             "draftLimit": CLIRunOptions.promptLimit,

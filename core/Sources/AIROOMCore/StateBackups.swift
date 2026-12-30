@@ -29,14 +29,30 @@ public enum LocalBackupError: LocalizedError {
 
 public struct BackupDrafts {
     fileprivate let state: SavedState
-    private let topics: Set<UUID>
+    /// Nil means the disk revision is stale after a failed save. The full
+    /// live snapshot, including any newer composer edits, must be preserved.
+    private let topics: Set<UUID>?
 
     public init(state: SavedState, topics: Set<UUID>) {
         self.state = state
         self.topics = topics
     }
 
-    fileprivate func merging(into disk: SavedState) -> SavedState {
+    init(unsaved: SavedState, pending: BackupDrafts?) {
+        state = pending?.state ?? unsaved
+        topics = nil
+    }
+
+    var attachmentIDs: Set<UUID> {
+        var ids = Set<UUID>()
+        for topic in state.conversations where topics?.contains(topic.id) ?? true {
+            ids.formUnion(topic.draftAttachments.map(\.id))
+        }
+        return ids
+    }
+
+    func merging(into disk: SavedState?) -> SavedState {
+        guard let disk, let topics else { return state }
         var result = disk
         for draft in state.conversations where topics.contains(draft.id) {
             if let index = result.conversations.firstIndex(where: { $0.id == draft.id }) {

@@ -14,14 +14,10 @@ public struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     /// How the reply ended. Nil in archives saved before it was recorded, and for the owner's messages.
     public var delivery: RoomDelivery?
 
-    // Interrupted output and local failure text are visible to the owner, but
-    // they are not an answer that the Windows app can quote back to a member.
+    // Preserve partial output and failures for the owner only. A nil
+    // delivery is an older archive with no completion metadata.
     var isUnconfirmedReply: Bool {
-        #if os(Windows)
-        return role == .assistant && delivery != nil && delivery != .completed
-        #else
-        return false
-        #endif
+        role == .assistant && delivery != nil && delivery != .completed
     }
 
     var belongsInHistory: Bool { !body.isEmpty && !isUnconfirmedReply }

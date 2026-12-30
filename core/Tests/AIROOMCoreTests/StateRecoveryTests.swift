@@ -45,8 +45,7 @@ final class StateRecoveryTests: XCTestCase {
         XCTAssertTrue(state.projects[0].report.hasPrefix("Interrupted by app restart"))
     }
 
-    #if os(Windows)
-    func testWindowsRestoreInterruptsOnlyUnfinishedAssistantRepliesIncludingArchivedTopics() {
+    func testRestoreInterruptsOnlyUnfinishedAssistantRepliesIncludingArchivedTopics() {
         let messages: [ChatMessage] = [
             ChatMessage(role: .user, body: "保留", delivery: .inProgress),
             ChatMessage(role: .assistant, body: "舊回覆"),
@@ -70,7 +69,6 @@ final class StateRecoveryTests: XCTestCase {
             XCTAssertEqual(state.conversations, [empty, expected])
         }
     }
-    #endif
 
     func testARestoredStatePausesEverythingThatWouldStartOnItsOwn() {
         var state = stateWithWorkInFlight()

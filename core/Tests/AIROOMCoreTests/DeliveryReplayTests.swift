@@ -65,8 +65,7 @@ final class DeliveryReplayTests: XCTestCase {
         XCTAssertEqual(expected.commandRooms.rooms.count, commandRooms, name)
         XCTAssertEqual(expected.commandRooms.unreadable.count, unreadable, name)
 
-        #if os(Windows)
-        // The file conversion must be lossless even though opening the Windows
+        // The file conversion must be lossless even though opening the
         // workstation subsequently interrupts a reply whose process is gone.
         let raw = root.appendingPathComponent("conversion", isDirectory: true)
         try fm.createDirectory(at: raw, withIntermediateDirectories: false)
@@ -86,9 +85,6 @@ final class DeliveryReplayTests: XCTestCase {
             XCTAssertEqual(topic.messages[index].delivery, .inProgress)
             onLaunch.conversations[0].messages[index].delivery = .interrupted
         }
-        #else
-        let onLaunch = expected
-        #endif
         // Only the first launch receives plaintext. The second must load the protected file.
         try original.write(to: root.appendingPathComponent("state.json"), options: .withoutOverwriting)
         try await checkColdStart(root: root, expected: onLaunch, label: "\(name) migration")

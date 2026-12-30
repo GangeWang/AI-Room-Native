@@ -21,11 +21,11 @@ final class DraftPersistenceTests: XCTestCase {
         }
     }
 
-    private func fixture() async throws -> (WorkbenchModel, LocalStateStore, URL) {
+    private func fixture(protector: TestStateProtector = TestStateProtector()) async throws -> (WorkbenchModel, LocalStateStore, URL) {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        let store = try LocalStateStore(root: root, protector: protector)
         try store.save(SavedState(conversations: [Conversation(agent: .codex, draft: "baseline")]))
         let backup = try store.backup()
         let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner,
@@ -73,6 +73,44 @@ final class DraftPersistenceTests: XCTestCase {
 
     private func enter(_ value: String, in editor: NSTextView) {
         editor.insertText(value, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+    }
+
+    func testManualBackupAndPortableExportReadTheLiveEditorWithoutForcingItsTimer() async throws {
+        let device = TestStateProtector()
+        let (model, store, _) = try await fixture(protector: device)
+        let (window, input) = try await mount(model)
+        defer { window.close() }
+        let password = "fixture-only"
+        let topic = try XCTUnwrap(model.lifecycle.host.activeTopic(for: .codex)?.id)
+        let file = store.root.appendingPathComponent("state.aesgcm")
+        for (index, text) in ["新稿 ☕️\n第二行", ""].enumerated() {
+            let prior = try Data(contentsOf: file)
+            if text.isEmpty {
+                input.selectAll(nil)
+                input.deleteBackward(nil)
+            } else {
+                enter(text, in: input)
+            }
+            try await wait { model.desk.chatDrafts[.codex] == text }
+            let pending = try XCTUnwrap(try scheduledSave(model))
+            // Keep the actor until both snapshots are read. Time taken to export
+            // cannot turn this into a test of the normal autosave.
+            let before = Set(model.backupFiles().map(\.url))
+            model.backup()
+            let backup = try XCTUnwrap(model.backupFiles().first(where: { !before.contains($0.url) }))
+            let reader = try LocalStateStore(root: store.root.appendingPathComponent("read-\(index)"), protector: device)
+            let copy = try reader.restore(from: backup.url)
+            XCTAssertEqual(copy.conversations.first(where: { $0.id == topic })?.draft, text)
+            let target = store.root.appendingPathComponent("copy-\(index).airoomexport")
+            XCTAssertTrue(model.exportPortable(to: target, password: password))
+            let opened = try reader.openPortable(target, password: password)
+            XCTAssertEqual(opened.state.conversations.first(where: { $0.id == topic })?.draft, text)
+            XCTAssertEqual(try Data(contentsOf: file), prior)
+            XCTAssertFalse(pending.isCancelled)
+            XCTAssertTrue(try scheduledSave(model) === pending)
+            try await wait { (try? store.load().conversations.first(where: { $0.id == topic })?.draft) == text }
+        }
+        XCTAssertTrue(runner.requests.isEmpty)
     }
 
     func testRestoreQuestionCancelsTheLiveEditorsPendingSave() async throws {

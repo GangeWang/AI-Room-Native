@@ -72,7 +72,7 @@ import Foundation
 
     private func replace(from source: StateRestorer.Source, in store: LocalStateStore,
                          using host: any RestoreHost, confirmedCopy: URL?) {
-        let pending = drafts.pendingBackupDrafts()
+        let pending = draftsForCopy
         switch restorer.replace(from: source, in: store, drafts: pending, confirmedUnverifiedCopy: confirmedCopy) {
         case .restored(let restored, let paused, let completion):
             let previousLanguage = state.archive.settings.language
@@ -98,9 +98,18 @@ import Foundation
         }
     }
 
+    /// Do not flush the editor or reset its timer just to make a copy. A
+    /// failed save may already have drained the timer's set of pending topics.
+    private var draftsForCopy: BackupDrafts? {
+        let pending = drafts.pendingBackupDrafts()
+        // A pending confirmation must keep the frozen snapshot, even if saving failed before the question.
+        guard state.storage.canPersist, state.lastSaveFailed else { return pending }
+        return BackupDrafts(unsaved: state.archive, pending: pending)
+    }
+
     public func backup() {
         guard state.storage.canPersist, let store = state.persistence else { return }
-        do { report(.backedUp(try store.backup())) }
+        do { report(.backedUp(try store.backup(drafts: draftsForCopy))) }
         catch { report(.backupFailed(error)) }
     }
 
@@ -133,7 +142,7 @@ import Foundation
             return false
         }
         do {
-            try store.exportPortable(to: file, password: password)
+            try store.exportPortable(to: file, password: password, drafts: draftsForCopy)
             report(.exported(file))
             return true
         } catch {

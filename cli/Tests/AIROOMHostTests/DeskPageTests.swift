@@ -4,6 +4,7 @@ import AIROOMFiles
 #endif
 @testable import AIROOMHostKit
 import AIROOMIdentity
+import AIROOMWording
 import Foundation
 import XCTest
 
@@ -96,6 +97,25 @@ final class DeskPageTests: XCTestCase {
         XCTAssertEqual(bench.host.draft(for: .claude), text)
     }
 
+    func testOnlyAStoppedReplyWithItsOwnTextNeedsAnInterruptionLabel() {
+        let placeholder = ArchiveText.deskRunning.text(in: .english)
+        var message = ChatMessage(role: .assistant, body: placeholder, delivery: .inProgress)
+        XCTAssertFalse(message.needsInterruptionLabel)
+        XCTAssertEqual(message.displayedBody(language: .english), placeholder)
+        message.delivery = .interrupted
+        XCTAssertFalse(message.needsInterruptionLabel)
+        XCTAssertEqual(message.displayedBody(language: .zhTW), "回覆中斷，請先核對結果再決定是否重試。")
+        XCTAssertEqual(message.displayedBody(language: .english), "Reply interrupted. Check the result before deciding whether to retry.")
+        message.body = "partial answer"
+        XCTAssertTrue(message.needsInterruptionLabel)
+        XCTAssertEqual(message.displayedBody(language: .zhTW), "partial answer")
+        message.delivery = .completed
+        XCTAssertFalse(message.needsInterruptionLabel)
+        message.role = .user
+        message.delivery = .interrupted
+        XCTAssertFalse(message.needsInterruptionLabel)
+    }
+
     func testInterruptedPlaceholderIsTranslatedWithoutReplacingRealWordsOrTheArchive() async throws {
         let original = ArchiveText.deskRunning.text(in: .english)
         let partial = "我已完成前兩個段落，還要核對其餘文件。"
@@ -119,24 +139,18 @@ final class DeskPageTests: XCTestCase {
         }
         XCTAssertEqual(bench.list("messages")[3]["body"] as? String,
                        "Reply interrupted. Check the result before deciding whether to retry.")
-        #if os(Windows)
         var recovered = messages
         recovered[2].delivery = .interrupted
         recovered[3].delivery = .interrupted
         XCTAssertEqual(bench.host.archive.conversations[0].messages, recovered)
-        #else
-        XCTAssertEqual(bench.host.archive.conversations[0].messages, messages)
-        #endif
     }
 
     func testAReplyLeftOverFromAnAppThatEndedIsNotShownAsRunning() async throws {
         try await open(Self.state([ChatMessage(role: .user, body: "跑"), ChatMessage(role: .assistant, body: "執行中", delivery: .inProgress)]))
         XCTAssertEqual(bench.list("messages")[1]["state"] as? String, "interrupted")
-        #if os(Windows)
         bench.host.activity.busyAgents.insert(.claude)
         try await bench.wait("busy with other work") { bench.value("isBusy") as? Bool == true }
         XCTAssertEqual(bench.list("messages")[1]["state"] as? String, "interrupted")
-        #endif
     }
 
     // MARK: Attachments
@@ -216,7 +230,6 @@ final class DeskPageTests: XCTestCase {
         try await bench.refused("newTopic", code: "stillEmpty")
     }
 
-    #if os(Windows)
     func testOnlyInterruptedDeskOutputCannotStartMemoriesOrAdvertiseAResume() async throws {
         let partial = ChatMessage(role: .assistant, body: "尚未確認的輸出", delivery: .inProgress)
         try await open(Self.state([ChatMessage(role: .user, body: "整理清單"), partial]) {
@@ -228,7 +241,6 @@ final class DeskPageTests: XCTestCase {
         try await bench.refused("proposeMemories", ["topic": SampleTestCase.id(1).uuidString], code: "nothingToRemember")
         XCTAssertTrue(bench.runner.calls.isEmpty)
     }
-    #endif
 
     func testMemoriesAreProposedOnceThereIsAReply() async throws {
         try await open()

@@ -99,8 +99,7 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertEqual(engine.changes[done.id], [])
     }
 
-    #if os(Windows)
-    func testWindowsUnconfirmedRepliesAreNotUsedByTheNextRequestOrMemoryProposal() async throws {
+    func testUnconfirmedRepliesAreNotUsedByTheNextRequestOrMemoryProposal() async throws {
         let messages: [ChatMessage] = [
             ChatMessage(role: .user, body: "KEEP-OWNER"),
             ChatMessage(role: .assistant, body: "KEEP-LEGACY"),
@@ -133,7 +132,6 @@ final class DeskEngineTests: XCTestCase {
         }
         XCTAssertEqual(Array(state.archive.conversations[0].messages.prefix(messages.count)), messages)
     }
-    #endif
 
     func testAttachmentRefusalsPreserveExecutorAndOrderedNamesWithoutSending() throws {
         let topic = Conversation(agent: .claude, draft: "unsent")

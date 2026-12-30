@@ -57,11 +57,24 @@ extension ChatMessage {
             + "\n\n" + SystemNotePresentation(language: language).text(line, among: [.changesUndone])
     }
 
+    /// Partial model text stays verbatim. The standard placeholder carries
+    /// its own explanation, so only other interrupted replies need a label.
+    package var needsInterruptionLabel: Bool {
+        role == .assistant && delivery == .interrupted && !ArchiveText.deskRunning.matches(body)
+    }
+
+    package static func interruptedPlaceholder(language: InterfaceLanguage) -> String {
+        language == .english ? "Reply interrupted. Check the result before deciding whether to retry."
+            : "回覆中斷，請先核對結果再決定是否重試。"
+    }
+
     private func displayedReply(_ body: String, language: InterfaceLanguage) -> String {
         guard delivery != .completed else { return body }
         // Archives from before `delivery` was saved: only a finished reply names its model.
         if delivery == nil, modelUsed != nil { return body }
-        if ArchiveText.deskRunning.matches(body) { return ArchiveText.deskRunning.text(in: language) }
+        if ArchiveText.deskRunning.matches(body) {
+            return delivery == .interrupted ? Self.interruptedPlaceholder(language: language) : ArchiveText.deskRunning.text(in: language)
+        }
         guard let error = ArchiveText.deskFailed.detail(in: body) else { return body }
         return "\(ArchiveText.deskFailed.text(in: language)): \(SystemNotePresentation(language: language).failure(error))"
     }

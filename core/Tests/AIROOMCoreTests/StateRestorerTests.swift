@@ -34,6 +34,32 @@ final class StateRestorerTests: XCTestCase {
         XCTAssertEqual(try store.load(), state, "written before it is handed back")
     }
 
+    func testBackupAndImportInterruptOnlyTheLostRepliesBeforeWritingToDisk() throws {
+        let (store, _) = try store()
+        let messages: [ChatMessage] = [
+            ChatMessage(role: .user, body: "keep this question"),
+            ChatMessage(role: .assistant, body: "kept", delivery: .completed),
+            ChatMessage(role: .assistant, body: "執行中", delivery: .inProgress),
+            ChatMessage(role: .assistant, body: "unfinished text", delivery: .inProgress)
+        ]
+        let topic = Conversation(agent: .codex, messages: messages, draft: "下一題")
+        let original = SavedState(conversations: [topic])
+        try store.save(original)
+        let file = try store.backup()
+        let exported = PortableExport(state: original, attachments: [:])
+        var expected = topic
+        for i in [2, 3] { expected.messages[i].delivery = .interrupted }
+        for source in [StateRestorer.Source.backup(file), .portable(exported)] {
+            try store.save(SavedState())
+            let result = StateRestorer().replace(from: source, in: store, drafts: nil)
+            guard case .restored(let restored, _, _) = result else { return XCTFail("Expected recovery") }
+            XCTAssertEqual(restored.conversations, [expected])
+            XCTAssertEqual(try store.load().conversations, [expected])
+            XCTAssertEqual(restored.conversations.first?.messages.filter(\.belongsInHistory), Array(messages.prefix(2)))
+        }
+        XCTAssertEqual(exported.state.conversations, [topic])
+    }
+
     func testAnImportUsesTheImportMessage() throws {
         let (store, _) = try store()
         try store.save(SavedState())
