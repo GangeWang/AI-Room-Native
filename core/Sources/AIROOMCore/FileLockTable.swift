@@ -30,13 +30,14 @@ public enum WorktreePath {
 
     /// A worktree-relative path to the same file for both locking and committing.
     public static func resolveInside(_ path: String, root: URL, files: FileManager = .default) -> String? {
-        resolve(root.path, hops: 0, files: files).flatMap { resolveInside(path, base: $0, files: files) }
+        func landing(_ path: String) -> String? { resolve(path, hops: 0, files: files) }
+        return landing(root.path).flatMap { resolveInside(path, base: $0, landing: landing) }
     }
 
     /// `base` is where the root lands, so that many paths can share one lookup.
-    static func resolveInside(_ path: String, base: String, files: FileManager = .default) -> String? {
+    static func resolveInside(_ path: String, base: String, landing: (String) -> String?) -> String? {
         guard let normalized = normalize(path) else { return nil }
-        guard let target = resolve(PathRules.current.join(base, normalized), hops: 0, files: files),
+        guard let target = landing(PathRules.current.join(base, normalized)),
               let relative = PathRules.current.relative(target, to: base) else { return nil }
         return normalize(relative) == relative ? relative : nil
     }
@@ -83,8 +84,8 @@ public enum WorktreePath {
 /// lock. A link made after a claim can change where a path lands, so every
 /// check compares against where each held path lands now as well as where it
 /// landed when it was claimed.
-// Unchecked only for `files`: FileManager's link lookups are thread-safe, and
-// the table itself is a value type.
+// Unchecked only for `landing`: FileManager's link lookups and the Win32 calls
+// are thread-safe, and the table itself is a value type.
 public struct FileLockTable: Equatable, @unchecked Sendable {
     private struct Hold: Equatable, Sendable {
         /// Where the claim landed when it was made.
@@ -104,12 +105,17 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
     }
 
     private let root: URL
-    private let files: FileManager
+    private let landing: (String) -> String?
     private var holds: [String: Hold] = [:]
 
     public init(root: URL, files: FileManager = .default) {
+        self.init(root: root) { WorktreePath.resolve($0, hops: 0, files: files) }
+    }
+
+    /// `landing` says where an absolute path leads, which means asking the disk.
+    init(root: URL, landing: @escaping (String) -> String?) {
         self.root = root
-        self.files = files
+        self.landing = landing
     }
 
     public static func == (lhs: FileLockTable, rhs: FileLockTable) -> Bool {
@@ -117,18 +123,18 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
     }
 
     public mutating func claim(_ paths: [String], for task: UUID) -> ClaimResult {
-        let base = WorktreePath.resolve(root.path, hops: 0, files: files)
+        let base = landing(root.path)
         var wanted: [(key: String, path: String, requested: String)] = []
         var invalid: [String] = []
         for raw in paths {
             guard let base, let requested = WorktreePath.normalize(raw),
-                  let path = WorktreePath.resolveInside(requested, base: base, files: files) else { invalid.append(raw); continue }
+                  let path = WorktreePath.resolveInside(requested, base: base, landing: landing) else { invalid.append(raw); continue }
             let key = WorktreePath.lockKey(path)
             if !wanted.contains(where: { $0.key == key }) { wanted.append((key, path, requested)) }
         }
         if !invalid.isEmpty { return .invalid(invalid) }
         // Where each hold lands is looked up once, not again for every wanted path.
-        var covered = holds.values.map { (hold: $0, keys: landings(of: $0, base: base)) }
+        let covered = holds.values.map { (hold: $0, keys: landings(of: $0, base: base)) }
         var busy: [String: UUID] = [:]
         for item in wanted {
             for (hold, keys) in covered where hold.task != task && keys.contains(item.key) { busy[hold.path] = hold.task }
@@ -139,9 +145,9 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
             if let own = holds[item.key] ?? covered.filter({ $0.keys.contains(item.key) }).map(\.hold).min(by: { $0.path < $1.path }) {
                 granted.append(own.path)
             } else {
-                let hold = Hold(path: item.path, requested: item.requested, task: task)
-                holds[item.key] = hold
-                covered.append((hold, landings(of: hold, base: base)))
+                // No two wanted paths land on one file, so a new hold covers none
+                // of the others and is not looked up again.
+                holds[item.key] = Hold(path: item.path, requested: item.requested, task: task)
                 granted.append(item.path)
             }
         }
@@ -156,8 +162,9 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
     }
 
     public func holders(of path: String) -> Set<UUID> {
-        guard let resolved = WorktreePath.resolveInside(path, root: root, files: files) else { return [] }
-        return Set(holding(WorktreePath.lockKey(resolved)).map(\.task))
+        guard let base = landing(root.path),
+              let resolved = WorktreePath.resolveInside(path, base: base, landing: landing) else { return [] }
+        return Set(holding(WorktreePath.lockKey(resolved), base: base).map(\.task))
     }
 
     public func paths(heldBy task: UUID) -> [String] {
@@ -181,9 +188,9 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
         if !exact.isEmpty {
             matches = exact
         } else {
-            guard let resolved = WorktreePath.resolveInside(requested, root: root, files: files) else { return false }
+            guard let base = landing(root.path),
+                  let resolved = WorktreePath.resolveInside(requested, base: base, landing: landing) else { return false }
             let key = WorktreePath.lockKey(resolved)
-            let base = WorktreePath.resolve(root.path, hops: 0, files: files)
             matches = mine.filter { landings(of: $0.value, base: base).contains(key) }
         }
         guard matches.count == 1, let key = matches.keys.first else { return false }
@@ -192,15 +199,18 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
     }
 
     /// The holds that cover the file with this key, by where they landed then or land now.
-    private func holding(_ key: String) -> [Hold] {
-        let base = WorktreePath.resolve(root.path, hops: 0, files: files)
-        return holds.values.filter { landings(of: $0, base: base).contains(key) }
+    private func holding(_ key: String, base: String) -> [Hold] {
+        holds.values.filter { landings(of: $0, base: base).contains(key) }
     }
 
     private func landings(of hold: Hold, base: String?) -> Set<String> {
         var keys: Set<String> = [WorktreePath.lockKey(hold.path)]
-        for path in [hold.path, hold.requested] {
-            if let base, let now = WorktreePath.resolveInside(path, base: base, files: files) { keys.insert(WorktreePath.lockKey(now)) }
+        // Without a link on the way both are one spelling, and one lookup answers for
+        // it. The bytes decide: for Swift, names that differ only in how an accent is
+        // composed are equal, but on NTFS and ext4 one can be a link to the other.
+        let isOneSpelling = hold.path.utf8.elementsEqual(hold.requested.utf8)
+        for path in isOneSpelling ? [hold.path] : [hold.path, hold.requested] {
+            if let base, let now = WorktreePath.resolveInside(path, base: base, landing: landing) { keys.insert(WorktreePath.lockKey(now)) }
         }
         return keys
     }
