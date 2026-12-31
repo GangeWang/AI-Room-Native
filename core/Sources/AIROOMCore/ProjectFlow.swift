@@ -655,7 +655,7 @@ public final class ProjectWorkspace {
 
     /// The round's copy remembers which tasks are in it. The saved state can be older than the merge, and a task
     /// that ran again on top of its own work would do everything twice.
-    private func mergeMark(_ task: UUID, round: UUID) -> URL {
+    func mergeMark(_ task: UUID, round: UUID) -> URL {
         rounds.stageDirectory(round).appendingPathComponent("merged", isDirectory: true).appendingPathComponent(task.uuidString)
     }
 

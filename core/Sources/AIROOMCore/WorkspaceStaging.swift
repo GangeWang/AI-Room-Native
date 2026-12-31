@@ -40,7 +40,7 @@ public final class WorkspaceStaging {
     public let maximumBytes: Int64
     /// Content the owner released into copies despite the content check.
     public let releases: ReleasedFiles
-    private let copies: WorkspaceCopies
+    let copies: WorkspaceCopies
     private let shortNames: Bool
 
     public convenience init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024,
@@ -128,6 +128,14 @@ public final class WorkspaceStaging {
                              maximumBytes: maximumBytes, withheld: &withheld, copies: copies, checkCancellation: checkCancellation)
     }
 
+    /// Report sizes for recovery only. No over-budget inventory is returned to a copier.
+    func measure(_ directory: URL, file: @escaping (String, URL, Int64) throws -> Void) throws {
+        try requireDirectory(directory)
+        var withheld: [WithheldFile] = []
+        _ = try Self.walk(directory, ignoreSensitive: false, releases: releases, maximumFiles: maximumFiles,
+                          maximumBytes: maximumBytes, withheld: &withheld, copies: copies, measure: file)
+    }
+
     /// Appends what a copy of `original` leaves out, so members don't take a missing file
     /// for a clean one (or "add" a file over it).
     public static func promptWithWithheldFiles(_ prompt: String, folder original: String) async -> String {
@@ -161,7 +169,7 @@ public final class WorkspaceStaging {
     /// is a hard error, never silently dropped from a review or a write-back.
     private static func walk(_ directory: URL, ignoreSensitive: Bool, releases: ReleasedFiles, maximumFiles: Int,
                              maximumBytes: Int64, withheld: inout [WithheldFile], copies: WorkspaceCopies,
-                             checkCancellation: () throws -> Void = {}) throws -> [String: URL] {
+                             checkCancellation: () throws -> Void = {}, measure: ((String, URL, Int64) throws -> Void)? = nil) throws -> [String: URL] {
         var files: [String: URL] = [:]
         var total: Int64 = 0
         let root = directory.standardizedFileURL
@@ -206,7 +214,7 @@ public final class WorkspaceStaging {
                           !(PrivacyGuard.digest(of: file).map(releases.contains) ?? false) {
                     throw PrivacyError.blockedPath(relative)
                 }
-                total += Int64(size)
+                if measure == nil { total += Int64(size) }
                 // Swift takes two names that differ only in how an accent is composed
                 // for one key. NTFS and ext4 keep both files, so the owner would be
                 // shown one and write back the other.
@@ -216,10 +224,11 @@ public final class WorkspaceStaging {
                     continue
                 }
                 files[relative] = file
+                if let measure { try measure(relative, file, Int64(size)); continue }
                 if files.count > maximumFiles || total > maximumBytes { throw WorkspaceError.exceedsLimit(relative) }
             }
         }
-        return files
+        return measure == nil ? files : [:]
     }
 
     private func requireDirectory(_ directory: URL) throws {
@@ -393,7 +402,7 @@ public final class WorkspaceStaging {
     /// A task may have started before its siblings finished. Project only
     /// changed paths on the current round, counting replacements just once
     /// and crediting all deletions before checking either limit.
-    private func checkMerge(in folder: URL, edits: [WorkspaceDirectory.Edit]) throws {
+    func checkMerge(in folder: URL, edits: [WorkspaceDirectory.Edit]) throws {
         var combined = try inventory(folder)
         for edit in edits { combined[edit.path] = edit.after }
         var remaining = maximumBytes
@@ -409,6 +418,7 @@ public final class WorkspaceStaging {
     /// Writes into the owner's original folder keep their existing rules.
     private func install(_ edits: [WorkspaceDirectory.Edit], in folder: URL, target: WorkspaceDirectory,
                          journal: URL, round: WorkspaceStaging?, commit: () throws -> Void) throws {
+        let edits = try round == nil ? edits : KeptTaskChanges(journal.deletingLastPathComponent(), copies: copies).needed(edits, in: target)
         try round?.checkMerge(in: folder, edits: edits)
         guard !edits.isEmpty else { return try commit() }
         try target.transact(edits, journal: journal) {
@@ -735,7 +745,7 @@ public final class WorkspaceStaging {
             let edits = try Self.compare(current.before, current.after).map {
                 WorkspaceDirectory.Edit(path: $0.path, before: current.before[$0.path], after: current.after[$0.path])
             }
-            return (current.target, edits)
+            return (current.target, try KeptTaskChanges(marker.deletingLastPathComponent(), copies: copies).needed(edits, in: current.target))
         }
         _ = try round.inventory(folder)
         return merge

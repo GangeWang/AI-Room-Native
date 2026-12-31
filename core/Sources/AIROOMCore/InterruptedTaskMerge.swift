@@ -13,6 +13,54 @@ struct InterruptedTaskMerge {
         }
         let destination: String
         let edits: [Change]
+        var kept: KeptTaskChanges.Note?
+
+        /// Legacy projects used full UUIDs. Only the data root may have
+        /// changed. Compare the recorded strings, never open a logged path.
+        /// Rebase both attempts before comparing their overlapping entries.
+        func local(to work: URL, stage: URL) -> Record? {
+            if edits.isEmpty { return self }
+            let unchanged = destination.utf8.elementsEqual(work.path.utf8)
+            let project = stage.deletingLastPathComponent().deletingLastPathComponent()
+            let round = work.deletingLastPathComponent()
+            let ids = [project, round, stage].map(\.lastPathComponent)
+            guard ids.allSatisfy({ UUID(uuidString: $0)?.uuidString == $0 }),
+                  project.deletingLastPathComponent().lastPathComponent == "flows",
+                  stage.deletingLastPathComponent().lastPathComponent == "tasks",
+                  work.path.utf8.elementsEqual((project.path + "/rounds/" + ids[1] + "/work").utf8)
+            else { return unchanged ? self : nil }
+            let suffix = "/flows/" + ids[0] + "/rounds/" + ids[1] + "/work"
+            guard destination.utf8.suffix(suffix.utf8.count).elementsEqual(suffix.utf8),
+                  PathRules.posix.isAbsolute(destination) || PathRules.windows.isAbsolute(destination),
+                  !destination.split(separator: "/").contains(where: { $0 == "." || $0 == ".." })
+            else { return nil }
+            let prefix = String(destination.dropLast(suffix.count))
+            let former = prefix + "/flows/" + ids[0] + "/tasks/" + ids[2]
+            // Foundation on macOS can give /tmp or /var for the destination
+            // and the /private spelling when enumerating sources in the same
+            // transaction. Never follow arbitrary links in an old path.
+            func spelling(_ name: String) -> String {
+                if name.hasPrefix("/private/tmp/") || name.hasPrefix("/private/var/") {
+                    return String(name.dropFirst("/private".count))
+                }
+                return name
+            }
+            var mapped = [Change]()
+            for edit in edits {
+                let path = edit.path
+                guard WorktreePath.normalize(path)?.utf8.elementsEqual(path.utf8) == true,
+                      !edit.before.isEmpty || !edit.after.isEmpty else { return nil }
+                func source(_ value: String, _ copy: String) -> String? {
+                    if value.isEmpty { return "" }
+                    let tail = "/" + copy + "/" + path
+                    guard spelling(value).utf8.elementsEqual(spelling(former + tail).utf8) else { return nil }
+                    return stage.path + tail
+                }
+                guard let before = source(edit.before, "baseline"), let after = source(edit.after, "work") else { return nil }
+                mapped.append(Change(path: path, before: before, after: after))
+            }
+            return Record(destination: work.path, edits: mapped)
+        }
 
         func indexed(at marker: URL) throws -> [Data: Change] {
             var recorded = [Data: Change]()
@@ -54,13 +102,10 @@ struct InterruptedTaskMerge {
             let snapshot = try DeskRecovery.journalSnapshot(url)
             self.url = url
             revision = snapshot.revision
-            // Forward progress uses the current copies. A truncated log, a legacy
-            // {} or a log from another location cannot authorize a reverse edit.
-            // A retired marker grants no edits, so it survives moving the copies.
+            // Forward progress does not require proof of ownership. Reverse
+            // edits need a matching journal and a separate content check.
             let decoded = try? JSONDecoder().decode(Record.self, from: snapshot.data)
-            record = decoded.flatMap { log in
-                log.edits.isEmpty || log.destination.utf8.elementsEqual(destination.path.utf8) ? log : nil
-            }
+            record = decoded?.local(to: destination, stage: url.deletingLastPathComponent())
         }
 
         func check() throws {
@@ -150,20 +195,31 @@ struct InterruptedTaskMerge {
     private let task: UUID
     private let marker: URL
     private let revision: DeskRecovery.JournalRevision
+    private var kept: KeptTaskChanges.Note?
 
     static func unwind(task: UUID, marker: URL, destination: URL,
                        changes: () throws -> (WorkspaceDirectory, [WorkspaceDirectory.Edit])) throws -> Self {
         let journal = try Journal(marker, destination: destination)
         if journal.record?.edits.isEmpty == true {
-            return Self(task: task, marker: marker, revision: journal.revision)
+            return Self(task: task, marker: marker, revision: journal.revision, kept: journal.record?.kept)
         }
         let (target, edits) = try changes()
         let undo = try target.recoveryEdits(edits)
+        try authorize(undo, record: journal.record, marker: marker)
+        try journal.check()
+        try target.recover(undo)
+        // Retire the authorization even if the first write never reached disk.
+        // A sibling may now independently make an identical change.
+        let retired = try journal.replacing(with: Record(destination: destination.path, edits: []))
+        return Self(task: task, marker: marker, revision: retired)
+    }
+
+    private static func authorize(_ undo: [WorkspaceDirectory.Edit], record: Record?, marker: URL) throws {
         let stage = marker.deletingLastPathComponent()
         if !undo.isEmpty, try TransactionFiles().entry(at: stage.appendingPathComponent(preserved)) != nil {
             throw WorkspaceError.recoveryRequired(marker.path)
         }
-        let recorded = try undo.isEmpty ? [:] : journal.record?.indexed(at: marker) ?? [:]
+        let recorded = try undo.isEmpty ? [:] : record?.indexed(at: marker) ?? [:]
         // Directory enumeration may give /private/var where the stage used /var.
         // Compare only the two spellings supplied by the app, never resolve a logged path.
         func matches(_ value: String, _ file: URL?, in copy: String, path: String) -> Bool {
@@ -179,12 +235,83 @@ struct InterruptedTaskMerge {
                 throw WorkspaceError.recoveryRequired(marker.path)
             }
         }
-        try journal.check()
-        try target.recover(undo)
-        // Retire the authorization even if the first write never reached disk.
-        // A sibling may now independently make an identical change.
-        let retired = try journal.replacing(with: Record(destination: destination.path, edits: []))
-        return Self(task: task, marker: marker, revision: retired)
+    }
+
+    /// The read-only counterpart of prepareRetry. A question cannot consume
+    /// either journal. If two attempts refer to the same sources we can
+    /// still use ordinary automatic recovery.
+    struct Pending: Equatable {
+        let stage: URL
+        let work: URL
+        let revisions: [DeskRecovery.JournalRevision?]
+        let automatic: Bool
+
+        static func isRetired(stage: URL, work: URL) throws -> Bool {
+            let marker = stage.appendingPathComponent("interrupted.json")
+            let files = TransactionFiles()
+            guard try files.entry(at: stage.appendingPathComponent("write-back.json")) == nil,
+                  try files.entry(at: marker) != nil else { return false }
+            return try Journal(marker, destination: work).record?.edits.isEmpty == true
+        }
+
+        static func inspect(stage: URL, work: URL, undo: [WorkspaceDirectory.Edit]) throws -> Pending? {
+            func load(_ name: String) throws -> Journal? {
+                let file = stage.appendingPathComponent(name)
+                guard try TransactionFiles().entry(at: file) != nil else { return nil }
+                return try Journal(file, destination: work)
+            }
+            let first = try load("interrupted.json"), second = try load("write-back.json")
+            guard let one = first ?? second else { throw WorkspaceError.invalidPhase }
+            if one.record?.edits.isEmpty == true && second == nil { return nil }
+            var combined = one.record
+            if first != nil, let second {
+                guard one.record?.edits.isEmpty != true, second.record?.edits.isEmpty != true else {
+                    throw WorkspaceError.recoveryRequired(one.url.path)
+                }
+                combined = try? combined.flatMap { a in try second.record.map { try a.combining($0, at: one.url) } }
+            }
+            let automatic: Bool
+            do {
+                try authorize(undo, record: combined, marker: one.url)
+                automatic = true
+            } catch WorkspaceError.recoveryRequired { automatic = false }
+            return Pending(stage: stage, work: work, revisions: [first?.revision, second?.revision], automatic: automatic)
+        }
+
+        /// The owner has reviewed a frozen copy of the ambiguous files.
+        /// Publish the retired marker only after all selected edits finish.
+        func settle(copies: WorkspaceCopies, keeping: [WorkspaceDirectory.Edit]?, apply: () throws -> Void) throws {
+            guard !automatic else { throw WorkspaceError.invalidPhase }
+            let marker = stage.appendingPathComponent("interrupted.json")
+            let other = stage.appendingPathComponent("write-back.json")
+            for (file, expected) in zip([marker, other], revisions) {
+                if let expected {
+                    guard try DeskRecovery.journalSnapshot(file).revision == expected else { throw WorkspaceError.invalidPhase }
+                } else if try TransactionFiles().entry(at: file) != nil { throw WorkspaceError.invalidPhase }
+            }
+            try prepareRetry(in: stage, destination: work, copies: copies)
+            let active = try Journal(marker, destination: work)
+            let kept = try keeping.map { try KeptTaskChanges(stage, copies: copies).confirmation($0) }
+            try apply()
+            guard try TransactionFiles().entry(at: other) == nil else { throw WorkspaceError.invalidPhase }
+            // One publication commits both decisions. A crash before this
+            // point must not leave an active Keep if the owner next undoes.
+            _ = try active.replacing(with: Record(destination: work.path, edits: [], kept: kept))
+        }
+    }
+
+    /// The owner may have to set aside part of what they kept before
+    /// continuing. Store the expected reduction before touching those files.
+    /// A partial reduction is distinguished by the live round contents.
+    static func reducing(in stage: URL, work: URL, edits: [WorkspaceDirectory.Edit], copies: WorkspaceCopies) throws {
+        let marker = stage.appendingPathComponent("interrupted.json")
+        guard try TransactionFiles().entry(at: marker) != nil else { return }
+        let current = try Journal(marker, destination: work)
+        guard var record = current.record, record.edits.isEmpty, var kept = record.kept else { return }
+        let selection = KeptTaskChanges(stage, copies: copies)
+        guard try selection.reducing(edits, from: &kept) else { return }
+        record.kept = kept
+        _ = try current.replacing(with: record)
     }
 
     /// The archive must remember the copy and the delivered prefix first.
@@ -194,6 +321,86 @@ struct InterruptedTaskMerge {
               try DeskRecovery.journalSnapshot(marker).revision == revision else {
             throw WorkspaceError.recoveryRequired(marker.path)
         }
+        if let kept {
+            try KeptTaskChanges(marker.deletingLastPathComponent(), copies: tasks.copies).record(kept)
+            guard try DeskRecovery.journalSnapshot(marker).revision == revision else { throw WorkspaceError.invalidPhase }
+        }
         try TransactionFiles().unlinkIfPresent(marker)
+    }
+}
+
+/// The owner kept the installed part of an ambiguous task. This note can
+/// only omit a redundant write. It never changes the expected original or
+/// authorizes replacing a sibling's file. It expires with the task copy.
+struct KeptTaskChanges {
+    struct Note: Codable {
+        let paths: [Data: Data]
+        var reduced: [Data: Data] = [:]
+    }
+    private let file: URL
+    private let copies: WorkspaceCopies
+
+    init(_ stage: URL, copies: WorkspaceCopies) {
+        self.file = stage.appendingPathComponent("kept-changes.json")
+        self.copies = copies
+    }
+
+    private func version(_ url: URL?) throws -> Data {
+        guard let url else { return Data() } // An explicitly kept deletion.
+        let content = try RecoveryIntegrity(snapshots: copies.snapshots).digest(url)
+        #if os(Windows)
+        return try content + RecoveryIntegrity.undoDetails(url)
+        #else
+        return content
+        #endif
+    }
+
+    /// Capture the same versions the owner was shown, before the interrupted
+    /// marker is retired. No path from the note is ever used to access a file.
+    func confirmation(_ undo: [WorkspaceDirectory.Edit]) throws -> Note {
+        var paths: [Data: Data] = [:]
+        for edit in undo { paths[Data(edit.path.utf8)] = try version(edit.before) }
+        return Note(paths: paths)
+    }
+
+    func reducing(_ edits: [WorkspaceDirectory.Edit], from note: inout Note) throws -> Bool {
+        var changed = false
+        for edit in edits {
+            let key = Data(edit.path.utf8)
+            guard let kept = note.paths[key], try version(edit.before) == kept else { continue }
+            note.reduced[key] = try version(edit.after)
+            changed = true
+        }
+        return changed
+    }
+
+    func record(_ note: Note) throws {
+        let temp = file.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        let data = try JSONEncoder().encode(note)
+        try WorkspaceDirectory.writeJournal(data, to: temp)
+        do { try FilePublication.publish(temp, to: file) }
+        catch { try? TransactionFiles().unlinkIfPresent(temp); throw error }
+        guard try WorkspaceDirectory.readRegularFile(file).data == data else { throw WorkspaceError.invalidPhase }
+    }
+
+    func needed(_ edits: [WorkspaceDirectory.Edit], in target: WorkspaceDirectory) throws -> [WorkspaceDirectory.Edit] {
+        guard try TransactionFiles().entry(at: file) != nil else { return edits }
+        let data = try WorkspaceDirectory.readRegularFile(file).data
+        let note = try JSONDecoder().decode(Note.self, from: data)
+        return try edits.filter { edit in
+            let key = Data(edit.path.utf8)
+            guard let kept = note.paths[key] else { return true }
+            let same = try version(edit.after) == kept
+            if same, try target.holds(edit.after, at: edit.path) { return false }
+            // An absent addition or reverted change now looks exactly like
+            // the old baseline. Only an explicit reduction can explain it.
+            if try target.holds(edit.before, at: edit.path) {
+                guard try note.reduced[key] == version(edit.before) else {
+                    throw WorkspaceError.conflict([edit.path])
+                }
+                return !same
+            }
+            return true
+        }
     }
 }

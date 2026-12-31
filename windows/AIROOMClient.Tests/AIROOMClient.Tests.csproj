@@ -25,6 +25,7 @@
     <Compile Include="..\AIROOMDesktop\Controls\RoundtableDrafts.cs" Link="RoundtableDrafts.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectDraftBook.cs" Link="ProjectDraftBook.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\RoundReopening.cs" Link="RoundReopening.cs" />
+    <Compile Include="..\AIROOMDesktop\Pages\Projects\RoundLimit.cs" Link="RoundLimit.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\PlanRequest.cs" Link="PlanRequest.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectWritePrompt.cs" Link="ProjectWritePrompt.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectWriteText.cs" Link="ProjectWriteText.cs" />
