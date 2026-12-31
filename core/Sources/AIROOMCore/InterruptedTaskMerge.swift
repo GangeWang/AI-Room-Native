@@ -357,7 +357,7 @@ struct InterruptedTaskMerge {
                 // The copies are still untouched. Do not stall a ready sibling
                 // or discard a pending edit to manufacture space in the base.
                 if keepWaiting { return }
-                guard let onOverlap else { throw overlap.limit }
+                guard let onOverlap else { throw overlap.cause }
                 try tasks.requireNoWriteBack(task)
                 guard try Journal(marker, destination: destination).revision == expected else {
                     throw WorkspaceError.invalidPhase
@@ -381,7 +381,7 @@ struct InterruptedTaskMerge {
 struct KeptTaskChanges {
     struct Overlap: Error {
         let paths: [String]
-        let limit: WorkspaceError
+        let cause: WorkspaceError
     }
 
     struct Note: Codable {
@@ -508,11 +508,20 @@ struct KeptTaskChanges {
                 }
                 do { try tasks.checkMerge(in: base, edits: replacements) }
                 catch WorkspaceError.exceedsLimit(let path) where !overlaps.isEmpty {
-                    throw Overlap(paths: overlaps, limit: .exceedsLimit(path))
+                    throw Overlap(paths: overlaps, cause: .exceedsLimit(path))
                 }
             }
         }
         if !sync.isEmpty { try tasks.checkMerge(in: draft, edits: sync) }
+        #if os(Windows)
+        // A reduction must not silently transfer or discard the draft's
+        // download stream. Route it to the same explicit retry as an
+        // overlapping deletion, before even the baseline has been touched.
+        let incompatible = try sync.filter { try changesMetadata($0, draft: true) }.map(\.path)
+        if !incompatible.isEmpty {
+            throw Overlap(paths: incompatible, cause: .conflict(incompatible))
+        }
+        #endif
         // Publish the two expected versions before either copy changes.
         // A restart must not mistake the remaining old draft for a new file.
         if effective.paths.count != note.paths.count { try expand(effective) }
@@ -523,6 +532,14 @@ struct KeptTaskChanges {
         try update(sync, in: draft, note: effective, draft: true)
         try checkpoint(.workSaved)
     }
+
+    #if os(Windows)
+    private func changesMetadata(_ edit: WorkspaceDirectory.Edit, draft: Bool) throws -> Bool {
+        if draft, let before = edit.before, let after = edit.after,
+           try RecoveryIntegrity.undoDetails(before) != RecoveryIntegrity.undoDetails(after) { return true }
+        return false
+    }
+    #endif
 
     private func update(_ edits: [WorkspaceDirectory.Edit], in folder: URL, note: Note, draft: Bool,
                         afterDecreases: () throws -> Void = {}) throws {
@@ -550,8 +567,7 @@ struct KeptTaskChanges {
             // An existing baseline describes the starting bytes for the next
             // diff. ReplaceFile keeps that file's own streams. The member's
             // draft, in contrast, must not lose a mark or gain another one.
-            if draft, let before = edit.before, let after = edit.after,
-               try RecoveryIntegrity.undoDetails(before) != RecoveryIntegrity.undoDetails(after) {
+            if try changesMetadata(edit, draft: draft) {
                 throw WorkspaceError.conflict([edit.path])
             }
             #endif

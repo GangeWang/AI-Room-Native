@@ -243,7 +243,9 @@ final class WindowsKeptFileTests: ProjectFlowBenchCase {
         XCTAssertTrue(try changes.reducing([edit], from: &note))
         XCTAssertThrowsError(try changes.align(note, task: task, tasks: ws.tasks, round: target,
                                               expand: { _ in XCTFail("Unexpected additional reduction") }, checkpoint: { _ in })) {
-            guard case WorkspaceError.conflict(let paths) = $0 else { return XCTFail("Unexpected error \($0)") }
+            guard let overlap = $0 as? KeptTaskChanges.Overlap, case .conflict(let paths) = overlap.cause
+            else { return XCTFail("Unexpected error \($0)") }
+            XCTAssertEqual(overlap.paths, ["sample.txt"])
             XCTAssertEqual(paths, ["sample.txt"])
         }
         XCTAssertEqual(try TransactionFiles().entry(at: draft), identity)
@@ -257,7 +259,7 @@ final class WindowsKeptFileTests: ProjectFlowBenchCase {
 }
 
 /// Query NTFS directly. Failure to read a stream is distinct from its absence.
-private struct KeptFileDetails: Sendable {
+struct KeptFileDetails: Sendable {
     let mark: Data?
     let flags: DWORD
 
