@@ -44,13 +44,20 @@ final class CommandRoomDeliveryTests: XCTestCase {
         private var armed = false
         private var waiting = false
         private var remoteReads = 0
+        private var running = 0
+        private var last: (command: [String], end: ContinuousClock.Instant) = ([], .now)
 
         init(_ stage: Stage) { self.stage = stage }
         func arm() { lock.withLock { armed = true } }
         var isWaiting: Bool { lock.withLock { waiting } }
+        var lastCommand: [String] { lock.withLock { last.command } }
+        /// For how long no Git command has been running.
+        var idle: Duration { lock.withLock { running > 0 ? .zero : last.end.duration(to: .now) } }
 
         func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
             let shouldPause = lock.withLock {
+                running += 1
+                last.command = arguments
                 guard armed, !waiting else { return false }
                 if arguments.contains("get-url") { remoteReads += 1 }
                 return switch stage {
@@ -59,10 +66,11 @@ final class CommandRoomDeliveryTests: XCTestCase {
                 case .afterPush: arguments.contains("push")
                 }
             }
+            defer { lock.withLock { running -= 1; last.end = .now } }
             let result = try git.run(arguments, in: directory, input: input, environment: environment)
             if shouldPause {
                 lock.withLock { waiting = true }
-                _ = proceed.wait(timeout: .now() + 5)
+                proceed.wait()
             }
             return result
         }
@@ -953,7 +961,7 @@ final class CommandRoomDeliveryTests: XCTestCase {
             let gate = DeliveryGate(stage)
             let prs = StandInPullRequests()
             let moved = Moved()
-            let delivery = CommandRoomDelivery(git: gate, pullRequests: prs)
+            let delivery = CommandRoomDelivery(worktree: CommandWorktree(git: gate), git: gate, pullRequests: prs)
             let approved = try await delivery.plan(for: room, workspace: workspace)
             gate.arm()
             let operation = Task {
@@ -961,9 +969,16 @@ final class CommandRoomDeliveryTests: XCTestCase {
                                            openPullRequest: true, title: "Notes", body: "", english: true,
                                            moveAside: { moved.urls.append($0) })
             }
-            let deadline = ContinuousClock.now + .seconds(5)
-            while !gate.isWaiting, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertTrue(gate.isWaiting)
+            defer { operation.cancel(); gate.proceed.signal() }
+            // The delivery runs several Git commands to get here. On a busy computer a single fetch can take longer
+            // than five seconds. `GitProcessRunner` ends one that hangs, so only the time without any counts here.
+            while !gate.isWaiting {
+                guard gate.idle < .seconds(5) else {
+                    XCTFail("never: \(stage), last command: git \(gate.lastCommand)")
+                    throw CancellationError()
+                }
+                try await Task.sleep(for: .milliseconds(10))
+            }
             operation.cancel()
             gate.proceed.signal()
             if stage == .beforeBranch {
