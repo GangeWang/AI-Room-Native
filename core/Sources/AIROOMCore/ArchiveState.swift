@@ -84,6 +84,14 @@ public final class ArchiveState: SavedStateHolding {
         return memoryOnly ? .memoryOnly : .unavailable
     }
     public let persistence: LocalStateStore?
+    /// Nil means inspection failed. Do not report a clean archive in that case.
+    package private(set) var pendingAttachmentRepair: Bool? = false {
+        willSet { if newValue != pendingAttachmentRepair { changes.send() } }
+    }
+
+    func refreshAttachmentRepair(using store: LocalStateStore) {
+        pendingAttachmentRepair = try? store.hasPendingAttachmentRepair()
+    }
     /// Independent of write eligibility. Only a successful write of the live
     /// archive (or accepting a new archive) makes it safe to forget this failure.
     public private(set) var lastSaveFailed = false {
@@ -153,7 +161,11 @@ public final class ArchiveState: SavedStateHolding {
         Task.detached(priority: .userInitiated) {
             let result: Result<SavedState, Error> = persistence.map { store in Result { try store.load() } }
                 ?? .failure(WorkspaceError.missing("Application Support/AIROOMNative"))
-            await didLoad(result)
+            let pending: Bool? = persistence.map { try? $0.hasPendingAttachmentRepair() } ?? false
+            await MainActor.run {
+                self.pendingAttachmentRepair = pending
+                didLoad(result)
+            }
         }
     }
 

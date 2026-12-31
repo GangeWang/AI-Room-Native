@@ -337,12 +337,31 @@ struct MaterialTransaction {
         try files.children(of: root).filter { $0.lastPathComponent.hasPrefix(".material-") }
     }
 
+    struct Unpublished: Error {}
+
+    func hasTransferredRepair() throws -> Bool {
+        let items = try stages()
+        for folder in items {
+            do { _ = try receipt(folder) }
+            catch let moved as Transferred {
+                if try !approved(moved, in: items) { return true }
+            }
+        }
+        return false
+    }
+
     /// An account can open without serving uncommitted replacement bytes.
     /// This also covers callers which open the store just to fetch a picture.
     func checkAccess(to id: UUID) throws {
         let items = try stages()
         for folder in items {
-            do { _ = try receipt(folder) }
+            do {
+                guard let manifest = try receipt(folder), manifest.attachments.contains(id) else { continue }
+                // A crashed writer may leave installed bytes before publication.
+                // Only recovery or publication may make that ID available again.
+                let state = folder.appendingPathComponent(manifest.encrypted ? "state.aesgcm" : "state.json")
+                if try inspect(state) != nil { throw Unpublished() }
+            }
             catch let moved as Transferred {
                 if moved.ids.contains(id), try !approved(moved, in: items) { throw moved }
             }

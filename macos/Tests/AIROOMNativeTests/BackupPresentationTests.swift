@@ -25,6 +25,76 @@ final class BackupPresentationTests: XCTestCase {
         return (archive, status, backups)
     }
 
+    func testRepairNoticeDistinguishesAnUnknownStatusFromAPendingRepair() throws {
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let words = BackupPresentation(language: language)
+            XCTAssertNil(words.attachmentRepairNotice(false))
+            let unknown = try XCTUnwrap(words.attachmentRepairNotice(nil))
+            let pending = try XCTUnwrap(words.attachmentRepairNotice(true))
+            XCTAssertTrue(unknown.contains(language == .english ? "Could not check" : "無法確認"))
+            XCTAssertTrue(pending.contains(language == .english ? "temporarily unavailable" : "暫時無法開啟"))
+            XCTAssertTrue(pending.contains(language == .english ? "Data & Backup" : "資料與備份"))
+            XCTAssertTrue(pending.contains(language == .english ? "complete password-protected export" : "完整密碼匯出檔"))
+            XCTAssertTrue(pending.contains(language == .english ? "Keep the original data" : "保留原資料"))
+            XCTAssertTrue(pending.contains(language == .english ? "Local backups do not include attachments" : "本機備份不含附件"))
+            XCTAssertNotEqual(unknown, pending)
+        }
+    }
+
+    func testArchiveNoticePersistsThroughBackupAndDisappearsAfterReimportAndReopen() async throws {
+        let device = TestStateProtector()
+        let copy = root.appendingPathComponent("copy")
+        let store = try LocalStateStore(root: copy, protector: device)
+        let state = SavedState(settings: NativeSettings(language: .english, userName: "Usable"))
+        let id = UUID(), replacement = Data("private picture".utf8)
+        try store.save(state)
+        try store.storeAttachment(replacement, id: id)
+        let source = root.appendingPathComponent("source")
+        let old = try LocalStateStore(root: source, protector: device)
+        try old.save(state)
+        try old.storeAttachment(replacement, id: id)
+        try Data("damaged".utf8).write(to: source.appendingPathComponent("attachments/\(id).aesgcm"))
+        // Copy the actual unfinished repair before publication. Interrupt
+        // the source so it rolls back without touching the copied receipt.
+        let attempt = try LocalStateStore(root: source, protector: device, publish: { from, to in
+            let stage = from.deletingLastPathComponent()
+            if stage.lastPathComponent.hasPrefix(".material-") {
+                try FileManager.default.copyItem(at: stage, to: copy.appendingPathComponent(stage.lastPathComponent))
+                throw CancellationError()
+            }
+            try FileManager.default.moveItem(at: from, to: to)
+        }, setFilePermissions: { _ in })
+        let complete = PortableExport(state: state, attachments: [id.uuidString: replacement])
+        XCTAssertThrowsError(try attempt.importPortable(complete)) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+        func start() async throws -> WorkbenchModel {
+            let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: FakeCLIRunner([:]))
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !model.lifecycle.host.isLoaded {
+                guard ContinuousClock.now < deadline else { throw CancellationError() }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            return model
+        }
+        let model = try await start()
+        let archive = model.archiveStore
+        XCTAssertEqual(archive.storage, .saved)
+        XCTAssertEqual(archive.archive.settings.userName, "Usable")
+        let warning = try XCTUnwrap(archive.attachmentRepairNotice)
+        XCTAssertTrue(warning.contains("temporarily unavailable"))
+        XCTAssertFalse(warning.contains(id.uuidString))
+        XCTAssertFalse(warning.contains("private picture"))
+        model.backup()
+        XCTAssertTrue(try XCTUnwrap(model.status.message).contains("Backup saved"))
+        XCTAssertEqual(archive.attachmentRepairNotice, warning)
+        model.preferences.setLanguage(.zhTW)
+        XCTAssertTrue(try XCTUnwrap(archive.attachmentRepairNotice).contains("完整密碼匯出檔"))
+        model.importPortable(complete)
+        XCTAssertNil(archive.attachmentRepairNotice)
+        XCTAssertEqual(try store.loadAttachment(id: id), replacement)
+        let reopened = try await start()
+        XCTAssertNil(reopened.archiveStore.attachmentRepairNotice)
+    }
+
     func testRepairedAttachmentNoticeKeepsTheOriginalLanguageAndFullLocation() throws {
         let store = try LocalStateStore(root: root, protector: TestStateProtector())
         let (archive, status, backups) = make(store)

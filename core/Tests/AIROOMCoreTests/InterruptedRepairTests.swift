@@ -75,7 +75,16 @@ final class InterruptedRepairTests: XCTestCase {
         try retain(stage)
         try transaction.install(id, from: stage)
         try transaction.install(added, from: stage)
-        XCTAssertEqual(try store(root).loadAttachment(id: id), incoming)
+        let active = try store(root)
+        XCTAssertFalse(try active.hasPendingAttachmentRepair())
+        for value in [id, added] {
+            XCTAssertThrowsError(try active.loadAttachment(id: value)) {
+                XCTAssertTrue($0 is MaterialTransaction.Unpublished)
+            }
+            XCTAssertThrowsError(try active.storeAttachment(Data([7]), id: value)) {
+                XCTAssertTrue($0 is MaterialTransaction.Unpublished)
+            }
+        }
         try checkRollback(stage, old)
     }
 

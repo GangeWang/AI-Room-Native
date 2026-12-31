@@ -29,6 +29,9 @@ final class ArchiveStore: ObservableObject {
     var archive: SavedState { state.archive }
     var storageAvailable: Bool { state.storageAvailable }
     var storage: StorageStatus { state.storage }
+    var attachmentRepairNotice: String? {
+        BackupPresentation(language: archive.settings.language).attachmentRepairNotice(state.pendingAttachmentRepair)
+    }
     var canEdit: Bool { state.canEdit }
     var persistence: LocalStateStore? { state.persistence }
 

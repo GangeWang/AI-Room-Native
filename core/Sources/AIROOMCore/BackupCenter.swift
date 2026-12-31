@@ -80,6 +80,7 @@ import Foundation
             let previousLanguage = state.archive.settings.language
             drafts.discard()
             state.archive = restored
+            state.refreshAttachmentRepair(using: store)
             state.storageAvailable = true
             host.reloadCommands()
             store.prepareWorkspace()

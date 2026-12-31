@@ -6,6 +6,18 @@ package struct BackupPresentation: BilingualPresentation {
     package let language: InterfaceLanguage
     package init(language: InterfaceLanguage) { self.language = language }
 
+    /// Stays visible independently of the latest operation's success or error.
+    /// Neither a receipt path nor any attachment name belongs in this notice.
+    package func attachmentRepairNotice(_ pending: Bool?) -> String? {
+        guard let pending else {
+            return pick("無法確認附件修復狀態。請保留原資料，確認檔案和讀取權限後重新開啟。",
+                        "Could not check attachment repairs. Keep the original data, check the files and read permissions, then reopen the app.")
+        }
+        guard pending else { return nil }
+        return pick("搬移資料前的附件修復尚未完成，部分圖片和附件暫時無法開啟。本機備份不含附件。請保留原資料，到「設定與連接」→「資料與備份」→「從匯出檔匯入」，重新匯入含所有受影響附件的完整密碼匯出檔。",
+                    "An interrupted repair left some pictures and attachments temporarily unavailable. Local backups do not include attachments. Keep the original data. Use Settings & Connections → Data & Backup → Import to reimport a complete password-protected export with all affected attachments.")
+    }
+
     package func saveFailure(_ error: any Error) -> String {
         let summary = LocalizedUI.text("無法儲存本機對話紀錄", language: language)
         return "\(summary): \(failure(error))"

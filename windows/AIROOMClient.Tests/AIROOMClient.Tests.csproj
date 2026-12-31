@@ -22,6 +22,8 @@
     <Compile Include="..\AIROOMDesktop\Backend\PickerSelection.cs" Link="PickerSelection.cs" />
     <Compile Include="..\AIROOMDesktop\Backend\ExplorerSelection.cs" Link="ExplorerSelection.cs" />
     <Compile Include="..\AIROOMDesktop\Log.cs" Link="Log.cs" />
+    <Compile Include="..\AIROOMDesktop\Backend\ArtStore.cs" Link="ArtStore.cs" />
+    <Compile Include="..\AIROOMDesktop\Shell\SidebarAvatars.cs" Link="SidebarAvatars.cs" />
     <Compile Include="..\AIROOMDesktop\Controls\RoundtableDrafts.cs" Link="RoundtableDrafts.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectDraftBook.cs" Link="ProjectDraftBook.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\RoundReopening.cs" Link="RoundReopening.cs" />

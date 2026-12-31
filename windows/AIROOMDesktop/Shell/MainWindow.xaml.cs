@@ -113,7 +113,8 @@ public sealed partial class MainWindow : Window
     {
         if (!station.Shell.IsCurrent) return;
         var english = T.English;
-        if (sidebar.Update()) quickNavigation.UpdateChoices();
+        var repair = station.Shell.Value<string>("attachmentRepairNotice");
+        if (sidebar.Update(repair)) quickNavigation.UpdateChoices();
         // A rename must not navigate away from the current editor.
         if (shown is SidebarTarget.Member member && AppTitleBar.Subtitle != sidebar.TitleOf(member))
             AppTitleBar.Subtitle = sidebar.TitleOf(member);
@@ -125,6 +126,9 @@ public sealed partial class MainWindow : Window
             if (shown is { } place) Show(place);
         }
         ShowStorage(station.Shell.Value<string>("storage"));
+        // Transient success or error messages must not replace this warning.
+        AttachmentRepair.Message = repair ?? "";
+        AttachmentRepair.IsOpen = !string.IsNullOrEmpty(repair);
         if (shown is null && station.IsOpen)
         {
             Open(new SidebarTarget.Route("home"));
