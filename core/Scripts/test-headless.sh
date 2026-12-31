@@ -23,8 +23,8 @@ for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostT
              FakeCLIRunner TestProgram CLIPlatformTests AccountProbeTests \
              CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests DeskFolderSwitchTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandLockPublicationTests CommandWorktreeTests \
-             QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
-             StateRestorerTests ManualBackupDraftTests MemberRosterActionsTests UpdateRemindersTests DeskUndoCleanupTests \
+             QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests DeskUndoCleanupTests \
+             StateRestorerTests ManualBackupDraftTests MemberRosterActionsTests UpdateRemindersTests \
              ProjectMergeLimitTests ProjectReportCompatibilityTests ProjectModifiedRoundTests \
              ProjectFlowTests RoundReportTests PlanChangeRetryTests ProjectWritingHandoffTests ProjectFlowCoordinatorTests \
              ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests \
