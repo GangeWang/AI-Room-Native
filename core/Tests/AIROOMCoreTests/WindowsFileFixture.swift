@@ -186,6 +186,14 @@ enum WindowsFileFixture {
         }
     }
 
+    /// The seconds this thread has worked itself, in user and kernel mode.
+    /// Waiting for a busy computer does not count.
+    static func threadTime() throws -> TimeInterval {
+        var created = FILETIME(), exited = FILETIME(), kernel = FILETIME(), user = FILETIME()
+        try check(GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user))
+        return [kernel, user].reduce(0) { $0 + Double(UInt64($1.dwHighDateTime) << 32 | UInt64($1.dwLowDateTime)) / 10_000_000 }
+    }
+
     private static func open(_ url: URL, share: DWORD) throws -> HANDLE {
         let handle = url.path.withCString(encodedAs: UTF16.self) {
             CreateFileW($0, DWORD(GENERIC_READ), share, nil, DWORD(OPEN_EXISTING),
