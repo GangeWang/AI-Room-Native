@@ -195,13 +195,14 @@ struct InterruptedTaskMerge {
     private let task: UUID
     private let marker: URL
     private let revision: DeskRecovery.JournalRevision
+    private let destination: URL
     private var kept: KeptTaskChanges.Note?
 
     static func unwind(task: UUID, marker: URL, destination: URL,
                        changes: () throws -> (WorkspaceDirectory, [WorkspaceDirectory.Edit])) throws -> Self {
         let journal = try Journal(marker, destination: destination)
         if journal.record?.edits.isEmpty == true {
-            return Self(task: task, marker: marker, revision: journal.revision, kept: journal.record?.kept)
+            return Self(task: task, marker: marker, revision: journal.revision, destination: destination, kept: journal.record?.kept)
         }
         let (target, edits) = try changes()
         let undo = try target.recoveryEdits(edits)
@@ -211,7 +212,7 @@ struct InterruptedTaskMerge {
         // Retire the authorization even if the first write never reached disk.
         // A sibling may now independently make an identical change.
         let retired = try journal.replacing(with: Record(destination: destination.path, edits: []))
-        return Self(task: task, marker: marker, revision: retired)
+        return Self(task: task, marker: marker, revision: retired, destination: destination)
     }
 
     private static func authorize(_ undo: [WorkspaceDirectory.Edit], record: Record?, marker: URL) throws {
@@ -314,34 +315,42 @@ struct InterruptedTaskMerge {
         _ = try current.replacing(with: record)
     }
 
+    enum Alignment { case baselineSaved, workSaved }
+
     /// The archive must remember the copy and the delivered prefix first.
-    func finish(in tasks: WorkspaceStaging) throws {
+    func finish(in tasks: WorkspaceStaging, checkpoint: (Alignment) throws -> Void = { _ in }) throws {
         try tasks.requireNoWriteBack(task)
         guard try tasks.checkedDirectory(task).appendingPathComponent("interrupted.json") == marker,
               try DeskRecovery.journalSnapshot(marker).revision == revision else {
             throw WorkspaceError.recoveryRequired(marker.path)
         }
         if let kept {
-            try KeptTaskChanges(marker.deletingLastPathComponent(), copies: tasks.copies).record(kept)
-            guard try DeskRecovery.journalSnapshot(marker).revision == revision else { throw WorkspaceError.invalidPhase }
+            let alignment = KeptTaskChanges(marker.deletingLastPathComponent(), copies: tasks.copies)
+            var expected = revision
+            try alignment.align(kept, task: task, tasks: tasks, round: destination, expand: { updated in
+                let journal = try Journal(marker, destination: destination)
+                guard journal.revision == revision else { throw WorkspaceError.invalidPhase }
+                expected = try journal.replacing(with: Record(destination: destination.path, edits: [], kept: updated))
+            }, checkpoint: checkpoint)
+            try tasks.requireNoWriteBack(task)
+            guard try DeskRecovery.journalSnapshot(marker).revision == expected else { throw WorkspaceError.invalidPhase }
         }
         try TransactionFiles().unlinkIfPresent(marker)
     }
 }
 
-/// The owner kept the installed part of an ambiguous task. This note can
-/// only omit a redundant write. It never changes the expected original or
-/// authorizes replacing a sibling's file. It expires with the task copy.
+/// Establish a new starting point for the kept portion of a task before
+/// resuming it. Never write to the shared round or owner's folder here.
 struct KeptTaskChanges {
     struct Note: Codable {
-        let paths: [Data: Data]
+        var paths: [Data: Data]
         var reduced: [Data: Data] = [:]
     }
-    private let file: URL
+    private let stage: URL
     private let copies: WorkspaceCopies
 
     init(_ stage: URL, copies: WorkspaceCopies) {
-        self.file = stage.appendingPathComponent("kept-changes.json")
+        self.stage = stage
         self.copies = copies
     }
 
@@ -374,33 +383,109 @@ struct KeptTaskChanges {
         return changed
     }
 
-    func record(_ note: Note) throws {
-        let temp = file.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
-        let data = try JSONEncoder().encode(note)
-        try WorkspaceDirectory.writeJournal(data, to: temp)
-        do { try FilePublication.publish(temp, to: file) }
-        catch { try? TransactionFiles().unlinkIfPresent(temp); throw error }
-        guard try WorkspaceDirectory.readRegularFile(file).data == data else { throw WorkspaceError.invalidPhase }
+    /// Replay only paths that were approved. A restart can see either copy
+    /// already updated, but may never promote a new version of the round.
+    func align(_ note: Note, task: UUID, tasks: WorkspaceStaging, round: URL,
+               expand: (Note) throws -> Void, checkpoint: (InterruptedTaskMerge.Alignment) throws -> Void) throws {
+        let base = tasks.baselineDirectory(task), draft = tasks.workingDirectory(task)
+        let before = try tasks.inventory(base), after = try tasks.inventory(draft)
+        let current = try tasks.inventory(round)
+        let candidates = Set(before.keys).union(after.keys).union(current.keys)
+        var replacements: [WorkspaceDirectory.Edit] = []
+        var sync: [WorkspaceDirectory.Edit] = []
+        for path in candidates.sorted() {
+            let key = Data(path.utf8)
+            guard let approved = note.paths[key] else { continue }
+            for files in [before, after, current] {
+                if let i = files.index(forKey: path), !files[i].key.utf8.elementsEqual(path.utf8) {
+                    throw WorkspaceError.unsafeFile(path)
+                }
+            }
+            let desired = try version(current[path])
+            guard desired == approved || desired == note.reduced[key] else {
+                throw WorkspaceError.conflict([path])
+            }
+            if try version(before[path]) != desired {
+                replacements.append(.init(path: path, before: before[path], after: current[path]))
+            }
+            // If a reduction was only partly installed, keep the paths still
+            // present. Never replace a proposal the member has since revised.
+            if desired != approved, try version(after[path]) == approved {
+                sync.append(.init(path: path, before: after[path], after: current[path]))
+            }
+        }
+        // Both projections must fit before the first write. Install decreases
+        // first so even a process exit leaves an inventory we can reopen.
+        var effective = note
+        if !replacements.isEmpty {
+            do { try tasks.checkMerge(in: base, edits: replacements) }
+            catch WorkspaceError.exceedsLimit {
+                // A sibling may have made room in the round by deleting or
+                // shrinking something this task never touched. Carry only
+                // those decreases into both copies, never a pending edit.
+                for path in before.keys.sorted() {
+                    let key = Data(path.utf8)
+                    guard note.paths[key] == nil, let old = before[path], let proposed = after[path] else { continue }
+                    if let now = current[path], try copies.size(of: now) >= copies.size(of: old) { continue }
+                    for files in [after, current] {
+                        if let i = files.index(forKey: path), !files[i].key.utf8.elementsEqual(path.utf8) {
+                            throw WorkspaceError.unsafeFile(path)
+                        }
+                    }
+                    let prior = try version(old)
+                    guard try version(proposed) == prior else { continue }
+                    effective.paths[key] = prior
+                    effective.reduced[key] = try version(current[path])
+                    replacements.append(.init(path: path, before: old, after: current[path]))
+                    sync.append(.init(path: path, before: proposed, after: current[path]))
+                }
+                try tasks.checkMerge(in: base, edits: replacements)
+            }
+        }
+        if !sync.isEmpty { try tasks.checkMerge(in: draft, edits: sync) }
+        // Publish the two expected versions before either copy changes.
+        // A restart must not mistake the remaining old draft for a new file.
+        if effective.paths.count != note.paths.count { try expand(effective) }
+        try update(replacements, in: base, note: effective, draft: false)
+        try checkpoint(.baselineSaved)
+        try update(sync, in: draft, note: effective, draft: true)
+        try checkpoint(.workSaved)
     }
 
-    func needed(_ edits: [WorkspaceDirectory.Edit], in target: WorkspaceDirectory) throws -> [WorkspaceDirectory.Edit] {
-        guard try TransactionFiles().entry(at: file) != nil else { return edits }
-        let data = try WorkspaceDirectory.readRegularFile(file).data
-        let note = try JSONDecoder().decode(Note.self, from: data)
-        return try edits.filter { edit in
+    private func update(_ edits: [WorkspaceDirectory.Edit], in folder: URL, note: Note, draft: Bool) throws {
+        guard !edits.isEmpty else { return }
+        let target = try WorkspaceDirectory(folder, copies: copies)
+        let temp = stage.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try TransactionFiles().createPrivateDirectory(temp)
+        defer { try? copies.remove(temp) }
+        // Keep immutable expected bytes outside both inventories. In particular
+        // a concurrently modified draft must not match itself by file name.
+        let frozen = try target.snapshot(edits, inside: temp, preserveUnchangedPermissions: true,
+                                         preserveReplacementMetadata: true)
+        var smaller: [WorkspaceDirectory.Edit] = [], larger: [WorkspaceDirectory.Edit] = []
+        for edit in frozen {
             let key = Data(edit.path.utf8)
-            guard let kept = note.paths[key] else { return true }
-            let same = try version(edit.after) == kept
-            if same, try target.holds(edit.after, at: edit.path) { return false }
-            // An absent addition or reverted change now looks exactly like
-            // the old baseline. Only an explicit reduction can explain it.
-            if try target.holds(edit.before, at: edit.path) {
-                guard try note.reduced[key] == version(edit.before) else {
-                    throw WorkspaceError.conflict([edit.path])
-                }
-                return !same
+            let planned = try version(edit.after)
+            guard planned == note.paths[key] || planned == note.reduced[key] else {
+                throw WorkspaceError.conflict([edit.path])
             }
-            return true
+            if draft {
+                guard planned == note.reduced[key], try version(edit.before) == note.paths[key]
+                else { throw WorkspaceError.conflict([edit.path]) }
+            }
+            #if os(Windows)
+            // ReplaceFile keeps the existing streams. Do not claim to have
+            // installed a different mark or attribute set via a content edit.
+            if let before = edit.before, let after = edit.after,
+               try RecoveryIntegrity.undoDetails(before) != RecoveryIntegrity.undoDetails(after) {
+                throw WorkspaceError.conflict([edit.path])
+            }
+            #endif
+            let oldSize = try edit.before.map { try copies.size(of: $0) } ?? 0
+            let newSize = try edit.after.map { try copies.size(of: $0) } ?? 0
+            if edit.before != nil, newSize <= oldSize { smaller.append(edit) }
+            else { larger.append(edit) }
         }
+        try target.recover(smaller + larger)
     }
 }

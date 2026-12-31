@@ -44,19 +44,29 @@ struct ProjectLimitRecovery {
     private let flow: ProjectFlow
     private let workspace: ProjectWorkspace
     private let root: URL
+    private let afterBackup: () throws -> Void
     private let files = TransactionFiles()
     private var rounds: WorkspaceStaging { workspace.rounds }
     private var tasks: WorkspaceStaging { workspace.tasks }
 
-    init(flow: ProjectFlow, workspace: ProjectWorkspace, root: URL) {
+    init(flow: ProjectFlow, workspace: ProjectWorkspace, root: URL, afterBackup: @escaping () throws -> Void = {}) {
         self.flow = flow
         self.workspace = workspace
         self.root = root
+        self.afterBackup = afterBackup
     }
 
     private struct Proposal {
         let state: RoundLimitReview.Assessment
         let edits: [Edit]
+    }
+
+    /// Match normal merge recovery. An incomplete receipt proves nothing,
+    /// but an unsafe or unreadable entry must still stop the operation.
+    private func hasReceipt(_ task: UUID, round: UUID) throws -> Bool {
+        let mark = workspace.mergeMark(task, round: round)
+        guard try files.entry(at: mark) != nil else { return false }
+        return try FlowMergeReceipt(data: WorkspaceDirectory.readRegularFile(mark).data) != nil
     }
 
     private func interrupted(_ task: UUID, round: UUID, work: URL) throws
@@ -65,21 +75,15 @@ struct ProjectLimitRecovery {
         guard tasks.wasInterrupted(task) else { return nil }
         // A receipt can outlive the process that published it. Its journal
         // might still exist; there is then no unfinished work to withdraw.
-        let mark = workspace.mergeMark(task, round: round)
-        if try files.entry(at: mark) != nil {
-            guard try FlowMergeReceipt(data: WorkspaceDirectory.readRegularFile(mark).data) != nil
-            else { throw WorkspaceError.invalidPhase }
-            return nil
-        }
+        if try hasReceipt(task, round: round) { return nil }
         guard tasks.isComplete(task) else { throw WorkspaceError.missing(stage.path) }
         if try InterruptedTaskMerge.Pending.isRetired(stage: stage, work: work) { return nil }
         let target = try WorkspaceDirectory(tasks.validatedWriteFolder(work), copies: tasks.copies)
         let before = try tasks.inventory(tasks.baselineDirectory(task))
         let after = try tasks.inventory(tasks.workingDirectory(task))
-        let changes = try WorkspaceStaging.compare(before, after).map {
+        let edits = try WorkspaceStaging.compare(before, after).map {
             Edit(path: $0.path, before: before[$0.path], after: after[$0.path])
         }
-        let edits = try KeptTaskChanges(stage, copies: tasks.copies).needed(changes, in: target)
         do {
             try rounds.checkMerge(in: work, edits: edits)
             return nil
@@ -193,6 +197,7 @@ struct ProjectLimitRecovery {
                   indices.allSatisfy(offer.edits.indices.contains) else { throw WorkspaceError.invalidPhase }
             selected = indices.sorted().map { offer.edits[$0] }
             saved = try preserve(offer, edits: selected, in: review.backup)
+            try afterBackup()
         }
         guard try proposal()?.state == offer.state else { throw WorkspaceError.invalidPhase }
         let target = try WorkspaceDirectory(offer.state.work, copies: rounds.copies)
@@ -207,7 +212,7 @@ struct ProjectLimitRecovery {
         } else {
             guard let round = flow.activeRound, let plan = flow.plan else { throw WorkspaceError.invalidPhase }
             for task in plan.tasks(in: round) where task.status != .done && tasks.wasInterrupted(task.id) {
-                guard try files.entry(at: workspace.mergeMark(task.id, round: round.id)) == nil else { continue }
+                if try hasReceipt(task.id, round: round.id) { continue }
                 try InterruptedTaskMerge.reducing(in: tasks.checkedDirectory(task.id), work: offer.state.work,
                                                   edits: selected, copies: tasks.copies)
             }

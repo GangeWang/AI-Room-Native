@@ -418,7 +418,6 @@ public final class WorkspaceStaging {
     /// Writes into the owner's original folder keep their existing rules.
     private func install(_ edits: [WorkspaceDirectory.Edit], in folder: URL, target: WorkspaceDirectory,
                          journal: URL, round: WorkspaceStaging?, commit: () throws -> Void) throws {
-        let edits = try round == nil ? edits : KeptTaskChanges(journal.deletingLastPathComponent(), copies: copies).needed(edits, in: target)
         try round?.checkMerge(in: folder, edits: edits)
         guard !edits.isEmpty else { return try commit() }
         try target.transact(edits, journal: journal) {
@@ -745,7 +744,7 @@ public final class WorkspaceStaging {
             let edits = try Self.compare(current.before, current.after).map {
                 WorkspaceDirectory.Edit(path: $0.path, before: current.before[$0.path], after: current.after[$0.path])
             }
-            return (current.target, try KeptTaskChanges(marker.deletingLastPathComponent(), copies: copies).needed(edits, in: current.target))
+            return (current.target, edits)
         }
         _ = try round.inventory(folder)
         return merge
