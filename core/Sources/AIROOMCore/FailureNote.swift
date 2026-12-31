@@ -53,7 +53,7 @@ package enum FailureNote: String, NoteTemplate {
 
     // Attachments and PDF pages.
     case transferredAttachments = "這份資料搬移前有附件匯入尚未完成。請保留原資料，使用包含所有受影響附件的完整密碼匯出檔重新匯入。"
-    case unpublishedAttachment = "附件尚未完成匯入，暫時無法使用。請重新開啟 AI Room，等候復原完成後再試。"
+    case unpublishedAttachment = "本機附件尚未復原，部分檔案暫時無法使用。請保留資料夾和備份，關閉占用檔案的程式，確認寫入權限及可用空間後重新開啟 AI Room。若仍無法復原，請保留原檔並尋求協助。"
     case attachmentFolderRedirected = "附件資料夾是連結或不是一般資料夾。請先保留原檔，再將附件搬回資料目錄下的 attachments 資料夾。"
     case fileUnsupported = "不支援的檔案類型：%@（可附圖片、PDF 或文字檔）"
     case fileNotText = "不支援的檔案類型：%@（這位成員只收文字檔）"

@@ -18,6 +18,7 @@ final class ArchiveStore: ObservableObject {
             status.message = BackupPresentation(language: language).saveFailure(error)
         })
         memberImages = MemberImageCache(state: state)
+        memberImages.onAvailable = { [weak self] in self?.objectWillChange.send() }
         stateSubscription = state.observeWillChange { [weak self] in self?.objectWillChange.send() }
         // Chosen colors and names reach every view.
         state.onMembersChange = { saved in

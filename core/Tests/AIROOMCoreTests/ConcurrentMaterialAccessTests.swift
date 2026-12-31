@@ -49,8 +49,8 @@ final class ConcurrentMaterialAccessTests: XCTestCase {
                            "The second operation returned while the first was paused.", file: file, line: line)
         }
 
-        func result() throws -> Result<Value, Error> {
-            guard finished.wait(timeout: .now() + 10) == .success, let value = lock.withLock({ outcome })
+        func result(within timeout: TimeInterval = 10) throws -> Result<Value, Error> {
+            guard finished.wait(timeout: .now() + timeout) == .success, let value = lock.withLock({ outcome })
             else { throw Timeout.finish }
             return value
         }
@@ -178,6 +178,80 @@ final class ConcurrentMaterialAccessTests: XCTestCase {
         XCTAssertEqual(live.1, expected, line: line)
         XCTAssertEqual(live.2, f.stable, line: line)
     }
+
+    func testPreviewReturnsBusyDuringPublicationThenReadsTheCommittedAttachment() throws {
+        let f = fixture, pause = Pause()
+        let writer = Call { try f.repairing(pause, at: .publishing) }
+        do {
+            defer { pause.resume() }
+            try pause.waitForEntry()
+            let preview = Call { try f.store().previewAttachment(id: f.id) }
+            XCTAssertEqual(try preview.result(within: 2).get(), .busy)
+        }
+        XCTAssertEqual(try writer.result().get(), "after")
+        XCTAssertEqual(try f.store().previewAttachment(id: f.id), .ready(f.replacement))
+        XCTAssertEqual(try f.store().previewAttachment(id: UUID()), .unavailable)
+    }
+
+    func testPreviewCannotReadAQuarantinedCopyOrTreatItAsAContentionRetry() throws {
+        let f = fixture
+        try f.leaveCopiedRepair()
+        let store = try f.store()
+        XCTAssertEqual(store.previewAttachment(id: f.id), .unavailable)
+        XCTAssertEqual(store.previewAttachment(id: f.other), .ready(f.stable))
+        XCTAssertEqual(try store.pendingAttachmentRepairs(), AttachmentRepairs(transferred: true))
+    }
+
+    func testReentryAcrossStoresIsRejectedWhileAnotherRootIsIndependentAndExitReleasesOwnership() throws {
+        let f = fixture
+        let call = Call {
+            let other = try LocalStateStore(root: f.root.appendingPathComponent("separate"), protector: BackupTestProtector())
+            let store = try f.store()
+            let transaction = MaterialTransaction(root: f.root)
+            enum Stop: Error { case done }
+            do {
+                try transaction.locked {
+                    for operation in [
+                        { try store.save(f.state("recursive")) },
+                        { _ = try store.loadAttachment(id: f.other) },
+                        { _ = try store.backup() }
+                    ] {
+                        XCTAssertThrowsError(try operation()) { error in
+                            guard case TransactionFiles.AccessError.reentrant = error else {
+                                return XCTFail("Unexpected reentry error: \(error)")
+                            }
+                        }
+                    }
+                    XCTAssertEqual(store.previewAttachment(id: f.other), .busy)
+                    try other.save(f.state("separate"))
+                    XCTAssertEqual(try other.load().settings.userName, "separate")
+                    throw Stop.done
+                }
+            } catch Stop.done {}
+            XCTAssertEqual(try store.load().settings.userName, "before")
+            try store.save(f.state("saved"))
+            return try store.load().settings.userName
+        }
+        XCTAssertEqual(try call.result().get(), "saved")
+    }
+
+    #if !os(Windows)
+    func testReentryThroughAnAliasUsesTheOpenDirectoryIdentity() throws {
+        let f = fixture
+        let result = Call {
+            let alias = f.root.appendingPathComponent("alias")
+            try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: f.root)
+            return try MaterialTransaction(root: f.root).locked {
+                try MaterialTransaction(root: alias).locked { true }
+            }
+        }
+        XCTAssertThrowsError(try result.result().get()) { error in
+            guard case TransactionFiles.AccessError.reentrant = error else {
+                return XCTFail("Unexpected alias result: \(error)")
+            }
+        }
+    }
+    #endif
 
     func testReadWaitsForRepairBeforeOpeningTheOldDamagedFile() throws {
         let f = fixture

@@ -34,11 +34,7 @@ final class StateOnlyRecoveryTests: XCTestCase {
         #endif
     }
 
-    private func withOrphan(_ check: (LocalStateStore) throws -> Void) throws {
-        try disk.createPrivateDirectory(root)
-        defer { try? disk.removeDirectory(root) }
-        let local = try store(at: root)
-        try local.save(state("current"))
+    private func addOrphan() throws -> URL {
         try disk.createPrivateDirectory(attachment.deletingLastPathComponent())
         let transaction = MaterialTransaction(root: root)
         let folder = try transaction.begin(ids: [id], encrypted: true)
@@ -46,6 +42,16 @@ final class StateOnlyRecoveryTests: XCTestCase {
         try staged.save(state("never published"))
         try staged.storeAttachment(Data([7]), id: id)
         try transaction.install(id, from: folder)
+        return folder
+    }
+
+    private func withOrphan(_ check: (LocalStateStore) throws -> Void) throws {
+        try disk.createPrivateDirectory(root)
+        defer { try? disk.removeDirectory(root) }
+        let local = try store(at: root)
+        try local.save(state("current"))
+        let folder = try addOrphan()
+        let transaction = MaterialTransaction(root: root)
         let original = try XCTUnwrap(disk.entry(at: attachment))
         let bytes = try disk.read(attachment)
         try blockRemoval(true)
@@ -100,6 +106,161 @@ final class StateOnlyRecoveryTests: XCTestCase {
             XCTAssertEqual(value.settings.userName, expected)
             XCTAssertEqual(try store(at: root).load().settings.userName, expected)
         }
+    }
+
+    private func interruptedArchive() throws -> ArchiveState {
+        let local = try store(at: root)
+        let host = ArchiveState(persistence: local, runner: FakeCLIRunner([:]))
+        let lounge = TeamRoom(title: "Synthetic", participants: [.codex])
+        host.acceptLoadedState(SavedState(rooms: [lounge]))
+        try host.saveArchive()
+        _ = try addOrphan()
+        try blockRemoval(true)
+        return host
+    }
+
+    private func cleanup() {
+        try? blockRemoval(false)
+        try? disk.removeDirectory(root)
+    }
+
+    private func finish(_ running: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while running(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(running())
+    }
+
+    func testRoundtableRollbackWarningClearsOnlyAfterAdoptionAndPublication() async throws {
+        defer { cleanup() }
+        let host = try interruptedArchive()
+        let local = try XCTUnwrap(host.persistence)
+        let activity = ActivityState()
+        let table = RoundtableEngine(state: host, deliberation: RecordingDeliberation(),
+                                     services: RoundtableServices(runner: ScriptedRunner(), workspace: root, activity: activity))
+        let bytes = Data("fresh".utf8)
+        let file = ChatAttachment(fileName: "new.txt", kind: .text, mediaType: "text/plain", byteCount: bytes.count)
+        func open() -> UUID? {
+            table.open(title: "Review", kind: .review, material: "Text", attachments: [], members: [.claude, .codex],
+                       lead: .claude, peerReview: false, pickedFiles: [PickedMaterial(attachment: file, data: bytes)])
+        }
+        XCTAssertNil(open())
+        XCTAssertEqual(host.pendingAttachmentRepair, AttachmentRepairs(local: true))
+        XCTAssertTrue(host.archive.roundtableTopics.isEmpty)
+        XCTAssertNil(try disk.entry(at: attachment.deletingLastPathComponent().appendingPathComponent("\(file.id).aesgcm")))
+        try blockRemoval(false)
+        var adopted = 0
+        let listener = host.observeWillChange {
+            guard table.isRunning else { return }
+            adopted += 1
+            if adopted == 1 {
+                XCTAssertEqual(host.archive.roundtableTopics.first?.attachments.first?.id, file.id)
+                XCTAssertEqual(try? local.loadAttachment(id: file.id), bytes)
+                host.afterMaterialTransaction(rollbackFailed: true)
+            }
+        }
+        XCTAssertNotNil(open())
+        XCTAssertEqual(adopted, 1)
+        XCTAssertEqual(host.pendingAttachmentRepair, AttachmentRepairs())
+        XCTAssertNil(try disk.entry(at: attachment))
+        withExtendedLifetime(listener) {}
+        table.stop()
+        try await finish { table.isRunning }
+    }
+
+    func testImageRollbackWarningClearsOnlyAfterAdoptionAndPublication() async throws {
+        defer { cleanup() }
+        let host = try interruptedArchive()
+        let local = try XCTUnwrap(host.persistence)
+        let activity = ActivityState()
+        let images = ImageGenerationEngine(state: host, services: ImageGenerationServices(
+            runner: ScriptedRunner(), workspace: root, activity: activity))
+        let url = root.appendingPathComponent("tea.png")
+        let bytes = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2UAAAAASUVORK5CYII="))
+        try bytes.write(to: url)
+        let pick = try XCTUnwrap(images.pickReference(url))
+        let room = try XCTUnwrap(host.archive.rooms.first)
+        var starts = 0
+        func submit() -> Bool {
+            images.submitImage(request: "Tea", references: [pick], in: room.id) { starts += 1 }
+        }
+        XCTAssertFalse(submit())
+        XCTAssertEqual(starts, 0)
+        XCTAssertEqual(host.pendingAttachmentRepair, AttachmentRepairs(local: true))
+        XCTAssertTrue(host.archive.rooms[0].entries.isEmpty)
+        XCTAssertFalse(try local.attachmentIDs().contains(pick.image.attachment.id))
+        try blockRemoval(false)
+        var adopted = false
+        let listener = host.observeWillChange {
+            guard activity.roomRunning else { return }
+            adopted = true
+            XCTAssertEqual(host.archive.rooms[0].entries.first?.images.first?.id, pick.image.id)
+            XCTAssertEqual(try? local.loadAttachment(id: pick.image.attachment.id), bytes)
+        }
+        XCTAssertTrue(submit())
+        XCTAssertTrue(adopted)
+        XCTAssertEqual(starts, 1)
+        XCTAssertEqual(host.pendingAttachmentRepair, AttachmentRepairs())
+        XCTAssertNil(try disk.entry(at: attachment))
+        withExtendedLifetime(listener) {}
+        images.stop()
+        try await finish { activity.roomRunning }
+    }
+
+    func testExportRefreshesTheWarningOnFailureAndAfterRecovery() throws {
+        defer { cleanup() }
+        let host = try interruptedArchive()
+        let center = BackupCenter(state: host, drafts: ChatDraftBook(state: host) { _ in ("", []) }) { _ in }
+        let output = root.appendingPathComponent("result.airoomexport")
+        XCTAssertFalse(center.exportPortable(to: output, password: "fixture-only"))
+        XCTAssertEqual(host.pendingAttachmentRepair, AttachmentRepairs(local: true))
+        XCTAssertNil(try disk.entry(at: output))
+        try blockRemoval(false)
+        XCTAssertTrue(center.exportPortable(to: output, password: "fixture-only"))
+        XCTAssertEqual(host.pendingAttachmentRepair, AttachmentRepairs())
+        XCTAssertNil(try disk.entry(at: attachment))
+    }
+
+    func testBackupOnlyClearsTheWarningWhenMigrationActuallyRecovers() throws {
+        defer { cleanup() }
+        let host = try interruptedArchive()
+        let center = BackupCenter(state: host, drafts: ChatDraftBook(state: host) { _ in ("", []) }) { _ in }
+        let local = try XCTUnwrap(host.persistence)
+        host.refreshAttachmentRepair(using: local)
+        try blockRemoval(false)
+        center.backup()
+        XCTAssertEqual(host.pendingAttachmentRepair, AttachmentRepairs(local: true))
+        XCTAssertNotNil(try disk.entry(at: attachment))
+        try disk.writeNew(JSONEncoder().encode(host.archive), to: root.appendingPathComponent("state.json"))
+        try disk.unlinkIfPresent(live)
+        center.backup()
+        XCTAssertEqual(host.pendingAttachmentRepair, AttachmentRepairs())
+        XCTAssertNil(try disk.entry(at: attachment))
+        XCTAssertNotNil(try disk.entry(at: live))
+    }
+
+    func testRefreshSkipsCleanAndTransferredOnlyStatesButRetriesUnknownState() throws {
+        final class Probe: SavedStateHolding, AttachmentRepairTracking {
+            let persistence: LocalStateStore?
+            var archive = SavedState()
+            var storageAvailable: Bool { true }
+            var pendingAttachmentRepair: AttachmentRepairs? = AttachmentRepairs()
+            var reads = 0
+            init(_ store: LocalStateStore) { persistence = store }
+            func refreshAttachmentRepair(using store: LocalStateStore) { reads += 1 }
+            func persist() {}
+        }
+        defer { cleanup() }
+        let probe = Probe(try store(at: root))
+        probe.afterMaterialTransaction()
+        probe.pendingAttachmentRepair = AttachmentRepairs(transferred: true)
+        probe.afterMaterialTransaction()
+        XCTAssertEqual(probe.reads, 0)
+        probe.pendingAttachmentRepair = nil
+        probe.afterMaterialTransaction()
+        XCTAssertEqual(probe.reads, 1)
+        probe.pendingAttachmentRepair = AttachmentRepairs()
+        probe.afterMaterialTransaction(rollbackFailed: true)
+        XCTAssertEqual(probe.reads, 2)
     }
 
     func testBackupRestoresWithLockedNewAttachment() async throws {

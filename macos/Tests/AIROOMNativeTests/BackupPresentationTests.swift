@@ -28,9 +28,9 @@ final class BackupPresentationTests: XCTestCase {
     func testRepairNoticeDistinguishesAnUnknownStatusFromAPendingRepair() throws {
         for language in [InterfaceLanguage.zhTW, .english] {
             let words = BackupPresentation(language: language)
-            XCTAssertNil(words.attachmentRepairNotice(false))
+            XCTAssertNil(words.attachmentRepairNotice(AttachmentRepairs()))
             let unknown = try XCTUnwrap(words.attachmentRepairNotice(nil))
-            let pending = try XCTUnwrap(words.attachmentRepairNotice(true))
+            let pending = try XCTUnwrap(words.attachmentRepairNotice(AttachmentRepairs(transferred: true)))
             XCTAssertTrue(unknown.contains(language == .english ? "Could not check" : "無法確認"))
             XCTAssertTrue(pending.contains(language == .english ? "temporarily unavailable" : "暫時無法開啟"))
             XCTAssertTrue(pending.contains(language == .english ? "Data & Backup" : "資料與備份"))
@@ -38,6 +38,72 @@ final class BackupPresentationTests: XCTestCase {
             XCTAssertTrue(pending.contains(language == .english ? "Keep the original data" : "保留原資料"))
             XCTAssertTrue(pending.contains(language == .english ? "Local backups do not include attachments" : "本機備份不含附件"))
             XCTAssertNotEqual(unknown, pending)
+        }
+    }
+
+    func testLocalRollbackFailureReportsHowToRecoverAndClearsAfterRecovery() async throws {
+        let device = TestStateProtector()
+        let active = try LocalStateStore(root: root, protector: device)
+        let id = UUID(), replacement = Data([42])
+        let file = root.appendingPathComponent("attachments/\(id).aesgcm")
+        let current = SavedState(settings: NativeSettings(language: .english, userName: "Current"))
+        try active.save(current)
+        try active.storeAttachment(Data([8]), id: id)
+        let damaged = Data("damaged attachment".utf8), foreign = Data("external change".utf8)
+        try damaged.write(to: file)
+        let interrupted = try LocalStateStore(root: root, protector: device, publish: { from, to in
+            if from.deletingLastPathComponent().lastPathComponent.hasPrefix(".material-") {
+                // Keep the unrecognized replacement. Rolling back must not
+                // remove it even when it prevents the old file from returning.
+                try FileManager.default.removeItem(at: file)
+                try foreign.write(to: file, options: .withoutOverwriting)
+                throw CocoaError(.fileWriteNoPermission)
+            }
+            try FileManager.default.moveItem(at: from, to: to)
+        }, setFilePermissions: { _ in })
+        let (archive, status, center) = make(interrupted)
+        archive.acceptLoadedState(current)
+        let incoming = PortableExport(state: SavedState(), attachments: [id.uuidString: replacement])
+        center.replace(from: .portable(incoming), using: Host())
+        XCTAssertEqual(try Data(contentsOf: file), foreign)
+        XCTAssertEqual(archive.archive.settings.userName, "Current")
+        XCTAssertEqual(archive.storage, .saved)
+        let notice = try XCTUnwrap(archive.attachmentRepairNotice)
+        XCTAssertTrue(notice.contains("write permissions"))
+        XCTAssertTrue(notice.contains("free space"))
+        XCTAssertTrue(try XCTUnwrap(status.message).contains("write permissions"))
+        XCTAssertFalse(notice.contains("reimport"))
+        XCTAssertFalse(notice.contains(id.uuidString))
+        XCTAssertFalse(notice.contains(root.path))
+        XCTAssertEqual(interrupted.previewAttachment(id: id), .unavailable)
+        let (reopened, _, _) = make(active)
+        let loaded = await withCheckedContinuation { continuation in
+            reopened.state.loadInBackground { result in continuation.resume(returning: result) }
+        }
+        XCTAssertThrowsError(try loaded.get()) { XCTAssertTrue($0 is AttachmentRollbackError) }
+        XCTAssertTrue(try XCTUnwrap(reopened.attachmentRepairNotice).contains("寫入權限"))
+        XCTAssertFalse(reopened.storageAvailable)
+        XCTAssertEqual(try Data(contentsOf: file), foreign)
+        let safe = root.appendingPathComponent("saved-external")
+        try FileManager.default.moveItem(at: file, to: safe)
+        let successful = await withCheckedContinuation { continuation in
+            reopened.state.loadInBackground { result in continuation.resume(returning: result) }
+        }
+        XCTAssertEqual(try successful.get().settings.userName, "Current")
+        XCTAssertNil(reopened.attachmentRepairNotice)
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+        XCTAssertEqual(try Data(contentsOf: safe), foreign)
+    }
+
+    func testLocalAndCopiedRepairsGiveBothInstructionsInEitherLanguage() throws {
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let words = BackupPresentation(language: language)
+            let both = try XCTUnwrap(words.attachmentRepairNotice(AttachmentRepairs(transferred: true, local: true)))
+            XCTAssertTrue(both.contains(language == .english ? "write permissions" : "寫入權限"))
+            XCTAssertTrue(both.contains(language == .english ? "complete password-protected export" : "完整密碼匯出檔"))
+            let notPublished = words.failure(MaterialTransaction.Unpublished())
+            XCTAssertTrue(notPublished.contains(language == .english ? "free space" : "可用空間"))
+            XCTAssertNotEqual(notPublished, words.attachmentRepairNotice(nil))
         }
     }
 

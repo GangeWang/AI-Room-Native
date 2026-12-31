@@ -44,10 +44,28 @@ public enum QuitConfirmation {
     }
 }
 
+/// Only hosts which expose an attachment warning need to rescan receipts.
+@MainActor
+protocol AttachmentRepairTracking: AnyObject {
+    var pendingAttachmentRepair: AttachmentRepairs? { get }
+    func refreshAttachmentRepair(using store: LocalStateStore)
+}
+
+extension SavedStateHolding {
+    /// Call after publication and in-memory adoption. The store's lock has
+    /// been released, so a synchronous observer can safely inspect the files.
+    func afterMaterialTransaction(rollbackFailed: Bool = false) {
+        guard let observer = self as? any AttachmentRepairTracking,
+              rollbackFailed || observer.pendingAttachmentRepair?.local != false,
+              let persistence else { return }
+        observer.refreshAttachmentRepair(using: persistence)
+    }
+}
+
 /// The saved state in memory and its encrypted file: loading, saving, and what a change
 /// to members or released files must reach at once.
 @MainActor
-public final class ArchiveState: SavedStateHolding {
+public final class ArchiveState: SavedStateHolding, AttachmentRepairTracking {
     private let changes = WillChangeObservers()
 
     /// Retain the returned subscription to receive changes before archive or storage updates.
@@ -85,12 +103,17 @@ public final class ArchiveState: SavedStateHolding {
     }
     public let persistence: LocalStateStore?
     /// Nil means inspection failed. Do not report a clean archive in that case.
-    package private(set) var pendingAttachmentRepair: Bool? = false {
+    package private(set) var pendingAttachmentRepair: AttachmentRepairs? = AttachmentRepairs() {
         willSet { if newValue != pendingAttachmentRepair { changes.send() } }
     }
 
+    private var checkingRepairs = false
+
     func refreshAttachmentRepair(using store: LocalStateStore) {
-        pendingAttachmentRepair = try? store.hasPendingAttachmentRepair()
+        guard !checkingRepairs else { return }
+        checkingRepairs = true
+        defer { checkingRepairs = false }
+        pendingAttachmentRepair = try? store.pendingAttachmentRepairs()
     }
     /// Independent of write eligibility. Only a successful write of the live
     /// archive (or accepting a new archive) makes it safe to forget this failure.
@@ -161,7 +184,7 @@ public final class ArchiveState: SavedStateHolding {
         Task.detached(priority: .userInitiated) {
             let result: Result<SavedState, Error> = persistence.map { store in Result { try store.load() } }
                 ?? .failure(WorkspaceError.missing("Application Support/AIROOMNative"))
-            let pending: Bool? = persistence.map { try? $0.hasPendingAttachmentRepair() } ?? false
+            let pending = persistence.map { try? $0.pendingAttachmentRepairs() } ?? AttachmentRepairs()
             await MainActor.run {
                 self.pendingAttachmentRepair = pending
                 didLoad(result)

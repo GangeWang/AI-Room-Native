@@ -211,8 +211,29 @@ public final class LocalStateStore {
     }
 
     public func loadAttachment(id: UUID) throws -> Data {
+        try readAttachment(id: id, waiting: true)
+    }
+
+    /// Rendering may retry a busy archive. Only a successful read can be
+    /// cached. A missing or unpublished file must not start a polling loop.
+    package enum AttachmentPreview: Equatable, Sendable {
+        case busy, unavailable, ready(Data)
+
+        package var data: Data? {
+            if case .ready(let bytes) = self { return bytes }
+            return nil
+        }
+    }
+
+    package func previewAttachment(id: UUID) -> AttachmentPreview {
+        do { return .ready(try readAttachment(id: id, waiting: false)) }
+        catch TransactionFiles.AccessError.busy, TransactionFiles.AccessError.reentrant { return .busy }
+        catch { return .unavailable }
+    }
+
+    private func readAttachment(id: UUID, waiting: Bool) throws -> Data {
         let transaction = MaterialTransaction(root: root)
-        return try transaction.locked {
+        return try transaction.locked(waiting: waiting) {
             try transaction.checkAccess(to: id)
             return try attachments.load(id: id)
         }
@@ -220,10 +241,16 @@ public final class LocalStateStore {
 
     /// Read only the publication receipts. No attachment or user data is
     /// included in the result, even if the state itself cannot be opened.
-    package func hasPendingAttachmentRepair() throws -> Bool {
+    func pendingAttachmentRepairs() throws -> AttachmentRepairs {
         let transaction = MaterialTransaction(root: root)
-        return try transaction.locked { try transaction.hasTransferredRepair() }
+        return try transaction.locked { try transaction.pendingRepairs() }
     }
+
+    /// The existing query describes copied repairs requiring an export.
+    package func hasPendingAttachmentRepair() throws -> Bool {
+        try pendingAttachmentRepairs().transferred
+    }
+
     /// Ids of the attachments stored here (pictures, avatars, files).
     func attachmentIDs() throws -> [UUID] { try attachments.ids() }
 
@@ -442,6 +469,10 @@ public final class LocalStateStore {
 // Keep presentation templates out of the standalone material transaction.
 extension MaterialTransaction.Transferred: LocalizedError {
     var errorDescription: String? { FailureNote.transferredAttachments.text() }
+}
+
+extension AttachmentRollbackError: LocalizedError {
+    var errorDescription: String? { FailureNote.unpublishedAttachment.text() }
 }
 
 extension MaterialTransaction.Unpublished: LocalizedError {
