@@ -25,7 +25,7 @@ for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostT
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandLockPublicationTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests ManualBackupDraftTests MemberRosterActionsTests UpdateRemindersTests \
-             ProjectMergeLimitTests ProjectLimitRecoveryTests ProjectLimitGuardTests ProjectReportCompatibilityTests ProjectModifiedRoundTests \
+             ProjectMergeLimitTests ProjectLimitRecoveryTests ProjectLimitOverlapTests ProjectLimitGuardTests ProjectReportCompatibilityTests ProjectModifiedRoundTests \
              ProjectFlowTests RoundReportTests PlanChangeRetryTests ProjectWritingHandoffTests ProjectFlowCoordinatorTests \
              ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests \
              ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \

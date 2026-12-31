@@ -357,13 +357,19 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                     services.report(.storageUnavailable)
                     return
                 }
-                for merge in recoveredMerges { try merge.finish(in: workspace.tasks) }
+                for merge in recoveredMerges {
+                    try merge.finish(in: workspace.tasks, onOverlap: { [self] task, files in
+                        try preserveOverlappingTask(id, round: round.id, task: task, files: files, in: workspace)
+                    })
+                }
             } else if restored != archive.projectFlows[index].plan {
                 archive.projectFlows[index].plan = restored
                 persist()
             }
             var failures: [UUID: String] = [:]
-            let untouched = archive.projectFlows[index].plan?.tasks(in: round).allSatisfy { $0.status == .pending } == true
+            let untouched = archive.projectFlows[index].plan?.tasks(in: round).allSatisfy {
+                $0.status == .pending && $0.retryOnCurrentRound == nil
+            } == true
             _ = try workspace.roundFolder(round.id, original: archive.projectFlows[index].folder, fresh: untouched)
             if !untouched { _ = try workspace.rounds.inventory(workspace.rounds.workingDirectory(round.id)) }
             await withTaskGroup(of: (UUID, (any Error)?).self) { group in

@@ -41,6 +41,8 @@ final class FlowTaskRunner: ProjectFlowRecords {
             // A new start: what was found in an earlier copy says nothing about this one.
             updateTask(id, taskID) {
                 $0.status = .running; $0.supplementsSent = nil
+                // A later merge on this new copy can never be the backed-up one.
+                if $0.retryOnCurrentRound != nil { $0.retryOnCurrentRound = Data() }
                 $0.returns = 0; $0.findings = ""; $0.openFindings = []; $0.disputes = []
             }
         }
@@ -128,7 +130,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
             updateTask(id, taskID) { $0.status = .failed; $0.failedAt = nil; $0.error = message }
             throw NativeCLIError.processFailed(message)
         }
-        updateTask(id, taskID) { $0.status = .done }
+        updateTask(id, taskID) { $0.status = .done; $0.retryOnCurrentRound = nil }
     }
 
     /// A pass on a partial list cannot approve the task. On the first rejection or unreadable

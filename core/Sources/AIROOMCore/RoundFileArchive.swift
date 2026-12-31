@@ -41,7 +41,7 @@ struct RoundFileArchive {
     }
 
     init(location: URL, project: UUID, round: UUID, task: UUID?, work: URL,
-         edits: [WorkspaceDirectory.Edit], copies: WorkspaceCopies) throws {
+         edits: [WorkspaceDirectory.Edit], copies: WorkspaceCopies, preserveReplacementMetadata: Bool = false) throws {
         let entries = TransactionFiles()
         let parent = location.deletingLastPathComponent()
         if try entries.entry(at: parent) == nil { try entries.createPrivateDirectory(parent) }
@@ -62,7 +62,8 @@ struct RoundFileArchive {
         try entries.writeNew(bytes, to: file)
         let saved = try DeskRecovery.journalSnapshot(file)
         guard saved.data == bytes else { throw WorkspaceError.invalidPhase }
-        let frozen = try target.snapshot(edits, inside: location, preserveUnchangedPermissions: true)
+        let frozen = try target.snapshot(edits, inside: location, preserveUnchangedPermissions: true,
+                                         preserveReplacementMetadata: preserveReplacementMetadata)
         for (edit, copy) in zip(edits, frozen) {
             if let source = edit.after {
                 guard let replacement = copy.after, try WorkspaceDirectory.equal(source, replacement)

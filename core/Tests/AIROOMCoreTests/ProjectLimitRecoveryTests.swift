@@ -281,8 +281,14 @@ extension ProjectLimitRecoveryTests {
         XCTAssertEqual(try read(owner, "a"), "a")
         var saved = try XCTUnwrap(flow().plan)
         let check = FlowMergeRecovery(workspace: ws, round: saved.rounds[0])
+        let waiting = try check.restore(&saved, whole: true)
+        XCTAssertEqual(waiting.count, 1)
+        try XCTUnwrap(waiting.first).finish(in: ws.tasks)
         XCTAssertTrue(try check.restore(&saved, whole: true).isEmpty)
         XCTAssertEqual(saved.tasks[0].status, .failed)
+        XCTAssertTrue(ws.tasks.wasInterrupted(task))
+        XCTAssertEqual(try read(ws.tasks.baselineDirectory(task), "a"), "a+")
+        XCTAssertEqual(try read(ws.tasks.baselineDirectory(task), "b"), "b+")
     }
 
     func testUnknownEvidenceCannotBeAcceptedAfterBackupOrJournalChanges() throws {
@@ -738,13 +744,94 @@ extension ProjectLimitRecoveryTests {
         XCTAssertTrue(fm.fileExists(atPath: folder.appendingPathComponent("interrupted.json").path))
     }
 
-    func testAlignmentRejectsAThirdVersionBeforeRebasing() throws {
+    func testAlignmentUsesConfirmedDraftWhenSiblingHasAlreadyChangedTheRound() throws {
+        let (ws, merge) = try pendingReduction()
+        let work = ws.rounds.workingDirectory(round)
+        try put("sibling", "a", work)
+        try merge.finish(in: ws.tasks)
+        XCTAssertFalse(ws.tasks.wasInterrupted(task))
+        XCTAssertEqual(try read(ws.tasks.baselineDirectory(task), "a"), "a+")
+        XCTAssertEqual(try read(ws.tasks.workingDirectory(task), "a"), "a+")
+        XCTAssertEqual(try ws.tasks.changes(id: task), [FileChange(path: "c", kind: .added)])
+        try ws.mergeTask(task, round: round, supplements: 1)
+        XCTAssertEqual(try read(work, "a"), "sibling")
+        XCTAssertEqual(try read(owner, "a"), "a")
+        try ws.acceptRound(round, original: owner.path, reported: ws.roundChanges(round))
+        XCTAssertEqual(try read(owner, "a"), "sibling")
+    }
+
+    func testAlignmentRejectsTwoUnconfirmedVersionsBeforeRebasing() throws {
         let (ws, merge) = try pendingReduction()
         try put("sibling", "a", ws.rounds.workingDirectory(round))
+        try put("not the approved draft", "a", ws.tasks.workingDirectory(task))
         XCTAssertThrowsError(try merge.finish(in: ws.tasks))
         XCTAssertTrue(ws.tasks.wasInterrupted(task))
         XCTAssertEqual(try read(ws.tasks.baselineDirectory(task), "a"), "a")
         XCTAssertEqual(try read(ws.rounds.workingDirectory(round), "a"), "sibling")
+        XCTAssertEqual(try read(owner, "a"), "a")
+    }
+
+    func testSiblingCanReintroduceASetAsidePathWithoutAnOldAnswerOverwritingIt() throws {
+        let (ws, merge) = try pendingReduction()
+        let work = ws.rounds.workingDirectory(round)
+        try put("new b", "b", work)
+        try merge.finish(in: ws.tasks)
+        try fm.removeItem(at: ws.tasks.workingDirectory(task).appendingPathComponent("c"))
+        try ws.mergeTask(task, round: round, supplements: 1)
+        XCTAssertEqual(try read(work, "b"), "new b")
+        XCTAssertFalse(fm.fileExists(atPath: owner.appendingPathComponent("b").path))
+        try ws.acceptRound(round, original: owner.path, reported: ws.roundChanges(round))
+        XCTAssertEqual(try read(owner, "b"), "new b")
+    }
+
+    func testARecreatedSetAsideFileDoesNotFillTheOldBaselineAgain() throws {
+        try fm.removeItem(at: owner.appendingPathComponent("a"))
+        try put("zzz", "z", owner)
+        let ws = try space(location, files: 5, bytes: 4)
+        let work = try ws.roundFolder(round, original: owner.path)
+        let draft = try ws.taskFolder(task, round: round)
+        try fm.removeItem(at: draft.appendingPathComponent("z"))
+        for folder in [draft, work] { try put("aaa", "a", folder) }
+        // Even after the proposed deletion of z, the untouched sibling
+        // and the new a would require five bytes.
+        try put("pp", "prior", work)
+        try put("{", "write-back.json", ws.tasks.stageDirectory(task))
+        let recovery = handler(ws)
+        let keep = try XCTUnwrap(recovery.review())
+        XCTAssertTrue(keep.uncertain)
+        try recovery.resolve(keep, action: .keep, indices: [])
+        let shrink = try XCTUnwrap(recovery.review())
+        XCTAssertEqual(shrink.items.map(\.path), ["a", "prior"])
+        try recovery.resolve(shrink, action: .reduce, indices: [0, 1])
+        try put("x", "a", work)
+        let next = try space(location, files: 5, bytes: 4)
+        try resume(next).finish(in: next.tasks)
+        XCTAssertEqual(try next.tasks.changes(id: task), [FileChange(path: "z", kind: .deleted)])
+        try next.mergeTask(task, round: round, supplements: 1)
+        XCTAssertEqual(try read(work, "a"), "x")
+        XCTAssertEqual(try read(owner, "z"), "zzz")
+        XCTAssertEqual(try read(shrink.backup, "before-0"), "aaa")
+        try next.acceptRound(round, original: owner.path, reported: next.roundChanges(round))
+        XCTAssertEqual(try read(owner, "a"), "x")
+        XCTAssertFalse(fm.fileExists(atPath: owner.appendingPathComponent("z").path))
+    }
+
+    func testAConfirmedDeletionDoesNotEraseTheFileRecreatedByAnotherTask() throws {
+        let ws = try moved(), recovery = handler(ws)
+        let draft = ws.tasks.workingDirectory(task)
+        let target = ws.rounds.workingDirectory(round)
+        for folder in [draft, target] { try fm.removeItem(at: folder.appendingPathComponent("a")) }
+        try put("y", "y", target)
+        try put("{", "write-back.json", ws.tasks.stageDirectory(task))
+        let review = try XCTUnwrap(recovery.review())
+        try recovery.resolve(review, action: .keep, indices: [])
+        try fm.removeItem(at: target.appendingPathComponent("y"))
+        try put("new a", "a", target)
+        try resume(ws).finish(in: ws.tasks)
+        XCTAssertFalse(fm.fileExists(atPath: ws.tasks.baselineDirectory(task).appendingPathComponent("a").path))
+        try fm.removeItem(at: draft.appendingPathComponent("c"))
+        try ws.mergeTask(task, round: round, supplements: 1)
+        XCTAssertEqual(try read(target, "a"), "new a")
         XCTAssertEqual(try read(owner, "a"), "a")
     }
 
@@ -835,5 +922,67 @@ extension ProjectLimitRecoveryTests {
         XCTAssertEqual(try read(ws.tasks.baselineDirectory(task), "y"), "yyy")
         XCTAssertEqual(try read(draft, "y"), "edited")
         XCTAssertEqual(try read(owner, "y"), "yyy")
+    }
+
+    func testRestartBetweenDecreasesAndIncreasesNeverSeesAnOversizedBaseline() throws {
+        let ws = try siblingFreedRoom(smallerFile: true)
+        let base = ws.tasks.baselineDirectory(task)
+        var interrupted = false
+        XCTAssertThrowsError(try resume(ws).finish(in: ws.tasks) { step in
+            guard step == .baselineReduced else { return }
+            interrupted = true
+            XCTAssertEqual(try self.read(base, "y"), "y")
+            XCTAssertFalse(self.fm.fileExists(atPath: base.appendingPathComponent("a").path))
+            XCTAssertNoThrow(try ws.tasks.inventory(base))
+            throw CancellationError()
+        }) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertTrue(interrupted)
+        XCTAssertTrue(ws.tasks.wasInterrupted(task))
+        let reopened = try space(location, files: 5, bytes: 4)
+        try resume(reopened).finish(in: reopened.tasks)
+        XCTAssertEqual(try reopened.tasks.changes(id: task), [FileChange(path: "z", kind: .deleted)])
+        try reopened.mergeTask(task, round: round, supplements: 1)
+        XCTAssertEqual(try read(owner, "y"), "yyy")
+        try reopened.acceptRound(round, original: owner.path, reported: reopened.roundChanges(round))
+        XCTAssertEqual(try read(owner, "y"), "y")
+        XCTAssertEqual(try read(owner, "a"), "a")
+    }
+}
+
+extension ProjectLimitRecoveryTests {
+    private func reducedOverlappingDeletion() throws -> ProjectWorkspace {
+        try fm.removeItem(at: owner.appendingPathComponent("a"))
+        try put("z", "z", owner)
+        let ws = try space(location, files: 5, bytes: 4)
+        let work = try ws.roundFolder(round, original: owner.path)
+        try put("zzz", "z", work)
+        let draft = try ws.taskFolder(task, round: round)
+        try fm.removeItem(at: draft.appendingPathComponent("z"))
+        for folder in [work, draft] { try put("aaa", "a", folder) }
+        try put("pp", "prior", work)
+        try put("{", "write-back.json", ws.tasks.stageDirectory(task))
+        let recovery = handler(ws)
+        let keep = try XCTUnwrap(recovery.review())
+        XCTAssertTrue(keep.uncertain)
+        try recovery.resolve(keep, action: .keep, indices: [])
+        let shrink = try XCTUnwrap(recovery.review())
+        XCTAssertEqual(shrink.items.map(\.path), ["a", "prior", "z"])
+        try recovery.resolve(shrink, action: .reduce, indices: [1, 2])
+        XCTAssertNil(try recovery.review())
+        return ws
+    }
+
+    func testOtherTasksCanStartWhileAnOverlappingDeletionIsWaiting() throws {
+        let ws = try reducedOverlappingDeletion()
+        var p = try XCTUnwrap(flow().plan)
+        let active = FlowMergeRecovery(workspace: ws, round: p.rounds[0])
+        let waiting = try active.restore(&p, whole: true)
+        for item in waiting { try item.finish(in: ws.tasks) }
+        XCTAssertTrue(ws.tasks.wasInterrupted(task))
+        XCTAssertEqual(p.tasks[0].status, .failed)
+        XCTAssertEqual(try read(ws.tasks.baselineDirectory(task), "z"), "zzz")
+        XCTAssertFalse(fm.fileExists(atPath: ws.tasks.workingDirectory(task).appendingPathComponent("z").path))
+        XCTAssertEqual(try read(ws.rounds.workingDirectory(round), "z"), "z")
+        XCTAssertEqual(try read(owner, "z"), "z")
     }
 }

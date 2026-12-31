@@ -67,6 +67,76 @@ final class RoundLimitConfirmationTests: XCTestCase {
         return try XCTUnwrap(ui.table.view(atColumn: 0, row: row, makeIfNecessary: false) as? RoundLimitCell)
     }
 
+    private func press(_ key: String, code: UInt16, in ui: RoundLimitConfirmation, repeating: Bool = false) throws {
+        XCTAssertTrue(ui.alert.window.firstResponder === ui.table)
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: key == " " ? [] : [.function, .numericPad],
+            timestamp: 0, windowNumber: ui.alert.window.windowNumber, context: nil, characters: key,
+            charactersIgnoringModifiers: key, isARepeat: repeating, keyCode: code))
+        ui.table.keyDown(with: event)
+    }
+
+    private func clickName(_ row: Int, in ui: RoundLimitConfirmation, shift: Bool = false) throws {
+        let cell = try visibleCell(row, in: ui)
+        let label = try XCTUnwrap(cell.textField)
+        let point = label.convert(NSPoint(x: 12, y: label.bounds.midY), to: nil)
+        let window = ui.alert.window
+        let hit = try XCTUnwrap(window.contentView?.hitTest(point))
+        XCTAssertTrue(hit.isDescendant(of: ui.table))
+        XCTAssertFalse(hit === cell.box)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: point, modifierFlags: shift ? .shift : [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        hit.mouseDown(with: event)
+    }
+
+    func testArrowsOnlyMoveTheCursorAndSpaceTogglesJustThatRow() throws {
+        let ui = sample(count: 4_000)
+        for index in 0..<5 { try visibleCell(index, in: ui).box.performClick(nil) }
+        let five = Array(0..<5)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, five)
+        try press("\u{F701}", code: 125, in: ui)
+        XCTAssertEqual(ui.table.selectedRow, 5)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, five)
+        XCTAssertEqual(try visibleCell(5, in: ui).box.state, .off)
+        try press(" ", code: 49, in: ui)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, Array(0...5))
+        try press(" ", code: 49, in: ui, repeating: true)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, Array(0...5))
+        try press("\u{F700}", code: 126, in: ui)
+        XCTAssertEqual(ui.table.selectedRow, 4)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, Array(0...5))
+        try press(" ", code: 49, in: ui)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, [0, 1, 2, 3, 5])
+        XCTAssertEqual(try visibleCell(4, in: ui).box.state, .off)
+        XCTAssertEqual(ui.selectAllButton.state, .mixed)
+        XCTAssertNil(ui.answer(.alertFirstButtonReturn))
+    }
+
+    func testFileNameAndCheckboxEachToggleOnceAndNavigationCannotAuthorizeReduction() throws {
+        let ui = sample(count: 4_000)
+        ui.table.focusVisibleRows()
+        try press("\u{F701}", code: 125, in: ui)
+        XCTAssertNil(ui.answer(.alertSecondButtonReturn))
+        XCTAssertFalse(ui.alert.buttons[1].isEnabled)
+        try clickName(0, in: ui)
+        let first = try visibleCell(0, in: ui)
+        XCTAssertEqual(first.box.accessibilityLabel(), first.textField?.stringValue)
+        XCTAssertEqual(first.box.state, .on)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, [0])
+        try clickName(1, in: ui)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, [0, 1])
+        try clickName(0, in: ui)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, [1])
+        first.box.performClick(nil)
+        XCTAssertEqual(first.box.state, .on)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, [0, 1])
+        try clickName(3_999, in: ui)
+        XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, [0, 1, 3_999])
+        XCTAssertEqual(try visibleCell(0, in: ui).box.state, .on)
+        XCTAssertEqual(try visibleCell(1, in: ui).box.state, .on)
+    }
+
     func testLargeListKeepsSelectionAndOnlyBuildsVisibleRows() throws {
         let long = String(repeating: "目錄/", count: 30)
         let ui = sample(count: 4_000, long: long)
@@ -75,15 +145,14 @@ final class RoundLimitConfirmationTests: XCTestCase {
         XCTAssertTrue(ui.alert.window.initialFirstResponder === ui.alert.buttons[0])
         XCTAssertEqual(table.rows(in: table.visibleRect).location, 0)
         XCTAssertEqual(ui.selectAllButton.title, "全選")
-        XCTAssertTrue(table.allowsMultipleSelection)
-        XCTAssertTrue(table.selectedRowIndexes.isEmpty)
+        XCTAssertTrue(table.checkedRows.isEmpty)
         XCTAssertGreaterThan(table.bounds.width, table.visibleRect.width)
         let first = try visibleCell(0, in: ui)
         let before = table.visibleRect
         first.box.performClick(nil)
         XCTAssertEqual(table.visibleRect, before)
         XCTAssertEqual(ui.selectAllButton.state, .mixed)
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 0))
+        XCTAssertEqual(table.checkedRows, IndexSet(integer: 0))
         let last = try visibleCell(3_999, in: ui)
         XCTAssertEqual(last.textField?.stringValue, long + "項目-3999.txt")
         XCTAssertEqual(last.box.state, .off)
@@ -110,7 +179,7 @@ final class RoundLimitConfirmationTests: XCTestCase {
             context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
         XCTAssertTrue(window.makeFirstResponder(ui.backup.documentView))
         _ = ui.table.performKeyEquivalent(with: event)
-        XCTAssertTrue(ui.table.selectedRowIndexes.isEmpty)
+        XCTAssertTrue(ui.table.checkedRows.isEmpty)
         XCTAssertTrue(window.makeFirstResponder(ui.table))
         XCTAssertTrue(window.performKeyEquivalent(with: event))
         XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, Array(0..<2_100))
@@ -120,7 +189,8 @@ final class RoundLimitConfirmationTests: XCTestCase {
         ui.selectAllButton.performClick(nil)
         XCTAssertFalse(ui.alert.buttons[1].isEnabled)
         XCTAssertNil(ui.answer(.alertSecondButtonReturn))
-        ui.table.selectRowIndexes(IndexSet(integersIn: 200..<1_200), byExtendingSelection: false)
+        try clickName(200, in: ui)
+        try clickName(1_199, in: ui, shift: true)
         XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, Array(200..<1_200))
         ui.selectAllButton.performClick(nil)
         XCTAssertEqual(ui.answer(.alertSecondButtonReturn)?.1, Array(0..<2_100))

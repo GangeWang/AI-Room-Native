@@ -197,6 +197,25 @@ struct InterruptedTaskMerge {
     private let revision: DeskRecovery.JournalRevision
     private let destination: URL
     private var kept: KeptTaskChanges.Note?
+    private var keepWaiting = false
+
+    /// A ready sibling may run while this task waits. Establish the reviewed
+    /// starting point first, keeping the no-dispatch marker until new input.
+    var awaitingSupplement: Self? {
+        guard kept != nil else { return nil }
+        var waiting = self
+        waiting.keepWaiting = true
+        return waiting
+    }
+
+    /// The saved retry may have committed just before the app stopped.
+    /// Retire only that exact marker. Never replay the old draft over the round.
+    func afterBackup(matching digest: Data?) -> Self? {
+        guard kept != nil, digest == revision.digest else { return nil }
+        var saved = self
+        saved.kept = nil
+        return saved
+    }
 
     static func unwind(task: UUID, marker: URL, destination: URL,
                        changes: () throws -> (WorkspaceDirectory, [WorkspaceDirectory.Edit])) throws -> Self {
@@ -315,10 +334,11 @@ struct InterruptedTaskMerge {
         _ = try current.replacing(with: record)
     }
 
-    enum Alignment { case baselineSaved, workSaved }
+    enum Alignment { case baselineReduced, baselineSaved, workSaved }
 
     /// The archive must remember the copy and the delivered prefix first.
-    func finish(in tasks: WorkspaceStaging, checkpoint: (Alignment) throws -> Void = { _ in }) throws {
+    func finish(in tasks: WorkspaceStaging, onOverlap: ((UUID, [String]) throws -> Void)? = nil,
+                checkpoint: (Alignment) throws -> Void = { _ in }) throws {
         try tasks.requireNoWriteBack(task)
         guard try tasks.checkedDirectory(task).appendingPathComponent("interrupted.json") == marker,
               try DeskRecovery.journalSnapshot(marker).revision == revision else {
@@ -327,13 +347,30 @@ struct InterruptedTaskMerge {
         if let kept {
             let alignment = KeptTaskChanges(marker.deletingLastPathComponent(), copies: tasks.copies)
             var expected = revision
-            try alignment.align(kept, task: task, tasks: tasks, round: destination, expand: { updated in
-                let journal = try Journal(marker, destination: destination)
-                guard journal.revision == revision else { throw WorkspaceError.invalidPhase }
-                expected = try journal.replacing(with: Record(destination: destination.path, edits: [], kept: updated))
-            }, checkpoint: checkpoint)
+            do {
+                try alignment.align(kept, task: task, tasks: tasks, round: destination, expand: { updated in
+                    let journal = try Journal(marker, destination: destination)
+                    guard journal.revision == revision else { throw WorkspaceError.invalidPhase }
+                    expected = try journal.replacing(with: Record(destination: destination.path, edits: [], kept: updated))
+                }, checkpoint: checkpoint)
+            } catch let overlap as KeptTaskChanges.Overlap {
+                // The copies are still untouched. Do not stall a ready sibling
+                // or discard a pending edit to manufacture space in the base.
+                if keepWaiting { return }
+                guard let onOverlap else { throw overlap.limit }
+                try tasks.requireNoWriteBack(task)
+                guard try Journal(marker, destination: destination).revision == expected else {
+                    throw WorkspaceError.invalidPhase
+                }
+                try onOverlap(task, overlap.paths)
+            }
             try tasks.requireNoWriteBack(task)
-            guard try DeskRecovery.journalSnapshot(marker).revision == expected else { throw WorkspaceError.invalidPhase }
+            let last = try Journal(marker, destination: destination)
+            guard last.revision == expected else { throw WorkspaceError.invalidPhase }
+            if keepWaiting {
+                _ = try last.replacing(with: Record(destination: destination.path, edits: []))
+                return
+            }
         }
         try TransactionFiles().unlinkIfPresent(marker)
     }
@@ -342,6 +379,11 @@ struct InterruptedTaskMerge {
 /// Establish a new starting point for the kept portion of a task before
 /// resuming it. Never write to the shared round or owner's folder here.
 struct KeptTaskChanges {
+    struct Overlap: Error {
+        let paths: [String]
+        let limit: WorkspaceError
+    }
+
     struct Note: Codable {
         var paths: [Data: Data]
         var reduced: [Data: Data] = [:]
@@ -401,17 +443,38 @@ struct KeptTaskChanges {
                     throw WorkspaceError.unsafeFile(path)
                 }
             }
-            let desired = try version(current[path])
-            guard desired == approved || desired == note.reduced[key] else {
-                throw WorkspaceError.conflict([path])
+            var start = current[path]
+            var desired = try version(start)
+            if desired != approved && desired != note.reduced[key] {
+                // A task already waiting in an older save may not yet have
+                // its starting point. Never adopt a sibling's later version.
+                // The original task copy must still prove a reviewed version.
+                let member = try version(after[path])
+                guard member == approved || member == note.reduced[key] else {
+                    throw WorkspaceError.conflict([path])
+                }
+                start = after[path]
+                desired = member
+                // A sibling may also recreate a path the owner set aside.
+                // Use the approved smaller version if we can still prove it
+                // without opening an archived path or adopting that sibling.
+                if let reduced = note.reduced[key], member != reduced {
+                    if reduced.isEmpty {
+                        start = nil
+                        desired = reduced
+                    } else if try version(before[path]) == reduced {
+                        start = before[path]
+                        desired = reduced
+                    }
+                }
             }
             if try version(before[path]) != desired {
-                replacements.append(.init(path: path, before: before[path], after: current[path]))
+                replacements.append(.init(path: path, before: before[path], after: start))
             }
             // If a reduction was only partly installed, keep the paths still
             // present. Never replace a proposal the member has since revised.
             if desired != approved, try version(after[path]) == approved {
-                sync.append(.init(path: path, before: after[path], after: current[path]))
+                sync.append(.init(path: path, before: after[path], after: start))
             }
         }
         // Both projections must fit before the first write. Install decreases
@@ -423,9 +486,10 @@ struct KeptTaskChanges {
                 // A sibling may have made room in the round by deleting or
                 // shrinking something this task never touched. Carry only
                 // those decreases into both copies, never a pending edit.
+                var overlaps = [String]()
                 for path in before.keys.sorted() {
                     let key = Data(path.utf8)
-                    guard note.paths[key] == nil, let old = before[path], let proposed = after[path] else { continue }
+                    guard note.paths[key] == nil, let old = before[path] else { continue }
                     if let now = current[path], try copies.size(of: now) >= copies.size(of: old) { continue }
                     for files in [after, current] {
                         if let i = files.index(forKey: path), !files[i].key.utf8.elementsEqual(path.utf8) {
@@ -433,26 +497,35 @@ struct KeptTaskChanges {
                         }
                     }
                     let prior = try version(old)
-                    guard try version(proposed) == prior else { continue }
+                    guard let proposed = after[path], try version(proposed) == prior else {
+                        overlaps.append(path)
+                        continue
+                    }
                     effective.paths[key] = prior
                     effective.reduced[key] = try version(current[path])
                     replacements.append(.init(path: path, before: old, after: current[path]))
                     sync.append(.init(path: path, before: proposed, after: current[path]))
                 }
-                try tasks.checkMerge(in: base, edits: replacements)
+                do { try tasks.checkMerge(in: base, edits: replacements) }
+                catch WorkspaceError.exceedsLimit(let path) where !overlaps.isEmpty {
+                    throw Overlap(paths: overlaps, limit: .exceedsLimit(path))
+                }
             }
         }
         if !sync.isEmpty { try tasks.checkMerge(in: draft, edits: sync) }
         // Publish the two expected versions before either copy changes.
         // A restart must not mistake the remaining old draft for a new file.
         if effective.paths.count != note.paths.count { try expand(effective) }
-        try update(replacements, in: base, note: effective, draft: false)
+        try update(replacements, in: base, note: effective, draft: false) {
+            try checkpoint(.baselineReduced)
+        }
         try checkpoint(.baselineSaved)
         try update(sync, in: draft, note: effective, draft: true)
         try checkpoint(.workSaved)
     }
 
-    private func update(_ edits: [WorkspaceDirectory.Edit], in folder: URL, note: Note, draft: Bool) throws {
+    private func update(_ edits: [WorkspaceDirectory.Edit], in folder: URL, note: Note, draft: Bool,
+                        afterDecreases: () throws -> Void = {}) throws {
         guard !edits.isEmpty else { return }
         let target = try WorkspaceDirectory(folder, copies: copies)
         let temp = stage.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -474,9 +547,10 @@ struct KeptTaskChanges {
                 else { throw WorkspaceError.conflict([edit.path]) }
             }
             #if os(Windows)
-            // ReplaceFile keeps the existing streams. Do not claim to have
-            // installed a different mark or attribute set via a content edit.
-            if let before = edit.before, let after = edit.after,
+            // An existing baseline describes the starting bytes for the next
+            // diff. ReplaceFile keeps that file's own streams. The member's
+            // draft, in contrast, must not lose a mark or gain another one.
+            if draft, let before = edit.before, let after = edit.after,
                try RecoveryIntegrity.undoDetails(before) != RecoveryIntegrity.undoDetails(after) {
                 throw WorkspaceError.conflict([edit.path])
             }
@@ -486,6 +560,8 @@ struct KeptTaskChanges {
             if edit.before != nil, newSize <= oldSize { smaller.append(edit) }
             else { larger.append(edit) }
         }
-        try target.recover(smaller + larger)
+        try target.recover(smaller)
+        if !smaller.isEmpty && !larger.isEmpty { try afterDecreases() }
+        try target.recover(larger)
     }
 }

@@ -223,6 +223,32 @@ struct ProjectLimitRecovery {
 
 @MainActor
 extension ProjectFlowCoordinator {
+    /// The draft would delete or replace a file the owner just restored. Only
+    /// a later Continue may start the task again, once the draft is safe.
+    func preserveOverlappingTask(_ id: UUID, round: UUID, task: UUID, files: [String],
+                                 in workspace: ProjectWorkspace) throws {
+        guard let index = flowIndex(id), state.storageAvailable, let store = state.persistence,
+              let active = archive.projectFlows[index].activeRound, active.id == round,
+              let current = self.task(id, task), current.roundKey == active.key, current.status == .fixing
+        else { throw WorkspaceError.invalidPhase }
+        let marker = try workspace.tasks.checkedDirectory(task).appendingPathComponent("interrupted.json")
+        let revision = try DeskRecovery.journalSnapshot(marker).revision
+        let backup = try TaskConflictBackup(tasks: workspace.tasks, root: store.root)
+            .save(archive.projectFlows[index], round: round, task: task)
+        guard try DeskRecovery.journalSnapshot(marker).revision == revision else { throw WorkspaceError.invalidPhase }
+        let previous = archive
+        guard editTask(id, task, {
+            $0.status = .failed
+            $0.failedAt = nil
+            $0.retryOnCurrentRound = revision.digest
+            $0.error = FailureNote.taskCopyConflict.text(files.prefix(5).joined(separator: "、"), backup.path)
+        }) else { throw WorkspaceError.invalidPhase }
+        guard state.persistConfirmed() else {
+            archive = previous
+            throw WorkspaceError.invalidPhase
+        }
+    }
+
     private func limitRecovery(_ id: UUID) throws -> ProjectLimitRecovery? {
         guard let index = flowIndex(id) else { throw WorkspaceError.invalidPhase }
         let flow = archive.projectFlows[index]

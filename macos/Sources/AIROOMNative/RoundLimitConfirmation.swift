@@ -59,7 +59,7 @@ final class RoundLimitConfirmation: NSObject {
             count.alignment = .right
             accessory.addSubview(selectAllButton)
             accessory.addSubview(count)
-            table.onSelection = { [weak self] in self?.refresh() }
+            table.onChecksChanged = { [weak self] in self?.refresh() }
             refresh()
         }
         alert.accessoryView = accessory
@@ -70,12 +70,11 @@ final class RoundLimitConfirmation: NSObject {
 
     @objc private func toggleAll() {
         table.focusVisibleRows()
-        if table.numberOfSelectedRows == table.numberOfRows { table.deselectAll(nil) }
-        else { table.selectAll(nil) }
+        table.checkAll(table.checkedRows.count != table.numberOfRows)
     }
 
     private func refresh() {
-        let selected = table.numberOfSelectedRows
+        let selected = table.checkedRows.count
         alert.buttons[1].isEnabled = selected > 0
         selectAllButton.state = selected == 0 ? .off : selected == table.numberOfRows ? .on : .mixed
         count.stringValue = "\(selected) / \(table.numberOfRows)"
@@ -85,7 +84,7 @@ final class RoundLimitConfirmation: NSObject {
         if response == .alertThirdButtonReturn, uncertain { return (.withdraw, []) }
         guard response == .alertSecondButtonReturn else { return nil }
         if uncertain { return (.keep, []) }
-        let selected = table.selectedRowIndexes
+        let selected = table.checkedRows
         return selected.isEmpty ? nil : (.reduce, Array(selected))
     }
 
@@ -112,11 +111,12 @@ private final class RoundLimitScrollView: NSScrollView {
     }
 }
 
-/// Row indexes stay in the order of the reviewed choices. AppKit owns the
-/// selection even when a selected row scrolls out and its cell gets reused.
+/// AppKit's selection is the keyboard cursor. Only explicit checks authorize
+/// a reduction, including when the rows scroll off screen and cells get reused.
 @MainActor
 final class RoundLimitTable: NSTableView, NSTableViewDataSource, NSTableViewDelegate {
-    var onSelection: (() -> Void)?
+    private(set) var checkedRows = IndexSet()
+    var onChecksChanged: (() -> Void)?
     private let choices: [String]
     private let allowsReduction: Bool
     private let itemFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
@@ -131,7 +131,7 @@ final class RoundLimitTable: NSTableView, NSTableViewDataSource, NSTableViewDele
         rowHeight = 24
         intercellSpacing = .zero
         allowsEmptySelection = true
-        allowsMultipleSelection = allowsReduction
+        allowsMultipleSelection = false
         columnAutoresizingStyle = .noColumnAutoresizing
         let column = NSTableColumn(identifier: itemID)
         column.resizingMask = []
@@ -161,10 +161,30 @@ final class RoundLimitTable: NSTableView, NSTableViewDataSource, NSTableViewDele
         if allowsReduction, window?.firstResponder === self,
            event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            event.charactersIgnoringModifiers == "a" {
-            selectAll(nil)
+            checkAll(true)
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard allowsReduction, event.charactersIgnoringModifiers == " ",
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else {
+            super.keyDown(with: event)
+            return
+        }
+        if !event.isARepeat { toggleRow(selectedRow) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let index = row(at: convert(event.locationInWindow, from: nil))
+        guard allowsReduction, choices.indices.contains(index) else {
+            super.mouseDown(with: event)
+            return
+        }
+        // The checkbox receives its own clicks. Handle only clicks delivered
+        // to the table here, without also forwarding them to the control.
+        toggleRow(index, extending: event.modifierFlags.contains(.shift))
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { choices.count }
@@ -179,23 +199,40 @@ final class RoundLimitTable: NSTableView, NSTableViewDataSource, NSTableViewDele
         cell.box.setAccessibilityLabel(choices[row])
         cell.box.target = self
         cell.box.action = #selector(toggle(_:))
-        cell.box.state = isRowSelected(row) ? .on : .off
+        cell.box.state = checkedRows.contains(row) ? .on : .off
         return cell
     }
 
     @objc private func toggle(_ sender: NSButton) {
-        let index = row(for: sender)
-        guard allowsReduction, choices.indices.contains(index) else { return }
-        focusVisibleRows()
-        if isRowSelected(index) { deselectRow(index) }
-        else { selectRowIndexes(IndexSet(integer: index), byExtendingSelection: true) }
+        toggleRow(row(for: sender))
     }
 
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        enumerateAvailableRowViews { row, index in
-            (row.view(atColumn: 0) as? RoundLimitCell)?.box.state = isRowSelected(index) ? .on : .off
+    private func toggleRow(_ index: Int, extending: Bool = false) {
+        guard allowsReduction, choices.indices.contains(index) else { return }
+        let anchor = selectedRow
+        focusVisibleRows()
+        selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        if extending, choices.indices.contains(anchor) {
+            checkedRows.insert(integersIn: min(anchor, index)...max(anchor, index))
+        } else if checkedRows.contains(index) {
+            checkedRows.remove(index)
+        } else {
+            checkedRows.insert(index)
         }
-        onSelection?()
+        refreshChecks()
+    }
+
+    func checkAll(_ checked: Bool) {
+        guard allowsReduction else { return }
+        checkedRows = checked ? IndexSet(integersIn: choices.indices) : IndexSet()
+        refreshChecks()
+    }
+
+    private func refreshChecks() {
+        enumerateAvailableRowViews { row, index in
+            (row.view(atColumn: 0) as? RoundLimitCell)?.box.state = checkedRows.contains(index) ? .on : .off
+        }
+        onChecksChanged?()
     }
 }
 
