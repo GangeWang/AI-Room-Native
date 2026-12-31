@@ -34,6 +34,14 @@ public struct ReleaseKind: Sendable {
     }
 }
 
+/// GitHub answered, but not with a release. Anything else a check throws means that no answer came.
+public enum UpdateCheckError: Error, Equatable, Sendable {
+    /// Too many requests came from this address. The time is when GitHub takes more, if it said.
+    case limited(until: Date?)
+    /// Another refusal, an error page, data that cannot be read, or no release for this app.
+    case unusable
+}
+
 /// Tells the owner a newer release exists. It only reads GitHub's public
 /// release list: nothing about the owner is sent, and nothing is downloaded or
 /// installed. Opening the release page is left to the owner.
@@ -98,9 +106,6 @@ public enum UpdateCheck {
 
     /// One unauthenticated request to GitHub's public API; no identifying data is attached.
     public static func fetchLatest(of kind: ReleaseKind = .macOS, timeout: TimeInterval = 10) async throws -> ReleaseInfo {
-        var request = URLRequest(url: releasesAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("AIROOM-Native", forHTTPHeaderField: "User-Agent")
         #if os(Windows)
         // FoundationNetworking ends the program when Windows cannot name this folder, as with
         // a profile kept on a network share that is offline. A look for updates may just fail.
@@ -108,10 +113,19 @@ public enum UpdateCheck {
         #endif
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, let release = newest(data, kind: kind) else {
-            throw URLError(.badServerResponse)
-        }
+        return try await latest(of: kind, timeout: timeout) { try await session.data(for: $0) }
+    }
+
+    /// `send` carries the request, so a test can answer in GitHub's place.
+    static func latest(of kind: ReleaseKind, timeout: TimeInterval,
+                       send: (URLRequest) async throws -> (Data, URLResponse)) async throws -> ReleaseInfo {
+        var request = URLRequest(url: releasesAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("AIROOM-Native", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await send(request)
+        guard let answer = response as? HTTPURLResponse else { throw UpdateCheckError.unusable }
+        if let limit = GitHubRequestLimit(answer, now: .now) { throw UpdateCheckError.limited(until: limit.until) }
+        guard answer.statusCode == 200, let release = newest(data, kind: kind) else { throw UpdateCheckError.unusable }
         return release
     }
 

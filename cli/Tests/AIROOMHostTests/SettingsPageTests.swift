@@ -1,6 +1,7 @@
-import AIROOMCore
+@testable import AIROOMCore
 @testable import AIROOMHostKit
 import AIROOMIdentity
+import AIROOMWording
 import Foundation
 import XCTest
 
@@ -404,6 +405,33 @@ final class SettingsPageTests: XCTestCase {
         try await bench.settle()
         let words = try await bench.value("updateWords") as? String
         XCTAssertTrue(words?.contains("GitHub") == true, "says that it could not be reached")
+    }
+
+    /// The page tells a limit, an answer without a release and a missing connection apart,
+    /// and the check at the opening says nothing about any of them.
+    func testAFailedVersionCheckSaysWhy() async throws {
+        let bench = try await bench()
+        let until = Date(timeIntervalSince1970: 1_798_700_000)
+        for error in [UpdateCheckError.limited(until: until), UpdateCheckError.unusable, URLError(.notConnectedToInternet)] as [any Error] {
+            bench.failure = error
+            bench.reports.outlets.beforeOpening(.now)
+            try await bench.settle()
+        }
+        XCTAssertEqual(bench.fetches, 3)
+        let quiet = try await bench.value("updateWords") as? String
+        XCTAssertNil(quiet)
+        for language in InterfaceLanguage.allCases {
+            try await bench.call("settings.setLanguage", ["value": language.rawValue])
+            for (error, phase) in [(UpdateCheckError.limited(until: until), .limited(until: until)), (UpdateCheckError.limited(until: nil), .limited(until: nil)),
+                                   (UpdateCheckError.unusable, .unusable), (URLError(.timedOut), .unreachable)]
+                as [(any Error, UpdateReminders.Status.Phase)] {
+                bench.failure = error
+                try await bench.call("update.check")
+                try await bench.settle()
+                let words = try await bench.value("updateWords") as? String
+                XCTAssertEqual(words, UpdateReminders.Status(phase: phase, language: language).text)
+            }
+        }
     }
 
     func testTheDailyCheckFollowsItsSwitchAndComesBeforeTheOpening() async throws {
