@@ -135,21 +135,27 @@ final class WindowsProcessTests: XCTestCase {
 
     /// The signal reaches everyone at the console, this process included.
     func testStoppingManyChildrenAtOnceLeavesTheAppRunning() throws {
-        let children = try (0..<12).map { _ in
-            let child = powershell("Start-Sleep 30")
+        // How long PowerShell takes to start is not part of this, so each child says when it has.
+        func start() throws -> (child: ChildProcess, output: FileHandle) {
+            let child = powershell("[Console]::Out.Write('ready'); [Console]::Out.Flush(); Start-Sleep 30"), output = child.output()
             try child.run()
-            return child
+            return (child, output)
         }
-        Sleep(600)
+        func waitUntilReady(_ output: FileHandle) {
+            var bytes = [UInt8](repeating: 0, count: 64)
+            XCTAssertGreaterThan(ChildProcess.readAvailable(output, into: &bytes), 0)
+        }
+        let started = try (0..<12).map { _ in try start() }, children = started.map(\.child)
+        for (_, output) in started { waitUntilReady(output) }
         DispatchQueue.concurrentPerform(iterations: children.count) { children[$0].terminate() }
         for child in children { child.waitUntilExit(); XCTAssertFalse(child.isRunning) }
         // A child started afterwards still hears it.
-        let late = powershell("Start-Sleep 30"), started = Date()
-        try late.run()
-        Sleep(600)
+        let (late, output) = try start()
+        waitUntilReady(output)
+        let asked = Date()
         late.terminate()
         late.waitUntilExit()
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(asked), 1.8, "It went by itself, not when its time was up.")
     }
 
     func testWhatAnEndedChildLeftBehindCanStillBeStopped() throws {

@@ -253,27 +253,34 @@ final class AccountProbeTests: XCTestCase {
     }
 
     func testTimeoutReapsAChildThatIgnoresTermination() async throws {
-        let root = try scratch()
         #if os(Windows)
         // MSYS assigns its own PIDs. Keep this shell alive while it waits for
         // sleep so the Windows PID in the file still identifies the same child.
         let body = #"""
         trap '' INT TERM
         cat /proc/$$/winpid > "$0.pid"
-        /bin/sleep 10
+        /bin/sleep 60
         """#
         #else
         let body = #"""
         trap '' TERM
         echo $$ > "$0.pid"
-        exec /bin/sleep 10
+        exec /bin/sleep 60
         """#
         #endif
-        let cli = try fixture(in: root, body: body)
-        let status = OfficialCLIProbe.check(agent: .codex, settings: NativeSettings(codexPath: cli.path),
-                                            environment: [:], home: root.path, timeout: 0.75)
-        XCTAssertEqual(status, .timedOut)
-        let raw = try String(contentsOf: companion(of: cli, "pid"), encoding: .utf8)
+        // The probe's limit also covers the child's start. A child that was stopped before it ignored the signal
+        // proves nothing, so another one gets more time. The first one that was ready decides.
+        var ready: String?
+        for limit in [0.75, 3, 12] where ready == nil {
+            let root = try scratch(), cli = try fixture(in: root, body: body), start = ContinuousClock.now
+            let status = OfficialCLIProbe.check(agent: .codex, settings: NativeSettings(codexPath: cli.path),
+                                                environment: [:], home: root.path, timeout: limit)
+            XCTAssertEqual(status, .timedOut)
+            XCTAssertGreaterThanOrEqual(start.duration(to: .now), .seconds(limit))
+            let written = try? String(contentsOf: companion(of: cli, "pid"), encoding: .utf8)
+            if let written, written.hasSuffix("\n") { ready = written }
+        }
+        let raw = try XCTUnwrap(ready, "No child was ready before its time was up.")
         #if os(Windows)
         let pid = try XCTUnwrap(DWORD(raw.trimmingCharacters(in: .whitespacesAndNewlines)))
         guard pid > 0 else { return XCTFail("The script did not report a valid Windows PID.") }
@@ -284,7 +291,7 @@ final class AccountProbeTests: XCTestCase {
         }
         defer { CloseHandle(handle) }
         XCTAssertEqual(WaitForSingleObject(handle, 5_000), DWORD(WAIT_OBJECT_0),
-                       "The synthetic command should have exited before its own ten-second sleep ended.")
+                       "The synthetic command should have exited before its own minute of sleep ended.")
         #else
         let pid = try XCTUnwrap(Int32(raw.trimmingCharacters(in: .whitespacesAndNewlines)))
         let limit = ContinuousClock.now + .seconds(5)
@@ -292,7 +299,7 @@ final class AccountProbeTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         let alive = kill(pid, 0) == 0
-        XCTAssertFalse(alive, "The synthetic command should have exited before its own ten-second sleep ended.")
+        XCTAssertFalse(alive, "The synthetic command should have exited before its own minute of sleep ended.")
         #endif
     }
 }
