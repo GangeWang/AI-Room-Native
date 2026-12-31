@@ -117,6 +117,7 @@ final class GitHubAnswerTests: XCTestCase {
         let plenty = ["X-RateLimit-Remaining": "57", "X-RateLimit-Reset": "1798705800"]
         for headers in [[:], plenty] {
             XCTAssertEqual(limit(403, headers, body: words), limit(429, [:]), "known, with no time")
+            XCTAssertEqual(limit(403, headers, body: #"{"message":"API Rate Limit exceeded"}"#), limit(429, [:]), "however it is capitalized")
         }
         for status in [200, 401, 404, 500, 503] { XCTAssertNil(limit(status, plenty, body: words), "\(status)") }
         // Anything else that turns the owner away, or a page that is not GitHub's.

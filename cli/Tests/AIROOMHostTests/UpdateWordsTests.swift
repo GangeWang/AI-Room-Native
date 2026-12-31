@@ -39,17 +39,20 @@ final class UpdateWordsTests: XCTestCase {
         }
     }
 
-    /// The line may stay on the page for days. Yesterday's time would read as today's.
-    func testATimeThatHasPassedIsNoLongerNamed() {
+    /// The line may stay on the page for days. Yesterday's time would read as today's, and
+    /// an owner who comes back when told to must not be told to wait again.
+    func testOnceTheNamedMinuteIsOverTheOwnerCanTryAgain() {
         let until = Date(timeIntervalSince1970: 1_798_706_060), minute = Date(timeIntervalSince1970: 1_798_706_100)
-        for language in InterfaceLanguage.allCases {
-            let untimed = words(.limited(until: nil), language)
-            XCTAssertNotEqual(words(.limited(until: until), language, at: until), untimed, "the minute it names is still to come")
-            for time in [minute, minute.addingTimeInterval(86_400)] {
-                XCTAssertEqual(words(.limited(until: until), language, at: time), untimed)
+        let over = [InterfaceLanguage.zhTW: "GitHub 先前限制了這個網路的查詢次數，現在可以再試一次。",
+                    .english: "GitHub was limiting requests from this network. You can try again now."]
+        for (language, over) in over {
+            for time in [until, minute.addingTimeInterval(-1)] {
+                XCTAssertEqual(words(.limited(until: until), language, at: time), words(.limited(until: until), language), "the minute it names is still to come")
             }
+            for time in [minute, minute.addingTimeInterval(86_400)] {
+                XCTAssertEqual(words(.limited(until: until), language, at: time), over)
+            }
+            XCTAssertEqual(UpdateReminders.Status(phase: .limited(until: .now.addingTimeInterval(-3_600)), language: language).text, over)
         }
-        XCTAssertEqual(UpdateReminders.Status(phase: .limited(until: .now.addingTimeInterval(-3_600)), language: .english).text,
-                       words(.limited(until: nil), .english))
     }
 }

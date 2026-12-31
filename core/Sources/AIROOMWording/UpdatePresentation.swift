@@ -13,11 +13,14 @@ extension UpdateReminders.Status {
             return english ? "Couldn't reach GitHub. Try again later." : "無法連到 GitHub，請稍後再試。"
         case .limited(let until):
             // The time has no seconds. Before the next full minute it could still be too early.
-            let minute = until.map { Date(timeIntervalSince1970: ($0.timeIntervalSince1970 / 60).rounded(.up) * 60) }
-            // The line stays until the owner checks again. A time that has passed would read as the next day's.
-            guard let minute, minute > now else {
+            guard let minute = until.map({ Date(timeIntervalSince1970: ($0.timeIntervalSince1970 / 60).rounded(.up) * 60) }) else {
                 return english ? "GitHub is limiting requests from this network. Try again later."
                     : "GitHub 暫時限制這個網路的查詢次數，請稍後再試。"
+            }
+            // The line stays until the owner checks again. A time that has passed would read as the next day's.
+            guard minute > now else {
+                return english ? "GitHub was limiting requests from this network. You can try again now."
+                    : "GitHub 先前限制了這個網路的查詢次數，現在可以再試一次。"
             }
             let time = minute.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: Calendar.current.timeZone))
             return english ? "GitHub is limiting requests from this network. Try again after about \(time)."
