@@ -89,6 +89,18 @@ final class AgentSessionInputTests: XCTestCase {
         await fulfillment(of: [ended], timeout: 2)
     }
 
+    #if !os(Windows)
+    /// The signal's setting belongs to the whole process, so a test that ran earlier can hide a missing one.
+    /// A handler that does nothing takes its place here: it is told apart, and a broken pipe elsewhere still ends nobody.
+    func testCreatingAnInputKeepsABrokenPipeFromEndingTheProcess() throws {
+        _ = signal(SIGPIPE) { _ in }
+        let input = try AgentSessionInput(Pipe().fileHandleForWriting)
+        defer { input.close() }
+        let found = signal(SIGPIPE, SIG_IGN)
+        XCTAssertEqual(unsafeBitCast(found, to: Int.self), unsafeBitCast(SIG_IGN, to: Int.self))
+    }
+    #endif
+
     private func waitForData(in pipe: Pipe) -> Bool {
         #if os(Windows)
         for _ in 0..<200 {

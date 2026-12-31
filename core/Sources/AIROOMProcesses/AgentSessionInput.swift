@@ -54,6 +54,8 @@ package final class AgentSessionInput: @unchecked Sendable {
         self.handle = handle
         self.timeout = timeout
         #else
+        // `WriteError.pipe` can only be reported if the write returns.
+        ChildProcess.ignoreBrokenPipe()
         let fd = handle.fileDescriptor
         let flags = fcntl(fd, F_GETFL)
         guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { throw WriteError.pipe(errno) }
