@@ -11,7 +11,8 @@ final class OBSTestClock {
     }
 
     private var now = ContinuousClock.now
-    private var sleepers: [UUID: Sleeper] = [:]
+    private var lastID = 0
+    private var sleepers: [Int: Sleeper] = [:]
     private var finished = false
 
     var clock: OBSClock {
@@ -23,7 +24,8 @@ final class OBSTestClock {
     }
 
     private func sleep(for duration: Duration) async throws {
-        let id = UUID()
+        lastID += 1
+        let id = lastID
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             guard !finished else { throw CancellationError() }
@@ -37,22 +39,30 @@ final class OBSTestClock {
         }
     }
 
-    private func cancel(_ id: UUID) {
+    private func cancel(_ id: Int) {
         sleepers.removeValue(forKey: id)?.continuation.resume(throwing: CancellationError())
     }
 
-    func advance(by duration: Duration) {
+    /// Return the one-based sleep call numbers in the order we issue resume().
+    /// The executor may run the resumed tasks in a different order.
+    @discardableResult
+    func advance(by duration: Duration) -> [Int] {
         precondition(duration >= .zero)
         now = now.advanced(by: duration)
-        for (id, sleeper) in sleepers where sleeper.deadline <= now {
-            sleepers.removeValue(forKey: id)?.continuation.resume()
+        let due = sleepers.filter { $0.value.deadline <= now }.sorted {
+            ($0.value.deadline, $0.key) < ($1.value.deadline, $1.key)
+        }
+        return due.map { id, sleeper in
+            sleepers.removeValue(forKey: id)
+            sleeper.continuation.resume()
+            return id
         }
     }
 
     /// Release suspended and late arrivals even if an assertion ended the test early.
     func finish() {
         finished = true
-        for id in sleepers.keys { cancel(id) }
+        for id in sleepers.keys.sorted() { cancel(id) }
     }
 
     /// Real time bounds a missing event. It never decides when OBS times out.
