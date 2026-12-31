@@ -760,6 +760,30 @@ extension ProjectLimitRecoveryTests {
         XCTAssertEqual(try read(owner, "a"), "sibling")
     }
 
+    func testKeptEmptyFileDeletedBySiblingOverflowsFileCountOnly() throws {
+        let ws = try space(location, files: 1)
+        let work = try ws.roundFolder(round, original: owner.path)
+        let draft = try ws.taskFolder(task, round: round)
+        try fm.removeItem(at: draft.appendingPathComponent("a"))
+        try put("", "empty", draft)
+        let file = draft.appendingPathComponent("empty")
+        let kept = KeptTaskChanges(ws.tasks.stageDirectory(task), copies: ws.tasks.copies)
+        let note = try kept.confirmation([.init(path: "empty", before: file, after: nil)])
+        // A had kept "empty". B removed it and restored the original "a".
+        // Both inventories fit, but using both in the baseline does not.
+        XCTAssertThrowsError(try kept.align(note, task: task, tasks: ws.tasks, round: work,
+                                              expand: { _ in XCTFail("No new decision") },
+                                              checkpoint: { _ in XCTFail("Must not start writing") })) {
+            guard let overlap = $0 as? KeptTaskChanges.Overlap else { return XCTFail("Expected a copy conflict") }
+            XCTAssertEqual(overlap.paths, ["empty"])
+            guard case .exceedsLimit = overlap.cause else { return XCTFail("Expected a file limit") }
+        }
+        XCTAssertEqual(try read(draft, "empty"), "")
+        XCTAssertEqual(try read(ws.tasks.baselineDirectory(task), "a"), "a")
+        XCTAssertEqual(try read(work, "a"), "a")
+        XCTAssertEqual(try read(owner, "a"), "a")
+    }
+
     func testAlignmentRejectsTwoUnconfirmedVersionsBeforeRebasing() throws {
         let (ws, merge) = try pendingReduction()
         try put("sibling", "a", ws.rounds.workingDirectory(round))

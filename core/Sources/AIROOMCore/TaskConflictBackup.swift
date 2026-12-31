@@ -21,11 +21,13 @@ struct TaskConflictBackup {
         let edits = Set(draft.keys).union(changed).sorted().map { path in
             WorkspaceDirectory.Edit(path: path, before: draft[path], after: changed.contains(path) ? start[path] : nil)
         }
-        let folder = parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let saved = try RoundFileArchive(location: folder, project: flow.id, round: round, task: task,
-                                         work: work, edits: edits, copies: copies, preserveReplacementMetadata: true)
+        let saved = try RoundFileArchive.retainedTask(in: parent, project: flow.id, round: round, task: task,
+                                                      edits: edits, copies: copies)
+            ?? RoundFileArchive(location: parent.appendingPathComponent(UUID().uuidString, isDirectory: true),
+                                project: flow.id, round: round, task: task, work: work, edits: edits,
+                                copies: copies, preserveReplacementMetadata: true)
         guard try tasks.inventory(work) == draft else { throw WorkspaceError.invalidPhase }
         try saved.check(in: WorkspaceDirectory(work, copies: copies))
-        return folder
+        return saved.folder
     }
 }

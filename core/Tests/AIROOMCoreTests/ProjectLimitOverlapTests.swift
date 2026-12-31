@@ -158,9 +158,10 @@ final class ProjectLimitOverlapTests: ProjectFlowBenchCase {
         XCTAssertTrue(exists(c.marker))
     }
 
-    private func retry(_ c: Case, stopAfterSave: Bool = false) async throws {
+    private func retry(_ c: Case, stopAfterSave: Bool = false, rejectingSave: Bool = false) async throws {
         let b = c.bench
         let old = Set(try fm.contentsOfDirectory(atPath: c.backups.path))
+        if rejectingSave { try refuse(c, save: true) }
         if stopAfterSave { try stopBeforeUnlink(c) }
         else { try finish(c, merge: checkpoint(c)) }
         try checkCopies(c)
@@ -284,8 +285,129 @@ final class ProjectLimitOverlapTests: ProjectFlowBenchCase {
     }
 
     func testRejectedCheckpointLeavesOriginalDraftAndDecisionRetryable() async throws {
+        try await retry(overlap(), rejectingSave: true)
+    }
+
+    /// B shrinks a kept file and restores z to the size it had when A
+    /// started. The draft and round fit, but rebasing A would require six
+    /// bytes. There is no untouched decrease left to carry into both copies.
+    private func siblingShrankKeptFile() throws -> Case {
+        let c = try overlap(previousTask: true)
+        let work = c.workspace.rounds.workingDirectory(c.round.id)
+        try write("a", to: work.appendingPathComponent("a"))
+        try write("zzz", to: work.appendingPathComponent(path))
+        XCTAssertEqual(try c.workspace.rounds.inventory(work).count, 4)
+        return c
+    }
+
+    func testOversizedConfirmedStartingPointWaitsWithoutBlockingSibling() async throws {
+        let c = try siblingShrankKeptFile()
+        let merge = try checkpoint(c)
+        let waiting = try XCTUnwrap(merge.awaitingSupplement)
+        let marker = try Data(contentsOf: c.marker)
+        try waiting.finish(in: c.workspace.tasks, onOverlap: { _, _ in XCTFail("No new input") })
+        XCTAssertEqual(try Data(contentsOf: c.marker), marker)
+        XCTAssertFalse(exists(c.workspace.tasks.baselineDirectory(c.task).appendingPathComponent("a")))
+        XCTAssertTrue(c.bench.runner.requests.isEmpty)
+    }
+
+    func testOversizedConfirmedStartingPointProtectsDraftAndRestartsOnlyAfterContinue() async throws {
+        let c = try siblingShrankKeptFile()
+        let b = c.bench
+        let merge = try checkpoint(c)
+        let work = c.workspace.rounds.workingDirectory(c.round.id)
+        let old = Set(try fm.contentsOfDirectory(atPath: c.backups.path))
+        try merge.finish(in: c.workspace.tasks, onOverlap: { task, paths in
+            XCTAssertEqual(paths, ["a"])
+            try b.flows.preserveOverlappingTask(b.id, round: c.round.id, task: task, files: paths, in: c.workspace)
+        })
+        XCTAssertEqual(b.flow.plan?.tasks.last?.status, .failed)
+        XCTAssertEqual(b.flow.plan?.tasks.last?.unsentSupplements, [prompt])
+        XCTAssertTrue(b.runner.requests.isEmpty)
+        let added = Set(try fm.contentsOfDirectory(atPath: c.backups.path)).subtracting(old)
+        XCTAssertEqual(added.count, 1)
+        try checkBackup(c.backups.appendingPathComponent(XCTUnwrap(added.first)), for: c)
+        let flows = try reopen(b)
+        let key = path
+        b.runner.script = { request in
+            guard request.access == .stagedWrite else { return "FIXTURE-REPORT" }
+            let fresh = URL(fileURLWithPath: request.settings.workspacePath)
+            XCTAssertEqual(try Data(contentsOf: fresh.appendingPathComponent("a")), Data("a".utf8))
+            XCTAssertEqual(try Data(contentsOf: fresh.appendingPathComponent(key)), Data("zzz".utf8))
+            try Data("new".utf8).write(to: fresh.appendingPathComponent("pending.txt"))
+            return "New edit"
+        }
+        flows.resume(b.id)
+        try await waitUntil { !running }
+        XCTAssertEqual(writes(b, prompt), 1)
+        XCTAssertEqual(b.flow.step, .acceptance)
+        XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent("pending.txt")), Data("new".utf8))
+        XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent(path)), Data("zzz".utf8))
+        XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent("a")), Data("a".utf8))
+        XCTAssertNil(b.text("a"))
+        XCTAssertEqual(b.text(path), "z")
+    }
+
+    func testSavingTheSameConflictAfterARejectedCheckpointDoesNotDuplicateBackups() async throws {
         let c = try overlap()
         try refuse(c, save: true)
+        let old = Set(try fm.contentsOfDirectory(atPath: c.backups.path))
+        try finish(c, merge: checkpoint(c))
+        XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: c.backups.path)), old)
+        XCTAssertFalse(exists(c.marker))
+        XCTAssertEqual(c.bench.flow.plan?.tasks.last?.status, .failed)
+    }
+
+    private func backupAfterRejection(_ c: Case) throws -> URL {
+        let old = Set(try fm.contentsOfDirectory(atPath: c.backups.path))
+        try refuse(c, save: true)
+        let added = Set(try fm.contentsOfDirectory(atPath: c.backups.path)).subtracting(old)
+        XCTAssertEqual(added.count, 1)
+        let folder = c.backups.appendingPathComponent(try XCTUnwrap(added.first), isDirectory: true)
+        try checkBackup(folder, for: c)
+        return folder
+    }
+
+    func testDamagedTaskArchiveCannotReplaceTheLiveDraft() async throws {
+        let c = try overlap()
+        let retained = try backupAfterRejection(c)
+        let file = retained.appendingPathComponent("before-1")
+        try write("q", to: file)
         try await retry(c)
+        XCTAssertEqual(try Data(contentsOf: file), Data("q".utf8))
+    }
+
+    func testMissingCompletionMarkerRequiresAnotherFullBackup() async throws {
+        let c = try overlap()
+        let retained = try backupAfterRejection(c)
+        let marker = retained.appendingPathComponent("complete")
+        try fm.removeItem(at: marker)
+        try await retry(c)
+        XCTAssertFalse(exists(marker))
+    }
+
+    func testSameLengthDraftEditAfterRejectionRequiresFreshBackup() async throws {
+        let c = try overlap()
+        let retained = try backupAfterRejection(c)
+        try write("q", to: c.workspace.tasks.workingDirectory(c.task).appendingPathComponent("pending.txt"))
+        let old = Set(try fm.contentsOfDirectory(atPath: c.backups.path))
+        try finish(c, merge: checkpoint(c))
+        let added = Set(try fm.contentsOfDirectory(atPath: c.backups.path)).subtracting(old)
+        XCTAssertEqual(added.count, 1)
+        let fresh = c.backups.appendingPathComponent(try XCTUnwrap(added.first), isDirectory: true)
+        XCTAssertEqual(try Data(contentsOf: fresh.appendingPathComponent("before-1")), Data("q".utf8))
+        try checkBackup(retained, for: c)
+    }
+
+    func testWrongTaskInIndexDoesNotCountAsBackup() async throws {
+        let c = try overlap()
+        let retained = try backupAfterRejection(c)
+        let index = retained.appendingPathComponent("files.json")
+        let old = try String(contentsOf: index, encoding: .utf8)
+        let other = old.replacingOccurrences(of: c.task.uuidString, with: UUID().uuidString)
+        XCTAssertNotEqual(old, other)
+        try write(other, to: index)
+        try await retry(c)
+        XCTAssertEqual(try String(contentsOf: index, encoding: .utf8), other)
     }
 }

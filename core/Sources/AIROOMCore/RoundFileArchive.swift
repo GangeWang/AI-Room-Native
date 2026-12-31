@@ -16,7 +16,7 @@ struct RoundFileArchive {
     }
 
     private let copies: WorkspaceCopies
-    private let folder: URL
+    let folder: URL
     private let directory: TransactionFiles.Entry
     private let index: DeskRecovery.JournalRevision
     private let edits: [Edit]
@@ -40,6 +40,59 @@ struct RoundFileArchive {
         return stream.finalize()
     }
 
+    private static func mapping(project: UUID, round: UUID, task: UUID?, edits: [Edit]) throws -> Data {
+        let contents = Index(project: project, round: round, task: task, files: edits.enumerated().map { i, edit in
+            .init(path: edit.path, saved: edit.before == nil ? nil : "before-\(i)",
+                  replacement: edit.after == nil ? nil : "after-\(i)")
+        })
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(contents)
+    }
+
+    /// A rejected checkpoint can leave a complete copy even across relaunch.
+    /// A match is a hint only. Rebuild every path from the live inventory
+    /// and require the same protection as a newly written archive.
+    static func retainedTask(in parent: URL, project: UUID, round: UUID, task: UUID,
+                             edits: [WorkspaceDirectory.Edit], copies: WorkspaceCopies) throws -> RoundFileArchive? {
+        let entries = TransactionFiles()
+        guard try entries.entry(at: parent) != nil else { return nil }
+        try copies.requireDirectory(parent)
+        let expected = try mapping(project: project, round: round, task: task, edits: edits)
+        var evidence: Data?
+        for folder in try entries.children(of: parent) where UUID(uuidString: folder.lastPathComponent) != nil {
+            let file = folder.appendingPathComponent("files.json")
+            guard let opened = try? entries.entry(at: folder), opened.kind == .directory,
+                  (try? entries.entry(at: file)?.kind) == .regular, (try? copies.size(of: file)) == expected.count,
+                  let index = try? DeskRecovery.journalSnapshot(file), index.data == expected else { continue }
+            if evidence == nil { evidence = try fingerprint(edits, copies: copies) }
+            guard let evidence else { continue }
+            let frozen = edits.enumerated().map { i, edit in
+                Edit(path: edit.path,
+                     before: edit.before == nil ? nil : folder.appendingPathComponent("before-\(i)"),
+                     after: edit.after == nil ? nil : folder.appendingPathComponent("after-\(i)"),
+                     checkPermissions: true)
+            }
+            let marker = folder.appendingPathComponent("complete")
+            guard (try? entries.entry(at: marker)?.kind) == .regular, (try? copies.size(of: marker)) == evidence.count,
+                  (try? DeskRecovery.journalSnapshot(marker).data) == evidence,
+                  (try? fingerprint(frozen, copies: copies)) == evidence else { continue }
+            return RoundFileArchive(folder: folder, directory: opened, index: index.revision,
+                                    edits: frozen, evidence: evidence, copies: copies)
+        }
+        return nil
+    }
+
+    private init(folder: URL, directory: TransactionFiles.Entry, index: DeskRecovery.JournalRevision,
+                 edits: [Edit], evidence: Data, copies: WorkspaceCopies) {
+        self.folder = folder
+        self.directory = directory
+        self.index = index
+        self.edits = edits
+        self.evidence = evidence
+        self.copies = copies
+    }
+
     init(location: URL, project: UUID, round: UUID, task: UUID?, work: URL,
          edits: [WorkspaceDirectory.Edit], copies: WorkspaceCopies, preserveReplacementMetadata: Bool = false) throws {
         let entries = TransactionFiles()
@@ -51,14 +104,8 @@ struct RoundFileArchive {
         let target = try WorkspaceDirectory(work, copies: copies)
         // Write the mapping first. Even if the process stops part-way
         // through copying, every completed file can be identified.
-        let contents = Index(project: project, round: round, task: task, files: edits.enumerated().map { i, edit in
-            .init(path: edit.path, saved: edit.before == nil ? nil : "before-\(i)",
-                  replacement: edit.after == nil ? nil : "after-\(i)")
-        })
         let file = location.appendingPathComponent("files.json")
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let bytes = try encoder.encode(contents)
+        let bytes = try Self.mapping(project: project, round: round, task: task, edits: edits)
         try entries.writeNew(bytes, to: file)
         let saved = try DeskRecovery.journalSnapshot(file)
         guard saved.data == bytes else { throw WorkspaceError.invalidPhase }

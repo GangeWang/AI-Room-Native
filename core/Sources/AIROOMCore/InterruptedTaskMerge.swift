@@ -435,6 +435,7 @@ struct KeptTaskChanges {
         let candidates = Set(before.keys).union(after.keys).union(current.keys)
         var replacements: [WorkspaceDirectory.Edit] = []
         var sync: [WorkspaceDirectory.Edit] = []
+        var keptOverSibling: [(path: String, start: URL)] = []
         for path in candidates.sorted() {
             let key = Data(path.utf8)
             guard let approved = note.paths[key] else { continue }
@@ -467,6 +468,7 @@ struct KeptTaskChanges {
                         desired = reduced
                     }
                 }
+                if let start { keptOverSibling.append((path, start)) }
             }
             if try version(before[path]) != desired {
                 replacements.append(.init(path: path, before: before[path], after: start))
@@ -507,7 +509,18 @@ struct KeptTaskChanges {
                     sync.append(.init(path: path, before: proposed, after: current[path]))
                 }
                 do { try tasks.checkMerge(in: base, edits: replacements) }
-                catch WorkspaceError.exceedsLimit(let path) where !overlaps.isEmpty {
+                catch WorkspaceError.exceedsLimit(let path) {
+                    // A sibling may have freed space on a *kept* path. It
+                    // cannot be carried into this task without replacing
+                    // the owner's confirmed version. Count missing files
+                    // too, including empty files at the file-count limit.
+                    if overlaps.isEmpty {
+                        for (name, start) in keptOverSibling {
+                            if let now = current[name], try copies.size(of: start) <= copies.size(of: now) { continue }
+                            overlaps.append(name)
+                        }
+                    }
+                    guard !overlaps.isEmpty else { throw WorkspaceError.exceedsLimit(path) }
                     throw Overlap(paths: overlaps, cause: .exceedsLimit(path))
                 }
             }

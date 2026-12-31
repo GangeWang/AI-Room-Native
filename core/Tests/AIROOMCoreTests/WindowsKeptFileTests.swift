@@ -39,6 +39,67 @@ final class WindowsKeptFileTests: ProjectFlowBenchCase {
         try await exercise(.keep, original: KeptFileDetails(flags: DWORD(FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)), editedInPlace: false)
     }
 
+    func testKeptBaselineDownloadDoesNotReplayOverSibling() async throws {
+        try mergeBesideSibling(download)
+    }
+
+    func testPrivateBaselineFlagsDoNotReplayOverSibling() async throws {
+        try mergeBesideSibling(KeptFileDetails(flags: DWORD(FILE_ATTRIBUTE_PINNED | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)))
+    }
+
+    /// The reviewed bytes have reached the round. A different download stream or
+    /// indexing policy on A's private baseline must not turn them into a new edit.
+    private func mergeBesideSibling(_ details: KeptFileDetails) throws {
+        let b = try interruptedProject()
+        let ws = try limitedWorkspace(b)
+        let round = try XCTUnwrap(b.flow.activeRound?.id), task = try XCTUnwrap(b.flow.plan?.tasks.first?.id)
+        let owner = b.source.appendingPathComponent("sample.txt")
+        let original = try Data(contentsOf: owner)
+        try details.install(on: owner)
+        let target = try ws.roundFolder(round, original: b.source.path)
+        let current = target.appendingPathComponent("sample.txt")
+        let work = try ws.taskFolder(task, round: round)
+        let proposal = work.appendingPathComponent("sample.txt")
+        let baseline = ws.tasks.baselineDirectory(task).appendingPathComponent("sample.txt")
+        let reviewed = Data("Kept A".utf8)
+        try recreate(proposal, with: reviewed)
+        try recreate(current, with: reviewed)
+        try details.install(on: baseline)
+        let changes = KeptTaskChanges(ws.tasks.stageDirectory(task), copies: ws.tasks.copies)
+        let note = try changes.confirmation([.init(path: "sample.txt", before: current, after: baseline)])
+        try changes.align(note, task: task, tasks: ws.tasks, round: target,
+                          expand: { _ in XCTFail("Unexpected reduction") }, checkpoint: { _ in })
+
+        // Exercise ReplaceFile's stream inheritance directly. Seed the flag-only
+        // fixture after alignment too, independent of the volume's copy policy.
+        if details.flags != 0 { try details.install(on: baseline) }
+        try details.check(baseline)
+        try KeptFileDetails().check(proposal)
+        XCTAssertEqual(try Data(contentsOf: baseline), reviewed)
+        XCTAssertEqual(try Data(contentsOf: proposal), reviewed)
+        XCTAssertNotEqual(try RecoveryIntegrity.undoDetails(baseline), try RecoveryIntegrity.undoDetails(proposal))
+        XCTAssertTrue(try ws.tasks.changes(id: task).isEmpty)
+
+        let sibling = Foundation.UUID()
+        let other = try ws.taskFolder(sibling, round: round).appendingPathComponent("sample.txt")
+        let later = Data("Later B".utf8)
+        try recreate(other, with: later)
+        XCTAssertEqual(try ws.mergeTask(sibling, round: round).map(\.path), ["sample.txt"])
+        let identity = try XCTUnwrap(TransactionFiles().entry(at: current))
+        try write("A supplement", to: work.appendingPathComponent("pending.txt"))
+        XCTAssertEqual(try ws.tasks.changes(id: task).map(\.path), ["pending.txt"])
+        XCTAssertEqual(try ws.mergeTask(task, round: round, supplements: 1).map(\.path), ["pending.txt"])
+        XCTAssertEqual(try ws.merged(task, round: round), 1)
+        XCTAssertEqual(try TransactionFiles().entry(at: current), identity)
+        XCTAssertEqual(try Data(contentsOf: current), later)
+        XCTAssertEqual(try Data(contentsOf: owner), original)
+        try details.check(owner)
+        try ws.acceptRound(round, original: b.source.path, reported: ws.roundChanges(round))
+        XCTAssertEqual(try Data(contentsOf: owner), later)
+        XCTAssertEqual(b.text("pending.txt"), "A supplement")
+        try details.check(owner)
+    }
+
     private func interruptedProject() throws -> Bench {
         let source = try makeSource()
         let state = try FailingState(root: root.appendingPathComponent("state", isDirectory: true))

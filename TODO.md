@@ -327,6 +327,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［解決 Codex 2026-12-31 15:44 +08:00：[ce1a880e](https://github.com/GangeWang/AI-Room-Native/commit/ce1a880e7087db6c98eb1a979356663b84db6c25)。以合入收據辨識已完成的任務。超限副本可勾選另存，還原變大的檔案或移出新增檔。未選內容、原專案及收據都保留。］
   - ［驗證 Codex 2026-12-31 15:44 +08:00：ce1a880e。兩份 0.7.1 已完成合入的舊檔，分別有無殘留寫回紀錄，均完成驗收且沒有重派。三平台各驗 2,001 個檔案、268,435,457 位元組，縮回剛好達上限，並查驗備份。[驗證與重跑](docs/verification/ProjectLimitRecovery/README.md)］
   - ［驗證 Codex 2026-12-31 18:25 +08:00，[1561a4dc](https://github.com/GangeWang/AI-Room-Native/commit/1561a4dccd1b099968e969f3d9a852e0f9ec6dd1)。改為重用 Mac 清單列、支援多選和全選，並為 Windows 檢查及處理加入進度。派工前另驗本輪上限。[初審後驗收](docs/verification/ProjectLimitRecovery/first-review/README.md)］
+  - ［驗證 Codex 2027-01-01 02:12 +08:00，PR #530，驗收來源 `f9f46f9e4f8a`］超限的保留起點不再阻塞同輪任務，空檔也計入檔案數。[逐案結果及重跑方式](docs/verification/ProjectLimitRecovery/review-536/README.md)
 
 - **舊版專案合入到一半、已超限，而且換過位置或中斷紀錄不能用時，補充要求後仍無法繼續**（來源為 #526 三審）［新增 Claude 2026-12-31 12:52 +08:00］（issue #529）
   - 0.7.1 以前的版本可能把任務合入一部分才中斷，加上其他任務後超過 2,000 個檔案或 256 MiB。#526 能在紀錄可信時退回再重做，紀錄不能用時會停在「工作區有未完成的復原紀錄」，使用者沒有別的出路。
@@ -334,6 +335,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［解決 Codex 2026-12-31 15:44 +08:00：[ce1a880e](https://github.com/GangeWang/AI-Room-Native/commit/ce1a880e7087db6c98eb1a979356663b84db6c25)。換位置後先比對完整任務身分和內容。證據不足時先備份，讓使用者保留或退回。保留後比對版本，再縮減的決定在正常合入和重播時都有效。］
   - ［驗證 Codex 2026-12-31 15:44 +08:00：ce1a880e。0.7.1 的 12 組搬移、3 組毀損、4 組定點結束及 1 組保留後縮減都完成驗收，各送一次補充。三平台整批共 93 組反向均有抓到，還原後通過。[驗證與重跑](docs/verification/ProjectLimitRecovery/README.md)］
   - ［驗證 Codex 2026-12-31 18:25 +08:00，[1561a4dc](https://github.com/GangeWang/AI-Room-Native/commit/1561a4dccd1b099968e969f3d9a852e0f9ec6dd1)。保留後先校正任務起點，另驗其他任務騰出空間、壞收據、未完成寫回與再次中斷。[初審後驗收](docs/verification/ProjectLimitRecovery/first-review/README.md)］
+  - ［驗證 Codex 2027-01-01 02:12 +08:00，PR #530，驗收來源 `f9f46f9e4f8a`］拒存重試會核對任務、索引、完成標記與主檔兩側內容。兩組 Linux 退回後的補充都有相符收據。[逐案結果及重跑方式](docs/verification/ProjectLimitRecovery/review-536/README.md)
 
 - **舊版專案合入中斷且合計超限時，補充要求無法送達，按繼續仍卡住**（來源為 #519 的 GitHub 自動審查與 Claude 初審）［新增 Codex 2026-12-30 17:52 +08:00］（issue #520）
   - 舊版若在合入超限的任務時中斷，重開時先重試合入，尚未派工就再次失敗。保留任務副本，讓成員收到縮減要求，已合入成果與使用者原檔都要保留。
