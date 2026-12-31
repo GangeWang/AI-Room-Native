@@ -156,22 +156,47 @@ public final class WorkspaceRoot {
     }
 
     public func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool) throws {
+        try replace(path, expected: expected, with: replacement, checkPermissions: checkPermissions, preparation: nil)
+    }
+
+    public func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool,
+                        preparation: WorkspacePreparation?) throws {
         let found = try withParent(path, create: replacement != nil) { parent, name in
             if let replacement {
-                let temporary = ".airoom-\(UUID().uuidString)"
                 guard let source = try Self.openFile(at: AT_FDCWD, path: replacement.path) else {
                     throw WorkspaceFileError.missing(replacement.path)
                 }
-                let out = openat(parent, temporary, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-                guard out >= 0 else { throw Self.fileError(path) }
-                defer { close(out); _ = unlinkat(parent, temporary, 0) }
+                let staging = try Self.privateDirectory(preparation, for: parent)
+                defer { if let staging { close(staging) } }
+                let origin = staging ?? parent
+                let token = UUID()
+                let temporary = staging == nil ? ".airoom-\(token)" : "preparing-\(token)"
+                let sibling = staging == nil ? preparation : nil
+                try sibling?.reserve(token, path: path, source: replacement)
+                let out = openat(origin, temporary, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+                guard out >= 0 else {
+                    let error = Self.fileError(path)
+                    try sibling?.finish(token)
+                    throw error
+                }
+                defer {
+                    if Self.isOpenFile(out, at: origin, name: temporary) { _ = unlinkat(origin, temporary, 0) }
+                    var status = stat()
+                    if sibling != nil, fstatat(origin, temporary, &status, AT_SYMLINK_NOFOLLOW) < 0, errno == ENOENT {
+                        try? preparation?.finish(token)
+                    }
+                    close(out)
+                }
+                try sibling?.record(token, file: Self.preparedIdentity(of: out))
+                try preparation?.created(path)
                 try Self.copy(source, to: out, path: path)
-                guard try Self.matches(parent, name, expected, checkPermissions: supportsPermissions && checkPermissions) else {
+                guard Self.isOpenFile(out, at: origin, name: temporary),
+                      try Self.matches(parent, name, expected, checkPermissions: supportsPermissions && checkPermissions) else {
                     throw WorkspaceFileError.conflict([path])
                 }
                 if expected == nil {
-                    try installNewFile(parent: parent, temporary: temporary, name: name, prepared: out, path: path)
-                } else if renameat(parent, temporary, parent, name) != 0 {
+                    try installNewFile(parent: parent, origin: origin, temporary: temporary, name: name, prepared: out, path: path)
+                } else if renameat(origin, temporary, parent, name) != 0 {
                     throw Self.fileError(path)
                 }
             } else {
@@ -185,14 +210,98 @@ public final class WorkspaceRoot {
         if found == nil, expected != nil { throw WorkspaceFileError.conflict([path]) }
     }
 
-    private func installNewFile(parent: Int32, temporary: String, name: String, prepared: Int32, path: String) throws {
+    // Avoid a public sibling (including the create-to-receipt interval)
+    // when the private transaction can publish directly to the destination.
+    private static func privateDirectory(_ preparation: WorkspacePreparation?, for parent: Int32) throws -> Int32? {
+        #if os(Linux)
+        // Linux copies the mode, not the group and default ACL. Create in
+        // the destination directory so setgid inheritance is unchanged.
+        return nil
+        #else
+        guard let preparation else { return nil }
+        var folder = stat()
+        guard fstat(parent, &folder) == 0 else { throw fileError(preparation.directory.path) }
+        guard UInt64(truncatingIfNeeded: folder.st_dev) == preparation.identity.volume else { return nil }
+        let fd = open(preparation.directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw fileError(preparation.directory.path) }
+        var actual = stat()
+        guard fstat(fd, &actual) == 0, actual.st_dev == folder.st_dev,
+              UInt64(actual.st_ino) == preparation.identity.number else {
+            close(fd)
+            throw WorkspaceFileError.unsafeFile(preparation.directory.path)
+        }
+        // A locked snapshot can still be read for recovery. Prepare next
+        // to the transaction in the private journal directory, leaving the
+        // lock intact so any later cleanup failure is reported separately.
+        if actual.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE) != 0 {
+            defer { close(fd) }
+            let stage = openat(fd, "..", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard stage >= 0 else { throw fileError(preparation.directory.path) }
+            guard Self.isOpenFile(fd, at: stage, name: preparation.directory.lastPathComponent),
+                  fstat(stage, &folder) == 0, folder.st_dev == actual.st_dev else {
+                close(stage)
+                throw WorkspaceFileError.unsafeFile(preparation.directory.path)
+            }
+            return stage
+        }
+        return fd
+        #endif
+    }
+
+    private static func isOpenFile(_ fd: Int32, at parent: Int32, name: String) -> Bool {
+        var opened = stat(), current = stat()
+        return fstat(fd, &opened) == 0 && fstatat(parent, name, &current, AT_SYMLINK_NOFOLLOW) == 0
+            && current.st_dev == opened.st_dev && current.st_ino == opened.st_ino
+    }
+
+    private static func preparedIdentity(of fd: Int32) throws -> TransactionFiles.Entry {
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        return .init(kind: .regular, volume: UInt64(truncatingIfNeeded: info.st_dev), number: UInt64(info.st_ino))
+    }
+
+    /// A sibling is needed only on a different device. Derive its name from
+    /// the transaction, and its parent from a validated edit under the root.
+    public func recoverPreparation(_ preparation: WorkspacePreparation) throws {
+        guard let (item, path, source) = try preparation.pending() else { return }
+        _ = try withParent(path, create: false) { parent, target in
+            guard let file = try Self.openFile(at: parent, path: item.name) else { return }
+            let info = try Self.fileStatus(file)
+            let location = String(path.dropLast(target.count)) + item.name
+            guard item.matches(.init(kind: .regular, volume: UInt64(truncatingIfNeeded: info.st_dev),
+                                     number: UInt64(info.st_ino))),
+                  let saved = try Self.openFile(at: AT_FDCWD, path: source.path) else {
+                throw WorkspaceFileError.conflict([location])
+            }
+            // A hard link is allowed solely in the linkat-to-unlink interval
+            // of publishing a new file. Never unlink an unrelated extra name.
+            if info.st_nlink == 2 {
+                guard Self.isOpenFile(file.fileDescriptor, at: parent, name: target),
+                      try Self.equal(file, saved, checkPermissions: false) else {
+                    throw WorkspaceFileError.conflict([location])
+                }
+            } else {
+                guard info.st_nlink == 1 else { throw WorkspaceFileError.conflict([location]) }
+                while let data = try file.read(upToCount: 65_536), !data.isEmpty {
+                    guard try saved.read(upToCount: data.count) == data else { throw WorkspaceFileError.conflict([location]) }
+                }
+            }
+            guard Self.isOpenFile(file.fileDescriptor, at: parent, name: item.name),
+                  unlinkat(parent, item.name, 0) == 0 else { throw WorkspaceFileError.recoveryRequired(item.name) }
+        }
+        try preparation.finish(item.token)
+    }
+
+    private func installNewFile(parent: Int32, origin: Int32, temporary: String, name: String, prepared: Int32, path: String) throws {
         let unsupported = [ENOTSUP, EOPNOTSUPP, EPERM, EXDEV, EINVAL, ENOSYS]
         #if canImport(Darwin)
-        if renameatx_np(parent, temporary, parent, name, UInt32(RENAME_EXCL)) == 0 { return }
+        if renameatx_np(origin, temporary, parent, name, UInt32(RENAME_EXCL)) == 0 { return }
         if errno == EEXIST { throw WorkspaceFileError.conflict([path]) }
         guard unsupported.contains(errno) else { throw Self.fileError(path) }
         #endif
-        if linkat(parent, temporary, parent, name, 0) == 0 { return }
+        if linkat(origin, temporary, parent, name, 0) == 0 { return }
         if errno == EEXIST { throw WorkspaceFileError.conflict([path]) }
         guard unsupported.contains(errno) else { throw Self.fileError(path) }
 

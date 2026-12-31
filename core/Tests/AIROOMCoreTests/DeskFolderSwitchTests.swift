@@ -611,6 +611,60 @@ final class DeskFolderSwitchTests: XCTestCase {
     }
     #endif
 
+    func testSuccessfulUndoWithRetirementFailureStillUpdatesConversationAndButton() async throws {
+        beforeMove = { _ in }  // Use the injected file manager on Windows too.
+        let bench = try await bench(in: source) { try self.write("Edit", to: $0.appendingPathComponent("note.txt")) }
+        bench.engine.applyChanges(.claude)
+        XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Edit")
+        reports = []
+        #if os(Windows)
+        XCTAssertTrue(try WorkspaceRecycleCatalog(root: root).retainedOnOpen().isEmpty)
+        #endif
+        files.blocksRetirement = true
+        XCTAssertNil(bench.engine.requestUndo(.claude))
+        guard case .revertedWithSnapshot(nil, let path)? = reports.last else { return XCTFail("Missing cleanup notice") }
+        XCTAssertEqual(reports.count, 1)
+        XCTAssertEqual(path.path, bench.desk.roundDirectory(bench.topic).path)
+        XCTAssertTrue(exists(path))
+        XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
+        XCTAssertFalse(bench.engine.undoable.contains(bench.topic))
+        XCTAssertFalse(try DeskWorkspace(root: bench.desk.root).canUndo(topic: bench.topic))
+        #if os(Windows)
+        let catalog = WorkspaceRecycleCatalog(root: root)
+        // With the first-visit migration recorded before the undo, retry
+        // must be available even though the short round itself never moved.
+        let item = try XCTUnwrap(catalog.retainedOnOpen().first { $0.original.path == path.path })
+        try catalog.retry(item)
+        XCTAssertFalse(exists(path))
+        XCTAssertEqual(try catalog.contents().map { $0.original.path }, [path.path])
+        XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
+        #endif
+        let conversation = bench.state.archive.conversations[0]
+        XCTAssertEqual(conversation.sessionNotes.count, 1)
+        XCTAssertTrue(conversation.messages.last?.body.hasSuffix(SystemNote.changesUndone.text()) == true)
+    }
+
+    func testSelectedUndoWithRetirementFailureKeepsUnselectedFilesAndReportsCount() async throws {
+        beforeMove = { _ in }  // Use the injected file manager on Windows too.
+        let bench = try await bench(in: nil) { home in
+            try self.write("A", to: home.appendingPathComponent("a"))
+            try self.write("B", to: home.appendingPathComponent("b"))
+        }
+        let round = bench.desk.roundDirectory(bench.topic)
+        try Data().write(to: round.appendingPathComponent("interrupted-personal"))
+        let home = try bench.desk.personalFolder(.claude)
+        files.blocksRetirement = true
+        bench.engine.undoRound(.claude, topicID: bench.topic, reviewedPaths: ["a"])
+        guard case .revertedWithSnapshot(1, let path)? = reports.last else { return XCTFail("Missing selected count") }
+        XCTAssertEqual(path.path, round.path)
+        XCTAssertFalse(exists(home.appendingPathComponent("a")))
+        XCTAssertEqual(try read(home.appendingPathComponent("b")), "B")
+        XCTAssertFalse(bench.engine.undoable.contains(bench.topic))
+        let conversation = bench.state.archive.conversations[0]
+        XCTAssertEqual(conversation.sessionNotes.count, 1)
+        XCTAssertEqual(conversation.messages.last?.body, "Done")
+    }
+
     func testChoosingThePersonalFolderAgainKeepsUndoAndTheSession() async throws {
         let bench = try await bench(in: nil) { try self.write("tea", to: $0.appendingPathComponent("tea.txt")) }
         let before = bench.state.archive
@@ -971,6 +1025,13 @@ final class DeskFolderSwitchTests: XCTestCase {
 /// Fails to delete the undo snapshot of a round, and nothing else.
 private final class RoundRemovalFailure: FileManager, @unchecked Sendable {
     var fails = false
+    var blocksRetirement = false
+    override func moveItem(at source: URL, to destination: URL) throws {
+        if blocksRetirement, destination.lastPathComponent.hasPrefix("retained-") || destination.lastPathComponent.hasPrefix("keep-") {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try super.moveItem(at: source, to: destination)
+    }
     override func removeItem(at url: URL) throws {
         if fails, url.deletingLastPathComponent().lastPathComponent == "rounds" { throw CocoaError(.fileWriteNoPermission) }
         try super.removeItem(at: url)

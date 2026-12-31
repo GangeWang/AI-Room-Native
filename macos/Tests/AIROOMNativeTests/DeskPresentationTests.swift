@@ -10,6 +10,18 @@ final class DeskPresentationTests: XCTestCase {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("desk-output-\(UUID())")
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
 
+    func testUndoAndPartialUndoKeepTheirSuccessTextAndNameTheRemainingSnapshot() async {
+        let en = DeskPresentation(language: .english), zh = DeskPresentation(language: .zhTW)
+        let remaining = root.appendingPathComponent("還原 test")
+        let all = DeskReport.revertedWithSnapshot(selectionCount: nil, remaining: remaining)
+        let some = DeskReport.revertedWithSnapshot(selectionCount: 2, remaining: remaining)
+        XCTAssertTrue(en.text(.revertedWithSnapshot(selectionCount: 1, remaining: remaining)).hasPrefix("Reverted 1 selected file. "))
+        XCTAssertEqual(en.text(all), "Restored the state from before this turn. The old snapshot could not be fully removed. Check this location.\n" + remaining.path)
+        XCTAssertEqual(zh.text(all), "已恢復到這一輪開始前的樣子。舊快照未清理完畢，請檢查下列位置。\n" + remaining.path)
+        XCTAssertEqual(en.text(some), "Reverted 2 selected files. The old snapshot could not be fully removed. Check this location.\n" + remaining.path)
+        XCTAssertEqual(zh.text(some), "已撤銷選取的 2 個檔案。舊快照未清理完畢，請檢查下列位置。\n" + remaining.path)
+    }
+
     func testKeepingEveryFileDoesNotReportAnEmptyWrite() {
         let en = DeskPresentation(language: .english), zh = DeskPresentation(language: .zhTW)
         XCTAssertEqual(en.text(.keptOriginals(count: 1)), "Kept 1 file. No other changes.")

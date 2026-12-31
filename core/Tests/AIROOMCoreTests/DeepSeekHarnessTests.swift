@@ -189,34 +189,110 @@ final class DeepSeekHarnessTests: XCTestCase {
     }
 
     func testASessionFromAnotherFolderRestartsWithTheFullPrompt() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try await checkFolderRefusal(.clean)
+    }
+
+    #if os(Windows)
+    func testAnotherDiagnosticPreventsReplayingTheFullPrompt() async throws {
+        try await checkFolderRefusal(.extraDiagnostic)
+    }
+
+    func testFolderRefusalAfterTurnStartDoesNotReplayTheFullPrompt() async throws {
+        try await checkFolderRefusal(.turnStarted)
+    }
+    #endif
+
+    private enum Refusal: String, Sendable { case clean, extraDiagnostic, turnStarted }
+
+    private final class Calls: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [CallEvent] = []
+        func add(_ event: CallEvent) { lock.withLock { entries.append(event) } }
+        var events: [CallEvent] { lock.withLock { entries } }
+    }
+
+    private func checkFolderRefusal(_ refusal: Refusal) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dir = root.appendingPathComponent("source"), temp = root.appendingPathComponent("temp")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        var script = dir.appendingPathComponent("dsh")
-        let source = """
-        #!/bin/sh
-        input=$(cat)
-        case "$*" in
-          *--session-id*)
-            echo '{"type":"error","message":"session \\"s-old\\" was recorded in \\"/a\\", not \\"/b\\""}'
-            echo 'dsh: session "s-old" was recorded in "/a", not "/b"' >&2
-            exit 1 ;;
-        esac
-        echo '{"type":"session","sessionId":"s-new","cwd":"/b"}'
-        echo "{\\"type\\":\\"final\\",\\"text\\":\\"$input\\"}"
-        """
-        try Data(source.utf8).write(to: script)
-        script = try TestProgram.startable(script)
-        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        // Keep shell startup diagnostics out of the child's protocol. Write
+        // UTF-8 bytes directly so even a second line on stderr is observable.
+        let script = try TestProgram.install(#"""
+        #!/usr/bin/python3 -I
+        import json, sys
+        def emit(event):
+            data = json.dumps(event, ensure_ascii=False, separators=(',', ':'))
+            sys.stdout.buffer.write(data.encode('utf-8') + b'\n')
+            sys.stdout.buffer.flush()
+        prompt = sys.stdin.buffer.read().decode('utf-8')
+        if '--session-id' in sys.argv:
+            if sys.argv[sys.argv.index('--session-id') + 1] != 's-old':
+                sys.exit(2)
+            if '\#(refusal.rawValue)' == 'turnStarted':
+                emit(dict(type='status', phase='turn_start', turn=1))
+            message = 'session "s-old" was recorded in "/a", not "/b"'
+            emit(dict(type='error', message=message))
+            if '\#(refusal.rawValue)' == 'extraDiagnostic':
+                sys.stderr.buffer.write(b'X' * 54 + b'\n')
+            sys.stderr.buffer.write(('dsh: ' + message + '\n').encode('utf-8'))
+            sys.exit(1)
+        emit(dict(type='session', sessionId='s-new', cwd='/b'))
+        emit(dict(type='final', text=prompt))
+        """#, at: root.appendingPathComponent("dsh"))
+
+        // Observe the real transport before the event parser chooses the
+        // user-facing error, which intentionally hides the rest of stderr.
+        let stream = CLIStream { command, cancellation, delivered, receive in
+            var stdout = Data()
+            let exit = try CLIStream.system.run(command, cancellation, delivered) { chunk in
+                stdout.append(chunk)
+                try receive(chunk)
+            }
+            if command.arguments.contains("--session-id") {
+                XCTAssertEqual(command.input, Data("只有新的一句".utf8))
+                let start = refusal == .turnStarted ? #"{"type":"status","phase":"turn_start","turn":1}"# + "\n" : ""
+                let error = #"{"type":"error","message":"session \"s-old\" was recorded in \"/a\", not \"/b\""}"# + "\n"
+                let prefix = refusal == .extraDiagnostic ? String(repeating: "X", count: 54) + "\n" : ""
+                let reason = #"dsh: session "s-old" was recorded in "/a", not "/b""# + "\n"
+                XCTAssertEqual(stdout, Data((start + error).utf8))
+                XCTAssertEqual(exit.errors, Data((prefix + reason).utf8))
+                XCTAssertEqual(exit.status, 1)
+            } else {
+                XCTAssertEqual(refusal, .clean)
+                XCTAssertEqual(command.input, Data("完整前情".utf8))
+                let session = #"{"type":"session","sessionId":"s-new","cwd":"/b"}"# + "\n"
+                let final = #"{"type":"final","text":"完整前情"}"# + "\n"
+                XCTAssertEqual(stdout, Data((session + final).utf8))
+                XCTAssertTrue(exit.errors.isEmpty)
+                XCTAssertEqual(exit.status, 0)
+            }
+            return exit
+        }
+        let runner = CLIProcessRunner(executors: CLIExecutors(
+            codex: CodexAppServerRunner(renderer: UnexpectedPDFRenderer()), stream: stream,
+            zcode: ZCodeCLI(inspector: UnexpectedInspector()), deepSeekTemporary: temp))
+        let calls = Calls()
+        runner.observer = { _, event in calls.add(event) }
         let ds = MemberID(rawValue: "m-cccccc")
         runner.setDefaults(ds, executor: .deepseek, model: "", effort: "")
         var options = CLIRunOptions()
         options.session = SessionPlan(resumeID: "s-old", fallbackPrompt: "完整前情")
-        let result = try await runner.runDetailed(agent: ds, prompt: "只有新的一句", settings: NativeSettings(deepseekPath: script.path, workspacePath: dir.path),
-                                                  fallbackWorkspace: dir, options: options) { _ in }
-        XCTAssertEqual(result.text, "完整前情")
-        XCTAssertEqual(result.sessionID, "s-new")
-        XCTAssertFalse(result.resumed)
+        do {
+            let settings = NativeSettings(deepseekPath: script.path, workspacePath: dir.path)
+            let result = try await runner.runDetailed(agent: ds, prompt: "只有新的一句", settings: settings,
+                                                      fallbackWorkspace: dir, options: options) { _ in }
+            XCTAssertEqual(refusal, .clean)
+            XCTAssertEqual(result.text, "完整前情")
+            XCTAssertEqual(result.sessionID, "s-new")
+            XCTAssertFalse(result.resumed)
+            XCTAssertEqual(calls.events, [.attempt, .delivered, .notReached, .attempt, .delivered, .completed])
+        } catch NativeCLIError.processFailed(let message) {
+            XCTAssertNotEqual(refusal, .clean, message)
+            XCTAssertTrue(message.contains("s-old"))
+            XCTAssertEqual(calls.events, [.attempt, .delivered, .unknown])
+        }
     }
 
     func testAnErrorEventIsAFailure() {

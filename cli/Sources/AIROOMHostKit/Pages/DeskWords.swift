@@ -7,12 +7,16 @@ extension HostWords {
     func desk(_ report: DeskReport) -> HostNotice {
         let isProblem = switch report {
         case .copyMovedToTrash(_, _, let failure): failure != nil
-        case .stopRequested, .recovery, .snapshots, .applied, .keptOriginals, .revertedSelection, .revertedRound: false
+        case .stopRequested, .recovery, .snapshots, .applied, .keptOriginals, .revertedSelection, .revertedRound,
+             .revertedWithSnapshot: false
         case .inputTooLong, .textOnly, .unreadableText, .omittedText, .attachmentFailed, .failure, .workspaceFailed,
              .stopNotAccepted, .unappliedChanges, .applyFailed, .undoFailed: true
         }
         let presentation = DeskPresentation(language: language)
         switch report {
+        case .revertedWithSnapshot:
+            // The path can itself contain a platform-specific word.
+            return HostNotice(text: presentation.text(report), isProblem: isProblem)
         case .copyMovedToTrash, .snapshots:
             return HostNotice(text: presentation.text(report, trashLabel: onWindows), isProblem: isProblem)
         #if os(Windows)

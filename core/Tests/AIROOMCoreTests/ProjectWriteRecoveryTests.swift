@@ -1,4 +1,4 @@
-import AIROOMFiles
+@testable import AIROOMFiles
 import Foundation
 import XCTest
 @testable import AIROOMCore
@@ -375,6 +375,39 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         XCTAssertEqual(a.flows.pendingWrite(a.b.id)?.manualAction, .archiveOnly)
         XCTAssertThrowsError(try a.flows.finishManualWrite(seen))
         XCTAssertTrue(exists(a.journal) && moves.isEmpty)
+    }
+
+    func testPartialManualConfirmationCleansOnlyTheRegisteredPreparation() async throws {
+        try checkManualPreparation(try await interrupted(partial: true, prior: true), action: .archiveOnly)
+    }
+
+    func testUpdatedReceiptCleansOnlyTheRegisteredPreparation() async throws {
+        try checkManualPreparation(try await staleReceipt(), action: .updateReceipt)
+    }
+
+    func testFirstWriteComparisonCleansOnlyTheRegisteredPreparation() async throws {
+        try checkManualPreparation(try await firstWriteWithoutReceipt(), action: .compareFirstWrite)
+    }
+
+    private func checkManualPreparation(_ attempt: Attempt, action: ProjectWriteNotice.ManualAction) throws {
+        let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: attempt.journal))
+        let transaction = attempt.stage.appendingPathComponent("transaction-\(record.id)")
+        let prep = try WorkspacePreparation(directory: transaction, transaction: record.id, destinations: ["after-1": "sample.txt"])
+        let token = UUID()
+        let owned = attempt.b.source.appendingPathComponent(".airoom-\(token)")
+        let other = attempt.b.source.appendingPathComponent(".airoom-\(UUID())")
+        let data = Data("B".utf8)
+        try data.write(to: other)
+        try prep.reserve(token, path: "sample.txt", source: transaction.appendingPathComponent("after-1"))
+        try data.write(to: owned)
+        try prep.record(token, file: XCTUnwrap(TransactionFiles().entry(at: owned)))
+        let notice = try XCTUnwrap(attempt.flows.pendingWrite(attempt.b.id))
+        XCTAssertTrue(notice.canRecover)
+        XCTAssertEqual(notice.manualAction, action)
+        try attempt.flows.finishManualWrite(notice)
+        XCTAssertFalse(exists(owned))
+        XCTAssertEqual(try Data(contentsOf: other), data)
+        XCTAssertEqual(attempt.b.text("sample.txt"), action == .updateReceipt ? "B2" : "B1")
     }
 
     func testPartialManualFinishCannotClaimTheFileThatDidReachDisk() async throws {

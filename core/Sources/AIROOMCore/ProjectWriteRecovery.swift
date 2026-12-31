@@ -122,6 +122,9 @@ struct ProjectWriteRecovery {
         func archive(_ item: URL) throws -> URL { try trash(item); return item }
         let result: DeskWorkspace.DiscardResult
         if manual {
+            if seen.canRecover, !seen.cleanupOnly, seen.manualAction != .updateReceipt {
+                try current.transaction(files: files, copies: copies).settlePreparation(revision: revision)
+            }
             switch seen.manualAction {
             case .updateReceipt:
                 try current.transaction(files: files, copies: copies).recordCompletedWrite(revision: revision)

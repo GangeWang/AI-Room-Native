@@ -78,9 +78,13 @@ package struct DeskPresentation: BilingualPresentation {
             let reason = LocalizedUI.text("拒絕寫入，請檢查差異及衝突", language: language)
             return "\(reason): \(failure(error))"
         case .revertedSelection(let count):
-            return pick("已撤銷選取的 \(count) 個檔案。", "Reverted \(count) selected files.")
+            return pick("已撤銷選取的 \(count) 個檔案。", count == 1 ? "Reverted 1 selected file." : "Reverted \(count) selected files.")
         case .revertedRound:
             return pick("已恢復到這一輪開始前的樣子。", "Restored the state from before this turn.")
+        case .revertedWithSnapshot(let count, let remaining):
+            let restored = text(count.map { .revertedSelection(count: $0) } ?? .revertedRound)
+            return restored + pick("舊快照未清理完畢，請檢查下列位置。", " The old snapshot could not be fully removed. Check this location.")
+                + "\n" + remaining.path
         case .undoFailed(let error):
             return pick("無法撤銷: \(failure(error))", "Could not undo: \(failure(error))")
         }
