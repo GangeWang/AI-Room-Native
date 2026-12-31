@@ -1,0 +1,13 @@
+platform	suite	total	pass	skip	fail	file	log_sha256
+mac	root	2482	2465	17	0	final-mac-full.log	22eb1110b78015808aee08b377bb892919567551b8396093cf8b9d463ac8292d
+linux	root	1917	1908	9	0	firstretry-linux-full.log	f523ab59ced8554838b801562637fe8dc5294815741837f334ab8f4677efbb08
+mac	files	43	43	0	0	final-mac-files.log	47a91a73448c57a06cd0aa0bfa3be5b694b275412101bd1d6881b69d182609f3
+mac	crypto	6	6	0	0	final-mac-crypto.log	4b890f3a2c2e479c1f2324ef1cef099aeca64a751ac250bbc687c764f5ccf2e7
+linux	files	43	43	0	0	final-linux-files.log	f04dc9e0f3b988b9e1c8739d4a49f890ed2d3570d1ef09a33900b6cc0df0000a
+linux	crypto	6	6	0	0	final-linux-crypto.log	72e3297cde9b271ce456408a412eee510146b388410866c19b7d9831c15cdbd7
+windows	root	2574	2565	9	0	mf5263/main-test.txt	bafdca634577b72b1a3ca2323dc769f39b3ce7bcd88fcf10cac0ecaa4ffeff0a
+windows	files	55	55	0	0	mf5263/AIROOMFiles-test.txt	547f79815d1fc14c2ce2e1a20511edc45ff7738cbdf848af7ac0c5d38d609402
+windows	crypto	6	6	0	0	mf5263/AIROOMCrypto-test.txt	78b87627c1c5ac57f30707868362a9c20c8ac957a1ed2086e5d6aa1d8dc0f44f
+windows	client	180	180	0	0	mf5263/client.trx	4df6e4a16c3f965c4b4a1a8c561153eb810090f27e78e5378eb2ffeaac61fc9a
+windows	checker	18	18	0	0	mf5263-checker.log	e95311a6f38a851799a94c3754cff9313e29fcf3d384b355219ddf1259991b3f
+windows	legacy	302	302	0	0	legacy5263/offline.trx	1e8cbf940b49c895f315df390d37b67af214c84246955b18c4938507047bb465

@@ -1,0 +1,13 @@
+platform	suite	total	pass	skip	fail	file	log_sha256
+mac	root	2466	2449	17	0	final-mac-full.log	35c9616a96c573a6baddc66d707746ffbfc69ee9529f5238d4c941968f8b2690
+linux	root	1901	1892	9	0	final-linux-full.log	5ce0aba0ef2e4ca7ee33e93283140189cd7b43074110824ecfb188284e37b389
+mac	files	43	43	0	0	final-mac-files.log	738670d9929afd0f5adc4cfe60459d63dc74669b09d89d560d1d978ac7dce390
+mac	crypto	6	6	0	0	final-mac-crypto.log	3243ec1c40a5afc1fc655ee199e91e4723c5e7ef88766f94b46e7c244e212ff2
+linux	files	43	43	0	0	final-linux-files.log	43075846c78351975e62d5d4338c25f5ab237a0c0f7c20b003700c0d8686bee4
+linux	crypto	6	6	0	0	final-linux-crypto.log	6b5e959dd7149691ec0dfa1d649c564aa4cbbc896bca508b734638cbbaead8a0
+windows	root	2557	2548	9	0	mf5261/main-test.txt	129b6452170ebcb4eb1a3423861bbc59e0927fef5509aea3f4fc91ca509b374f
+windows	files	55	55	0	0	mf5261/AIROOMFiles-test.txt	a7fcbd37009c8940ea25abb8fc1a2c77f9c32aa153251e2c0023aebee232fd49
+windows	crypto	6	6	0	0	mf5261/AIROOMCrypto-test.txt	27a4aa549229a6a00e1856ed626f89e34c3a09f55b308554cbd88eefbfa85698
+windows	client	180	180	0	0	mf5261/client.trx	1bac81fe47bb15b7bc3098d80df5ca70a7555d10d8f057bb0bd4cb3b5bf2dfc5
+windows	checker	18	18	0	0	mf5261-checker.log	d4329f88a640313332aac05b007c957b662dd578d75b231bba35d23d6f0f7c91
+windows	legacy	302	302	0	0	legacy5261/offline.trx	710683fea55e8376ccb2dfefdb2652b2b08a946ae76ed7019fd9fad484b3b805

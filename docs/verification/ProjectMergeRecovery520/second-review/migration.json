@@ -1,0 +1,38 @@
+[
+  {
+    "fixture": "0.3.0",
+    "originalUnchanged": true,
+    "originalReadByOldCore": true,
+    "interrupted": false,
+    "interruptedFilesPreserved": false,
+    "overwrittenOnRetry": false,
+    "verifiedNewEdit": true
+  },
+  {
+    "fixture": "main",
+    "originalUnchanged": true,
+    "originalReadByOldCore": true,
+    "interrupted": false,
+    "interruptedFilesPreserved": false,
+    "overwrittenOnRetry": false,
+    "verifiedNewEdit": true
+  },
+  {
+    "fixture": "main",
+    "originalUnchanged": true,
+    "originalReadByOldCore": true,
+    "interrupted": true,
+    "interruptedFilesPreserved": true,
+    "overwrittenOnRetry": false,
+    "verifiedNewEdit": true
+  },
+  {
+    "fixture": "pr111",
+    "originalUnchanged": true,
+    "originalReadByOldCore": true,
+    "interrupted": false,
+    "interruptedFilesPreserved": false,
+    "overwrittenOnRetry": false,
+    "verifiedNewEdit": true
+  }
+]

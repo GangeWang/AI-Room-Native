@@ -1,0 +1,6 @@
+PRESSED 繼續
+PRESSED 繼續
+PICKED 補充到他目前的任務
+PRESSED 送出
+PRESSED 繼續
+RESULT writes=1 note=1 acceptance=true previous=preserved owner=unchanged

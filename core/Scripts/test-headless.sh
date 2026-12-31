@@ -162,6 +162,14 @@ for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
             ProjectModifiedRoundTests/testRepeatingAfterTransferRunsTheOriginalBeforeAnUnrelatedRevision \
             ProjectModifiedRoundTests/testOnlyAFullMatchOfEveryReportedFileCanContinueWithoutAsking \
             ProjectModifiedRoundTests/testAnUnremovableCopyAfterAFailedSaveCannotStandInForTheMissingWork \
+            ProjectMergeLimitTests/testContinueDeliversASupplementAfterInterruptedMergeExceedsBudget \
+            ProjectMergeLimitTests/testFailedRecoverySaveKeepsTheInterruptionAndDoesNotSend \
+            ProjectMergeLimitTests/testInterruptedPartialMergeResumesOnItsCopyOnTheFirstContinue \
+            ProjectMergeLimitTests/testNoSecondDispatchBeforeNewInputAfterPartialMerge \
+            ProjectMergeLimitTests/testUnwindingAnOversizedTaskOnlyRestoresMatchingJournaledPaths \
+            ProjectMergeLimitTests/testRecoveryWaitsForTheSameJournalAndNoNewWriteBack \
+            ProjectMergeLimitTests/testUnwindChecksEveryPathBeforeItReversesAnAdditionAndADeletion \
+            ProjectMergeLimitTests/testDisputeAndFailedTaskCannotBeDispatchedByRecoveringAnotherTask \
             ProjectModifiedRoundTests/testReopenedRoundChecksCombinedBytesAndKeepsTheSecondTaskForRetry \
             ProjectReportCompatibilityTests/testPortableReportNeedsTheExactContentsToSkipConfirmation \
             CommandRoomEngineTests/testAWorkerClaimsCommitsAndTheCommanderHearsTheResult \
