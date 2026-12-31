@@ -124,7 +124,7 @@ public enum UpdateCheck {
         request.setValue("AIROOM-Native", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await send(request)
         guard let answer = response as? HTTPURLResponse else { throw UpdateCheckError.unusable }
-        if let limit = GitHubRequestLimit(answer, now: .now) { throw UpdateCheckError.limited(until: limit.until) }
+        if let limit = GitHubRequestLimit(answer, body: data, now: .now) { throw UpdateCheckError.limited(until: limit.until) }
         guard answer.statusCode == 200, let release = newest(data, kind: kind) else { throw UpdateCheckError.unusable }
         return release
     }

@@ -411,7 +411,7 @@ final class SettingsPageTests: XCTestCase {
     /// and the check at the opening says nothing about any of them.
     func testAFailedVersionCheckSaysWhy() async throws {
         let bench = try await bench()
-        let until = Date(timeIntervalSince1970: 1_798_700_000)
+        let until = Date.now.addingTimeInterval(1_800)
         for error in [UpdateCheckError.limited(until: until), UpdateCheckError.unusable, URLError(.notConnectedToInternet)] as [any Error] {
             bench.failure = error
             bench.reports.outlets.beforeOpening(.now)

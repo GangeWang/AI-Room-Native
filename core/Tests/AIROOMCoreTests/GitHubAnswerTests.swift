@@ -14,7 +14,9 @@ final class GitHubAnswerTests: XCTestCase {
         HTTPURLResponse(url: UpdateCheck.releasesAPI, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
     }
 
-    private func limit(_ status: Int, _ headers: [String: String]) -> GitHubRequestLimit? { GitHubRequestLimit(answer(status, headers), now: now) }
+    private func limit(_ status: Int, _ headers: [String: String], body: String = #"{"message":"no"}"#) -> GitHubRequestLimit? {
+        GitHubRequestLimit(answer(status, headers), body: Data(body.utf8), now: now)
+    }
 
     /// What a whole check throws, or nil when it finds a release.
     private func failure(_ status: Int, _ headers: [String: String] = [:], body: String = #"{"message":"no"}"#) async -> (any Error)? {
@@ -42,7 +44,11 @@ final class GitHubAnswerTests: XCTestCase {
         }
     }
 
-    func testRetryAfterCountsSecondsOrNamesADate() {
+    func testRetryAfterCountsSecondsOrNamesADate() throws {
+        // A date in a header is GMT, wherever this computer is.
+        let saved = NSTimeZone.default
+        defer { NSTimeZone.default = saved }
+        NSTimeZone.default = try XCTUnwrap(TimeZone(secondsFromGMT: 28_800))
         for status in [403, 429] {
             for name in ["Retry-After", "retry-after", "RETRY-AFTER"] {
                 XCTAssertEqual(limit(status, [name: "90"])?.until, now.addingTimeInterval(90))
@@ -51,6 +57,24 @@ final class GitHubAnswerTests: XCTestCase {
             // The hourly allowance is not used up, so its reset says nothing about this limit.
             XCTAssertEqual(limit(status, ["Retry-After": "90", "X-RateLimit-Remaining": "41", "X-RateLimit-Reset": "1798705800"])?.until,
                            now.addingTimeInterval(90))
+        }
+    }
+
+    /// GitHub names a moment by its own clock. The owner reads the one on this computer.
+    func testAWrongClockOnThisComputerDoesNotChangeTheWait() {
+        // This computer says 08:00. The limit always ends half an hour after the answer.
+        let clocks = [("Thu, 31 Dec 2026 08:00:00 GMT", 0), ("Thu, 31 Dec 2026 10:00:00 GMT", 7_200), ("Thu, 31 Dec 2026 07:00:00 GMT", -3_600),
+                      ("Sat, 02 Jan 2027 08:00:00 GMT", 172_800)]
+        for (date, ahead) in clocks {
+            XCTAssertEqual(limit(403, ["Date": date, "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "\(1_798_705_800 + ahead)"])?.until,
+                           now.addingTimeInterval(1_800), date)
+            XCTAssertEqual(limit(403, ["Date": date, "Retry-After": "90"])?.until, now.addingTimeInterval(90), "seconds need no clock")
+        }
+        XCTAssertEqual(limit(403, ["Date": "Thu, 31 Dec 2026 10:00:00 GMT", "Retry-After": "Thu, 31 Dec 2026 10:05:30 GMT"])?.until,
+                       now.addingTimeInterval(330))
+        for date in ["", "today", "1798704000"] {
+            XCTAssertEqual(limit(403, ["Date": date, "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1798705800"])?.until,
+                           now.addingTimeInterval(1_800), "one that cannot be read changes nothing")
         }
     }
 
@@ -87,6 +111,21 @@ final class GitHubAnswerTests: XCTestCase {
         }
     }
 
+    /// GitHub's words for a limit on bursts that came without a header.
+    func testAMessageAboutTheLimitIsEnoughForARefusal() {
+        let words = #"{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}"#
+        let plenty = ["X-RateLimit-Remaining": "57", "X-RateLimit-Reset": "1798705800"]
+        for headers in [[:], plenty] {
+            XCTAssertEqual(limit(403, headers, body: words), limit(429, [:]), "known, with no time")
+        }
+        for status in [200, 401, 404, 500, 503] { XCTAssertNil(limit(status, plenty, body: words), "\(status)") }
+        // Anything else that turns the owner away, or a page that is not GitHub's.
+        for body in ["", "rate limit", "<html>rate limit</html>", #"["rate limit"]"#, #"{"message":7}"#, #"{"documentation_url":"rate limit"}"#,
+                     #"{"message":"Resource not accessible"}"#] {
+            XCTAssertNil(limit(403, plenty, body: body), body)
+        }
+    }
+
     // MARK: A whole check
 
     func testACheckTellsALimitFromAnAnswerItCannotUse() async {
@@ -96,6 +135,8 @@ final class GitHubAnswerTests: XCTestCase {
             let limited = await failure(status, headers)
             XCTAssertEqual(limited as? UpdateCheckError, .limited(until: reset))
         }
+        let named = await failure(403, body: #"{"message":"You have exceeded a secondary rate limit."}"#)
+        XCTAssertEqual(named as? UpdateCheckError, .limited(until: nil))
         let untimed = await failure(429)
         XCTAssertEqual(untimed as? UpdateCheckError, .limited(until: nil))
         for status in [401, 403, 404, 500, 503] {
@@ -119,6 +160,15 @@ final class GitHubAnswerTests: XCTestCase {
         XCTAssertEqual(requests[0].url, UpdateCheck.releasesAPI)
         XCTAssertEqual(requests[0].timeoutInterval, 7)
         XCTAssertEqual(requests[0].allHTTPHeaderFields, ["Accept": "application/vnd.github+json", "User-Agent": "AIROOM-Native"])
+    }
+
+    func testEachAppFindsItsOwnReleaseInTheSharedList() async throws {
+        let list = "[" + [release("macos-v1.2.3", "AI-Room.dmg"), release("windows-v0.4.0", "AI-Room.zip")]
+            .map { $0.dropFirst().dropLast() }.joined(separator: ",") + "]"
+        for (kind, version) in [(ReleaseKind.macOS, "1.2.3"), (.windows, "0.4.0")] {
+            let found = try await UpdateCheck.latest(of: kind, timeout: 10) { [answer] _ in (Data(list.utf8), answer(200, [:])) }
+            XCTAssertEqual(found.version, version)
+        }
     }
 
     func testNoAnswerKeepsTheReasonOfTheConnection() async {

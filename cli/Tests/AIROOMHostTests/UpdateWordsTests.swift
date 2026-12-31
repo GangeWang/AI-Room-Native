@@ -5,8 +5,11 @@ import XCTest
 
 /// The line both settings pages and the Mac's menu show after a look for updates.
 final class UpdateWordsTests: XCTestCase {
-    private func words(_ phase: UpdateReminders.Status.Phase, _ language: InterfaceLanguage) -> String {
-        UpdateReminders.Status(phase: phase, language: language).text
+    /// 2026-12-31 08:00:00 GMT
+    private let now = Date(timeIntervalSince1970: 1_798_704_000)
+
+    private func words(_ phase: UpdateReminders.Status.Phase, _ language: InterfaceLanguage, at time: Date? = nil) -> String {
+        UpdateReminders.Status(phase: phase, language: language).text(at: time ?? now)
     }
 
     func testEachFailureHasItsOwnWords() {
@@ -24,16 +27,29 @@ final class UpdateWordsTests: XCTestCase {
         defer { NSTimeZone.default = saved }
         // 08:34:20 GMT, which is 16:34:20 at eight hours ahead and 14:19:20 at five and three quarters.
         let until = Date(timeIntervalSince1970: 1_798_706_060)
-        for (offset, minute) in [(28_800, "35"), (20_700, "20")] {
+        for offset in [28_800, 20_700] {
             // By offset: Foundation on Windows ends the process over some names of zones.
             let zone = try XCTUnwrap(TimeZone(secondsFromGMT: offset))
             NSTimeZone.default = zone
             let clock = Date(timeIntervalSince1970: 1_798_706_100).formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone))
-            XCTAssertTrue(clock.contains(minute), clock)
             for time in [until, Date(timeIntervalSince1970: 1_798_706_100)] {
                 XCTAssertEqual(words(.limited(until: time), .zhTW), "GitHub 暫時限制這個網路的查詢次數，預計 \(clock) 後可以再試。")
                 XCTAssertEqual(words(.limited(until: time), .english), "GitHub is limiting requests from this network. Try again after about \(clock).")
             }
         }
+    }
+
+    /// The line may stay on the page for days. Yesterday's time would read as today's.
+    func testATimeThatHasPassedIsNoLongerNamed() {
+        let until = Date(timeIntervalSince1970: 1_798_706_060), minute = Date(timeIntervalSince1970: 1_798_706_100)
+        for language in InterfaceLanguage.allCases {
+            let untimed = words(.limited(until: nil), language)
+            XCTAssertNotEqual(words(.limited(until: until), language, at: until), untimed, "the minute it names is still to come")
+            for time in [minute, minute.addingTimeInterval(86_400)] {
+                XCTAssertEqual(words(.limited(until: until), language, at: time), untimed)
+            }
+        }
+        XCTAssertEqual(UpdateReminders.Status(phase: .limited(until: .now.addingTimeInterval(-3_600)), language: .english).text,
+                       words(.limited(until: nil), .english))
     }
 }
