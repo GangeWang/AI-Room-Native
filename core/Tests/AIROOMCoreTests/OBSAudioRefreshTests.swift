@@ -41,7 +41,13 @@ final class OBSAudioRefreshTests: XCTestCase {
         func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) async { onLost = handler }
         func setOnOutputEvent(_ handler: (@Sendable (OBSOutputEvent) -> Void)?) async {}
         func disconnect() async {}
-        func resume() { paused?.resume(); paused = nil }
+        func resume(thenHold type: String? = nil) {
+            hold = false
+            heldRequest = type
+            let reply = paused
+            paused = nil
+            reply?.resume()
+        }
         func request(_ type: String, _ data: [String: JSONValue], timeout: TimeInterval) async throws -> JSONValue {
             calls.append(type)
             if type == heldRequest { await withCheckedContinuation { paused = $0 } }
@@ -215,7 +221,7 @@ final class OBSAudioRefreshTests: XCTestCase {
     private func exerciseOpening(bodies: Bool, stopWhileOpening: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("opening-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
-        let settings = OBSSettings(enabled: true)
+        let settings = OBSSettings(enabled: true, output: .record)
         let state = try SealedState(SavedState(
             rooms: [TeamRoom(title: "Opening", participants: [.claude], isLiveRoom: true)],
             liveShow: LiveShowSettings(topic: "Opening", turnDelaySeconds: 5, maxTurns: 2),
@@ -225,7 +231,9 @@ final class OBSAudioRefreshTests: XCTestCase {
         let body = FakeBodySession(agent: .claude, hub: hub)
         let client = Client()
         await client.configure(active: "GetRecordStatus", hold: true)
-        let obs = OBSShowDirector(client: client, applicationAudioID: "dev.airoom.native", writeBackground: { _, _ in "" })
+        let time = OBSTestClock()
+        let obs = OBSShowDirector(client: client, applicationAudioID: "dev.airoom.native",
+                                  clock: time.clock, writeBackground: { _, _ in "" })
         await obs.connect(settings)
         let engine = LiveShowEngine(state: state, services: LiveShowServices(
             runner: runner, workspace: root, stage: { stage }, broadcast: obs,
@@ -233,43 +241,66 @@ final class OBSAudioRefreshTests: XCTestCase {
             bodyExecutable: { URL(fileURLWithPath: CommandLine.arguments[0]) },
             makeHub: { _ in hub }, makeSession: { _, _, _, _, _ in body }))
 
+        defer {
+            engine.stop()
+            time.finish()
+            Task { await client.resume() }
+        }
+        @MainActor func assertSilent(_ phase: String) {
+            XCTAssertTrue(engine.isRunning, phase)
+            XCTAssertTrue(runner.requests.isEmpty, phase)
+            XCTAssertTrue(body.sent.isEmpty, phase)
+            XCTAssertEqual(stage.performed, 0, phase)
+            XCTAssertNil(obs.lastWarning, phase)
+        }
+
         engine.start()
-        for _ in 0..<400 where await client.paused == nil { try await Task.sleep(for: .milliseconds(5)) }
-        let reachedModes = await client.paused != nil
-        XCTAssertTrue(reachedModes)
-        XCTAssertTrue(engine.isRunning)
-        XCTAssertTrue(runner.requests.isEmpty)
-        XCTAssertTrue(body.sent.isEmpty)
-        XCTAssertEqual(stage.performed, 0)
+        try await time.until("audio discovery paused and engine waiting for OBS") {
+            guard await client.paused != nil else { return false }
+            return !time.pending.isEmpty || !engine.isRunning || !body.sent.isEmpty || !runner.requests.isEmpty
+        }
+        XCTAssertEqual(time.pending, [.seconds(10)])
+        assertSilent("audio discovery")
+        time.advance(by: .milliseconds(9_999))
         if stopWhileOpening {
             engine.stop()
-            for _ in 0..<300 where engine.isRunning { try await Task.sleep(for: .milliseconds(5)) }
-            XCTAssertFalse(engine.isRunning)
-        }
-        await client.resume()
-        if !stopWhileOpening {
-            for _ in 0..<400 {
-                if bodies ? !body.sent.isEmpty : stage.performed > 0 { break }
-                try await Task.sleep(for: .milliseconds(5))
+            try await time.until("stop released engine and cancelled opening timer") {
+                !engine.isRunning && time.pending.isEmpty
             }
+            await client.resume()
+        } else {
+            // Switching the scene succeeds, but OBS hasn't said who owns the recording yet.
+            await client.resume(thenHold: "GetRecordStatus")
+            try await time.until("recording status request paused") { await client.paused != nil }
+            let beforeReply = await client.calls
+            XCTAssertEqual(beforeReply.last, "GetRecordStatus")
+            XCTAssertTrue(beforeReply.contains("SetCurrentProgramScene"))
+            XCTAssertFalse(beforeReply.contains("caption"))
+            XCTAssertEqual(time.pending, [.milliseconds(1)])
+            assertSilent("recording status")
+            await client.resume()
+            try await time.until("first line after OBS replied") {
+                bodies ? !body.sent.isEmpty : stage.performed > 0
+            }
+            try await time.until("opening finished before its deadline") { time.pending.isEmpty }
+            XCTAssertNil(obs.lastWarning)
             if bodies {
                 XCTAssertFalse(body.sent.isEmpty)
                 XCTAssertTrue(runner.requests.isEmpty)
             } else {
                 XCTAssertGreaterThan(stage.performed, 0)
-                for _ in 0..<300 where !(await client.calls).contains("caption") {
-                    try await Task.sleep(for: .milliseconds(5))
-                }
+                try await time.until("first caption") { await client.calls.contains("caption") }
                 let order = await client.calls.filter { ["refresh", "clear", "caption"].contains($0) }
                 XCTAssertEqual(Array(order.prefix(3)), ["refresh", "clear", "caption"])
             }
             engine.stop()
         }
-        for _ in 0..<400 where engine.isRunning || obs.showInProgress { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertFalse(engine.isRunning || obs.showInProgress)
+        try await time.until("engine and OBS finished") { !engine.isRunning && !obs.showInProgress }
+        let calls = await client.calls
+        XCTAssertFalse(calls.contains("start"), "Never restart the owner's recording")
         if stopWhileOpening {
-            let calls = await client.calls
             XCTAssertFalse(calls.contains("refresh"))
+            XCTAssertFalse(calls.contains("GetRecordStatus"))
             XCTAssertFalse(calls.contains("caption"))
             XCTAssertTrue(runner.requests.isEmpty && body.sent.isEmpty)
         }
@@ -290,32 +321,73 @@ final class OBSAudioRefreshTests: XCTestCase {
         try await exerciseOpening(bodies: false, stopWhileOpening: true)
     }
 
+    private enum Release { case cancelled, showEnded, deadline }
+
+    /// Both the OBS request and the waiter must be suspended before the test acts.
+    /// Cancelling a waiter releases it without advancing time. Ending a show can
+    /// still leave the opening in flight, but the deadline must no longer warn.
+    @MainActor
+    private func pausedOpening(_ client: Client, until release: Release, warning: OBSWarning? = nil,
+                               verify: @MainActor (OBSShowDirector, OBSTestClock) async throws -> Void) async throws {
+        let time = OBSTestClock()
+        let director = OBSShowDirector(client: client, applicationAudioID: "dev.airoom.native",
+                                       clock: time.clock, writeBackground: { _, _ in "" })
+        var released = false, sawDelay = false
+        director.onChange = { [weak director] in
+            if director?.lastWarning == .openingDelayed { sawDelay = true }
+        }
+        director.showStarted(OBSSettings(enabled: true), topic: "fixture")
+        let waiting = Task { await director.waitForOpening(); released = true }
+        defer {
+            waiting.cancel()
+            director.showEnded()
+            time.finish()
+            Task { await client.resume() }
+        }
+        try await time.until("\(release) — OBS paused and opening waiter armed") {
+            await client.paused != nil && (released || !time.pending.isEmpty)
+        }
+        XCTAssertEqual(time.pending, [.seconds(10)], "\(release) — full production limit")
+        time.advance(by: .milliseconds(9_999))
+        XCTAssertEqual(time.pending, [.milliseconds(1)])
+        XCTAssertFalse(released, "\(release) — first line still waiting")
+        XCTAssertFalse(sawDelay)
+        XCTAssertEqual(director.lastWarning, warning)
+        switch release {
+        case .cancelled:
+            waiting.cancel()
+        case .showEnded:
+            director.showEnded()
+            time.advance(by: .milliseconds(1))
+        case .deadline:
+            time.advance(by: .milliseconds(1))
+        }
+        try await time.until("\(release) — waiter released and timer removed") { released && time.pending.isEmpty }
+        if release == .cancelled { time.advance(by: .milliseconds(1)) }
+        let stillOpening = await client.paused != nil
+        XCTAssertTrue(stillOpening, "\(release) — OBS has not replied")
+        if release != .deadline || warning != nil { XCTAssertFalse(sawDelay, "\(release)") }
+        try await verify(director, time)
+        director.showEnded()
+        try await time.until("\(release) — show finished") { !director.showInProgress && time.pending.isEmpty }
+    }
+
     @MainActor
     func testAnUnresponsiveOpeningStopsHoldingTheFirstLineAtTheLimit() async throws {
         let client = Client()
         await client.configure(hold: true)
-        let director = OBSShowDirector(client: client, applicationAudioID: "dev.airoom.native",
-                                       openingLimit: .milliseconds(100), writeBackground: { _, _ in "" })
-        director.showStarted(OBSSettings(enabled: true), topic: "fixture")
-        let released = expectation(description: "released")
-        Task { await director.waitForOpening(); released.fulfill() }
-        await fulfillment(of: [released], timeout: 2)
-        let stillOpening = await client.paused != nil
-        XCTAssertTrue(stillOpening)
-        XCTAssertEqual(director.lastWarning, .openingDelayed)
-        // The opening itself goes on, and keeps what was said meanwhile.
-        await director.caption(speaker: "Host", line: "Already speaking")
-        await client.resume()
-        for _ in 0..<300 {
-            if await client.calls.contains("SetCurrentProgramScene") { break }
-            try await Task.sleep(for: .milliseconds(5))
+        try await pausedOpening(client, until: .deadline) { director, time in
+            XCTAssertEqual(director.lastWarning, .openingDelayed)
+            // The opening itself goes on, and keeps what was said meanwhile.
+            await director.caption(speaker: "Host", line: "Already speaking")
+            await client.resume()
+            try await time.until("late scene selection") { await client.calls.contains("SetCurrentProgramScene") }
+            let calls = await client.calls
+            XCTAssertTrue(calls.contains("refresh"))
+            XCTAssertTrue(calls.contains("SetCurrentProgramScene"))
+            XCTAssertFalse(calls.contains("clear"))
+            XCTAssertEqual(director.lastWarning, .openingDelayed)
         }
-        let calls = await client.calls
-        XCTAssertTrue(calls.contains("refresh"))
-        XCTAssertTrue(calls.contains("SetCurrentProgramScene"))
-        XCTAssertFalse(calls.contains("clear"))
-        XCTAssertEqual(director.lastWarning, .openingDelayed)
-        director.showEnded()
     }
 
     @MainActor
@@ -332,24 +404,25 @@ final class OBSAudioRefreshTests: XCTestCase {
 
     @MainActor
     func testOnlyAWaiterOfARunningShowReportsTheDelay() async throws {
-        enum Ending { case cancelled, showEnded }
-        for ending in [Ending.cancelled, .showEnded] {
+        for ending in [Release.cancelled, .showEnded] {
             let client = Client()
             await client.configure(hold: true)
-            let director = OBSShowDirector(client: client, applicationAudioID: "dev.airoom.native",
-                                           openingLimit: .seconds(1), writeBackground: { _, _ in "" })
-            director.showStarted(OBSSettings(enabled: true), topic: "fixture")
-            let released = expectation(description: "released")
-            let waiting = Task { await director.waitForOpening(); released.fulfill() }
-            for _ in 0..<300 where await client.paused == nil { try await Task.sleep(for: .milliseconds(5)) }
-            switch ending {
-            case .cancelled: waiting.cancel()
-            case .showEnded: director.showEnded()
+            try await pausedOpening(client, until: ending) { director, time in
+                XCTAssertNil(director.lastWarning, "\(ending)")
+                await client.resume()
+                if ending == .cancelled {
+                    try await time.until("cancelling a waiter leaves the opening intact") {
+                        await client.calls.contains("SetCurrentProgramScene")
+                    }
+                    XCTAssertTrue(director.showInProgress)
+                } else {
+                    try await time.until("ended show ignored late reply") { !director.showInProgress }
+                }
+                let calls = await client.calls
+                XCTAssertEqual(calls.contains("refresh"), ending == .cancelled)
+                XCTAssertEqual(calls.contains("SetCurrentProgramScene"), ending == .cancelled)
+                XCTAssertNil(director.lastWarning, "Late reply after \(ending)")
             }
-            await fulfillment(of: [released], timeout: 5)
-            XCTAssertNil(director.lastWarning)
-            await client.resume()
-            director.showEnded()
         }
     }
 
@@ -358,18 +431,15 @@ final class OBSAudioRefreshTests: XCTestCase {
         let client = Client()
         await client.failLookup(.timedOut("GetInputSettings"))
         await client.holdRequest("SetCurrentProgramScene")
-        let director = OBSShowDirector(client: client, applicationAudioID: "dev.airoom.native",
-                                       openingLimit: .milliseconds(200), writeBackground: { _, _ in "" })
-        director.showStarted(OBSSettings(enabled: true), topic: "fixture")
-        let released = expectation(description: "released")
-        Task { await director.waitForOpening(); released.fulfill() }
-        await fulfillment(of: [released], timeout: 2)
-        let stillOpening = await client.paused != nil
-        XCTAssertTrue(stillOpening)
-        XCTAssertEqual(director.lastWarning, .inputUpdateFailed(name: OBSProtocol.audioInput,
-                                                               cause: .client(.timedOut("GetInputSettings"))))
-        await client.resume()
-        director.showEnded()
+        let warning = OBSWarning.inputUpdateFailed(name: OBSProtocol.audioInput, cause: .client(.timedOut("GetInputSettings")))
+        try await pausedOpening(client, until: .deadline, warning: warning) { director, time in
+            XCTAssertEqual(director.lastWarning, warning)
+            await client.resume()
+            try await time.until("late scene reply retried the audio lookup") {
+                await client.calls.filter { $0 == "GetInputSettings" }.count == 2
+            }
+            XCTAssertEqual(director.lastWarning, warning)
+        }
     }
 
     @MainActor
@@ -419,33 +489,25 @@ final class OBSAudioRefreshTests: XCTestCase {
         let client = Client()
         await client.timeOutOnce()
         await client.holdRequest("SetCurrentProgramScene")
-        let director = OBSShowDirector(client: client, applicationAudioID: "dev.airoom.native",
-                                       openingLimit: .seconds(1), writeBackground: { _, _ in "" })
-        director.showStarted(OBSSettings(enabled: true), topic: "fixture")
-        await awaitOpening(director)
-        XCTAssertEqual(director.lastWarning, .inputUpdateFailed(name: OBSProtocol.audioInput,
-                                                               cause: .client(.timedOut("GetInputSettings"))))
-        await client.resume()
-        for _ in 0..<300 {
-            if await client.calls.contains("refresh"), director.lastWarning == .openingDelayed { break }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        let calls = await client.calls
-        XCTAssertTrue(calls.contains("refresh"))
-        XCTAssertEqual(director.lastWarning, .openingDelayed)
+        let warning = OBSWarning.inputUpdateFailed(name: OBSProtocol.audioInput, cause: .client(.timedOut("GetInputSettings")))
+        try await pausedOpening(client, until: .deadline, warning: warning) { director, time in
+            XCTAssertEqual(director.lastWarning, warning)
+            await client.resume()
+            try await time.until("audio recovered after the deadline") {
+                await client.calls.contains("refresh") && director.lastWarning == .openingDelayed
+            }
+            XCTAssertEqual(director.lastWarning, .openingDelayed)
 
-        // The next show recovers in time and must not inherit the missed opening.
-        director.showEnded()
-        for _ in 0..<300 where director.showInProgress { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertFalse(director.showInProgress)
-        await client.holdRequest(nil)
-        await client.timeOutOnce()
-        director.showStarted(OBSSettings(enabled: true), topic: "fixture")
-        await awaitOpening(director)
-        let refreshes = await client.calls.count { $0 == "refresh" }
-        XCTAssertEqual(refreshes, 2)
-        XCTAssertNil(director.lastWarning)
-        director.showEnded()
+            // The next show recovers in time and must not inherit the missed opening.
+            director.showEnded()
+            try await time.until("late show finished") { !director.showInProgress }
+            await client.timeOutOnce()
+            director.showStarted(OBSSettings(enabled: true), topic: "fixture")
+            await awaitOpening(director)
+            let refreshes = await client.calls.count { $0 == "refresh" }
+            XCTAssertEqual(refreshes, 2)
+            XCTAssertNil(director.lastWarning)
+        }
     }
 
     @MainActor
