@@ -1,5 +1,11 @@
 # 共用 Core 第 2B 批的復原驗收
 
+**#530 初審後更新**　[修正後的用法及驗收](first-review/README.md)對應程式 [1561a4dc](https://github.com/GangeWang/AI-Room-Native/commit/1561a4dccd1b099968e969f3d9a852e0f9ec6dd1)。下文保留初次送審紀錄。
+
+- 保留後續做時，已確認部分會納入任務的新比較基準。之後若刪除、還原、放回或再編輯，會按新差異處理。僅在調整後的基準無法容納時，才同步該任務未動過、但其他任務已經刪除或縮小的檔案。原以 `kept-changes.json` 在合入階段過濾重複寫入的做法已移除。
+- Mac 清單支援多選和全選。Windows 在檢查、處理副本期間會顯示進度。Windows 新式短目錄（例如 `flows/<8 碼>/t/<8 碼>`）搬移後，短名稱不足以證明完整的專案和任務身分。若超限且部分寫入的歸屬不能核對，仍須先備份並詢問，不會僅憑短名自動退回。
+- 收據能讀取但格式損壞時，會比對現有副本。若檔案無法安全讀取或另一個成員同時修改同一檔案，仍會停下。刪除專案後，`round-recovery` 的備份會繼續保留。
+
 ［作者驗證 Codex 2026-12-31 15:44 +08:00］基準 [289b95be](https://github.com/GangeWang/AI-Room-Native/commit/289b95bed3e9ec32235d9e1d71ef0b9aed1fba1f)，程式提交 [ce1a880e](https://github.com/GangeWang/AI-Room-Native/commit/ce1a880e7087db6c98eb1a979356663b84db6c25)。涵蓋 [#527](https://github.com/GangeWang/AI-Room-Native/issues/527) 和 [#529](https://github.com/GangeWang/AI-Room-Native/issues/529)。下表為我在實機上的結果。GitHub Actions 和 Claude 獨立審查另計。
 
 ## 在專案室操作

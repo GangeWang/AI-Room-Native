@@ -11,21 +11,26 @@ import AIROOMWording
             MainActor.assumeIsolated {
                 let visible = alert.window.isVisible
                 XCTAssertTrue(visible)
-                let scroll = alert.accessoryView as? NSScrollView
-                let document = scroll?.documentView
-                let rect = document?.frame ?? .zero
+                let rect = ui.table.frame
+                XCTAssertEqual(ui.table.rows(in: ui.table.visibleRect).location, 0)
                 XCTAssertGreaterThan(rect.width, 300)
                 XCTAssertGreaterThan(rect.height, 20)
                 XCTAssertNil(alert.window.defaultButtonCell)
                 if let row {
-                    let box = ui.boxes[row]
-                    box.scrollToVisible(box.bounds)
+                    ui.table.scrollRowToVisible(row)
+                    alert.window.contentView?.layoutSubtreeIfNeeded()
+                    guard let cell = ui.table.view(atColumn: 0, row: row, makeIfNecessary: false) as? RoundLimitCell else {
+                        XCTFail("Row should be visible")
+                        NSApp.abortModal()
+                        return
+                    }
+                    let box = cell.box
                     box.performClick(nil)
                     XCTAssertTrue(alert.buttons[1].isEnabled)
                     XCTAssertEqual(box.state, .on)
                     XCTAssertFalse(box.visibleRect.isEmpty)
                 }
-                print("PANEL2B visible=\(visible) title=\(alert.messageText) document=\(rect.width)x\(rect.height) action=\(alert.buttons[button].title) rows=\(ui.boxes.count)")
+                print("PANEL2B visible=\(visible) title=\(alert.messageText) document=\(rect.width)x\(rect.height) action=\(alert.buttons[button].title) rows=\(ui.table.numberOfRows)")
                 if alert.buttons[button].isEnabled {
                     alert.buttons[button].performClick(nil)
                 } else { NSApp.abortModal() }
@@ -59,10 +64,10 @@ import AIROOMWording
         try Data().write(to: tasks.stageDirectory(task.id).appendingPathComponent("write-back.json"))
         let recovery = ProjectLimitRecovery(flow: flow, workspace: ws, root: root)
         let question = try XCTUnwrap(recovery.review())
-        let first = RoundLimitConfirmation(RoundLimitPresentation(language: .zhTW).panel(question))
+        let first = RoundLimitConfirmation(RoundLimitPresentation(language: .zhTW).panel(question), language: .zhTW)
         XCTAssertNil(first.answer(press(first, button: 0)))
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: work.path).sorted(), ["common","prior"])
-        let next = RoundLimitConfirmation(RoundLimitPresentation(language: .english).panel(question))
+        let next = RoundLimitConfirmation(RoundLimitPresentation(language: .english).panel(question), language: .english)
         let keep = try XCTUnwrap(next.answer(press(next, button: 1)))
         XCTAssertEqual(keep.0, .keep)
         try recovery.resolve(question, action: keep.0, indices: keep.1)
@@ -70,7 +75,7 @@ import AIROOMWording
             try Data("QA".utf8).write(to: work.appendingPathComponent("測試檔名-\(i).txt"))
         }
         let review = try XCTUnwrap(recovery.review())
-        let ui = RoundLimitConfirmation(RoundLimitPresentation(language: .zhTW).panel(review))
+        let ui = RoundLimitConfirmation(RoundLimitPresentation(language: .zhTW).panel(review), language: .zhTW)
         let picked = try XCTUnwrap(ui.answer(press(ui, button: 1, row: 41)))
         XCTAssertEqual(picked.0, .reduce)
         XCTAssertEqual(picked.1,[41])

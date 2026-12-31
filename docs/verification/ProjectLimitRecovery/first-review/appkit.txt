@@ -1,0 +1,9 @@
+PRESSED 繼續
+PRESSED 繼續
+PICKED 補充到他目前的任務
+PRESSED 送出
+PRESSED 繼續
+RESULT writes=1 note=1 acceptance=true previous=preserved owner=unchanged
+PANEL2B visible=true title=中斷的變更要保留嗎？ document=438.0x212.0 action=取消 rows=1
+PANEL2B visible=true title=Keep the interrupted changes? document=438.0x212.0 action=Keep current files rows=1
+PANEL2B visible=true title=縮減本輪副本 document=438.0x1008.0 action=另存並縮減 rows=42
