@@ -81,10 +81,39 @@ final class CommandRoomEngineTests: XCTestCase {
         return CommandRoomEngine(room: room, services: services)
     }
 
-    private func until(_ what: String, timeout: TimeInterval = 10, _ condition: () -> Bool) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() && Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
-        XCTAssertTrue(condition(), "timed out waiting for \(what)")
+    /// Ends the test when the condition never holds: what follows would read things that are not there.
+    /// The time is for each of the `steps`, when real git takes several to get there.
+    private func until(_ what: String, timeout: TimeInterval = 10, steps: () -> Int = { 0 }, line: UInt = #line,
+                       _ condition: () -> Bool) async throws {
+        var deadline = Date().addingTimeInterval(timeout), seen = steps()
+        while !condition() {
+            if steps() > seen { seen = steps(); deadline = Date().addingTimeInterval(timeout) }
+            guard Date() < deadline else {
+                XCTFail("timed out waiting for \(what); \(soFar)", line: line)
+                throw CancellationError()
+            }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    private var soFar: String {
+        "messages to each commander: \(commanders.all.map(\.sent.count)), runs of workers: \(runner.requests.count)"
+    }
+
+    /// Waits as commanders are told to: `wait` may answer that a task is still going, and is then asked again.
+    /// The minute is only for a task that never ends. How long real git takes in one is not what the tests are about.
+    @discardableResult
+    private func finish(_ id: String, with tools: ToolClient, asking seconds: Int = 10, line: UInt = #line) async throws -> String {
+        let deadline = Date().addingTimeInterval(60)
+        while true {
+            let reply = await tools.call("wait", ["task_ids": [id], "timeout_seconds": seconds]) ?? "The link is closed."
+            if reply.hasPrefix(id) { return reply }
+            guard reply.hasPrefix("還沒結束"), Date() < deadline else {
+                let status = await tools.call("task_status", ["task_id": id]) ?? "The link is closed."
+                XCTFail("The task did not end. wait: \(reply)\ntask_status: \(status)\n\(soFar)", line: line)
+                throw CancellationError()
+            }
+        }
     }
 
     private func commandTools(_ engine: CommandRoomEngine) throws -> ToolClient {
@@ -104,12 +133,14 @@ final class CommandRoomEngineTests: XCTestCase {
         let operation: String
         let release = DispatchSemaphore(value: 0)
         private let lock = NSLock()
-        private var entered = false
+        private var entered = false, taken = 0
         var isWaiting: Bool { lock.withLock { entered } }
+        var steps: Int { lock.withLock { taken } }
 
         init(_ operation: String) { self.operation = operation }
 
         func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
+            lock.withLock { taken += 1 }
             if arguments.contains(operation), lock.withLock({ () -> Bool in
                 guard !entered else { return false }
                 entered = true
@@ -182,7 +213,7 @@ final class CommandRoomEngineTests: XCTestCase {
         let git = GatedGit("clone")
         let engine = makeEngine(worktree: CommandWorktree(git: git))
         let starting = Task { try await engine.start() }
-        await until("the initial clone", timeout: 3) { git.isWaiting }
+        try await until("the initial clone", timeout: 3, steps: { git.steps }) { git.isWaiting }
         engine.end()
         git.release.signal()
         do { try await starting.value; XCTFail("The pending start should be cancelled.") }
@@ -209,9 +240,9 @@ final class CommandRoomEngineTests: XCTestCase {
         let old = try XCTUnwrap(engine.room.head)
         let tools = try commandTools(engine)
         _ = await tools.call("dispatch", ["member": "Tess", "instruction": "Add a line"])
-        await until("the commit starting", timeout: 3) { git.isWaiting }
+        try await until("the commit starting", timeout: 3, steps: { git.steps }) { git.isWaiting }
         let stopped = Task { await engine.stopForDelivery(); return engine.room.head }
-        await until("the delivery pause", timeout: 3) { engine.room.status == .paused }
+        try await until("the delivery pause", timeout: 3) { engine.room.status == .paused }
         XCTAssertEqual(engine.room.head, old)
         git.release.signal()
         let head = await stopped.value
@@ -235,13 +266,13 @@ final class CommandRoomEngineTests: XCTestCase {
         let workspace = try XCTUnwrap(engine.workspace)
         let commander = commanders.last
         XCTAssertTrue(commander.started)
-        await until("the brief") { commander.sent.count == 1 }
+        try await until("the brief") { commander.sent.count == 1 }
         XCTAssertTrue(commander.sent[0].contains(goal))
 
         let tools = try commandTools(engine)
         let dispatched = await tools.call("dispatch", ["member": "Tess", "instruction": "Add a line to notes.md"])
         let id = try taskID(in: dispatched)
-        let waited = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 10]) ?? ""
+        let waited = try await finish(id, with: tools)
         XCTAssertTrue(waited.contains("完成"), waited)
 
         let task = try XCTUnwrap(engine.room.tasks.first)
@@ -265,9 +296,26 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertTrue(shielded.contains(repository.appendingPathComponent("brief.txt").path), "\(shielded)")
         XCTAssertFalse(shielded.contains { workspace.work.path.hasPrefix($0) }, "the worker's own folder stays readable")
 
-        await until("the task event") { commander.sent.count == 2 }
+        try await until("the task event") { commander.sent.count == 2 }
         XCTAssertTrue(commander.sent[1].contains("[AI Room]"), commander.sent[1])
         XCTAssertEqual(engine.room.budget.used, 3, "the brief, the task and the event are one call each")
+    }
+
+    func testATaskThatOutlastsOneWaitIsReportedByALaterOne() async throws {
+        let release = Gate()
+        runner.script = { _ in await release.wait(); return "It took a while." }
+        let engine = makeEngine()
+        defer { release.open(); engine.stopAll() }
+        try await engine.start()
+        let tools = try commandTools(engine)
+        let id = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Take your time"]))
+        let early = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 1]) ?? ""
+        XCTAssertTrue(early.hasPrefix("還沒結束") && early.contains(id), early)
+        let asked = Task { try await finish(id, with: tools, asking: 1) }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        release.open()
+        let reply = try await asked.value
+        XCTAssertTrue(reply.contains("完成") && reply.contains("It took a while."), reply)
     }
 
     func testAMemberWithoutToolsGetsItsFilesClaimedAndCommittedForIt() async throws {
@@ -289,7 +337,7 @@ final class CommandRoomEngineTests: XCTestCase {
 
         let dispatched = await tools.call("dispatch", ["member": "Pat", "instruction": "Close the notes", "files": ["notes.md"]])
         let id = try taskID(in: dispatched)
-        _ = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        try await finish(id, with: tools)
         let task = try XCTUnwrap(engine.room.tasks.first)
         XCTAssertEqual(task.status, .done)
         XCTAssertEqual(task.commits.count, 1)
@@ -335,7 +383,7 @@ final class CommandRoomEngineTests: XCTestCase {
             try await engine.start()
             let tools = try commandTools(engine)
             let first = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
-            _ = await tools.call("wait", ["task_ids": [first], "timeout_seconds": 10])
+            try await finish(first, with: tools)
             let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
             let task = try XCTUnwrap(approval.taskID)
             XCTAssertEqual(engine.heldFiles(of: task), ["brief.txt"])
@@ -362,7 +410,7 @@ final class CommandRoomEngineTests: XCTestCase {
                 return await tools.call("claim_files", ["paths": ["brief.txt"]]) ?? "No reply"
             }
             let second = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Check the brief"]))
-            _ = await tools.call("wait", ["task_ids": [second], "timeout_seconds": 10])
+            try await finish(second, with: tools)
             XCTAssertTrue(engine.room.tasks.last?.result.contains("已申請") == true)
             engine.stopAll()
         }
@@ -377,7 +425,7 @@ final class CommandRoomEngineTests: XCTestCase {
         let workspace = try XCTUnwrap(engine.workspace)
         let tools = try commandTools(engine)
         let id = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
-        _ = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        try await finish(id, with: tools)
         let task = try XCTUnwrap(engine.room.tasks.first)
         XCTAssertTrue(task.result.contains("核准"), task.result)
         XCTAssertTrue(task.commits.isEmpty)
@@ -395,7 +443,7 @@ final class CommandRoomEngineTests: XCTestCase {
         let scoped = ["--git-dir=\(workspace.gitDirectory.path)", "--work-tree=\(workspace.work.path)"]
         XCTAssertEqual(try git(scoped + ["ls-files", "brief.txt"], in: workspace.work), "")
         XCTAssertTrue(try git(scoped + ["log", "-1", "--format=%B"], in: workspace.work).hasPrefix("Remove the brief"))
-        await until("the approval reaches the commander") { self.commanders.last.sent.contains { $0.contains("核准了 brief.txt") } }
+        try await until("the approval reaches the commander") { self.commanders.last.sent.contains { $0.contains("核准了 brief.txt") } }
     }
 
     func testARejectedDeletionStaysUncommittedAndIsNotBlamedOnTheNextTask() async throws {
@@ -405,17 +453,17 @@ final class CommandRoomEngineTests: XCTestCase {
         let workspace = try XCTUnwrap(engine.workspace)
         let tools = try commandTools(engine)
         let first = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
-        _ = await tools.call("wait", ["task_ids": [first], "timeout_seconds": 10])
+        try await finish(first, with: tools)
         let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
         await engine.decide(approval.id, approve: false)
         XCTAssertTrue(engine.room.tasks[0].commits.isEmpty)
         let scoped = ["--git-dir=\(workspace.gitDirectory.path)", "--work-tree=\(workspace.work.path)"]
         XCTAssertEqual(try git(scoped + ["status", "--porcelain"], in: workspace.work), " D brief.txt\n")
-        await until("the rejection reaches the commander") { self.commanders.last.sent.contains { $0.contains("拒絕提交 brief.txt") } }
+        try await until("the rejection reaches the commander") { self.commanders.last.sent.contains { $0.contains("拒絕提交 brief.txt") } }
 
         runner.script = { _ in "Looked around." }
         let second = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Look around"]))
-        _ = await tools.call("wait", ["task_ids": [second], "timeout_seconds": 10])
+        try await finish(second, with: tools)
         XCTAssertEqual(engine.room.tasks[1].unclaimedChanges, [], "the rejected change is not the next task's")
     }
 
@@ -426,7 +474,7 @@ final class CommandRoomEngineTests: XCTestCase {
         let workspace = try XCTUnwrap(engine.workspace)
         let tools = try commandTools(engine)
         let task = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
-        _ = await tools.call("wait", ["task_ids": [task], "timeout_seconds": 10])
+        try await finish(task, with: tools)
         let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
         XCTAssertNotNil(approval.snapshot)
         engine.stopAll()
@@ -444,13 +492,14 @@ final class CommandRoomEngineTests: XCTestCase {
         try await engine.start()
         let tools = try commandTools(engine)
         let first = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
-        _ = await tools.call("wait", ["task_ids": [first], "timeout_seconds": 10])
+        try await finish(first, with: tools)
         let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
         runner.script = { _ in "Checked the brief." }
-        _ = await tools.call("dispatch", ["member": "Pat", "instruction": "Check the brief", "files": ["brief.txt"]])
+        let second = try taskID(in: await tools.call("dispatch", ["member": "Pat", "instruction": "Check the brief", "files": ["brief.txt"]]))
         XCTAssertEqual(engine.room.tasks.last?.status, .queued)
         await engine.decide(approval.id, approve: false)
-        await until("the waiting task to finish") { engine.room.tasks.last?.status == .done }
+        try await finish(second, with: tools)
+        XCTAssertEqual(engine.room.tasks.last?.status, .done)
     }
 
     func testResumingRestoresTheClaimForAPendingApproval() async throws {
@@ -459,7 +508,7 @@ final class CommandRoomEngineTests: XCTestCase {
         try await engine.start()
         let tools = try commandTools(engine)
         let first = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
-        _ = await tools.call("wait", ["task_ids": [first], "timeout_seconds": 10])
+        try await finish(first, with: tools)
         let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
         let task = try XCTUnwrap(approval.taskID)
         XCTAssertEqual(engine.heldFiles(of: task), ["brief.txt"])
@@ -474,10 +523,11 @@ final class CommandRoomEngineTests: XCTestCase {
 
         runner.script = { _ in "Checked the brief." }
         let resumedTools = try commandTools(restored)
-        _ = await resumedTools.call("dispatch", ["member": "Pat", "instruction": "Check the brief", "files": ["brief.txt"]])
+        let second = try taskID(in: await resumedTools.call("dispatch", ["member": "Pat", "instruction": "Check the brief", "files": ["brief.txt"]]))
         XCTAssertEqual(restored.room.tasks.last?.status, .queued)
         await restored.decide(approval.id, approve: false)
-        await until("the waiting task to finish after relaunch") { restored.room.tasks.last?.status == .done }
+        try await finish(second, with: resumedTools)
+        XCTAssertEqual(restored.room.tasks.last?.status, .done)
         XCTAssertTrue(restored.heldFiles(of: task).isEmpty)
     }
 
@@ -495,9 +545,9 @@ final class CommandRoomEngineTests: XCTestCase {
         _ = await tools.call("dispatch", ["member": "Tess", "instruction": "First"])
         _ = await tools.call("dispatch", ["member": "Tess", "instruction": "Second"])
         XCTAssertEqual(engine.room.tasks.last?.status, .queued)
-        await until("the first worker") { runner.requests.count == 1 }
+        try await until("the first worker") { runner.requests.count == 1 }
         _ = runner.cancel(id: try XCTUnwrap(runner.requests.first?.id))
-        await until("the queued task showing the quota wait") { engine.room.tasks.last?.status == .waitingQuota }
+        try await until("the queued task showing the quota wait") { engine.room.tasks.last?.status == .waitingQuota }
         XCTAssertEqual(runner.requests.count, 1)
         XCTAssertEqual(engine.room.tasks.last?.result, "Waiting for account quota")
         engine.stopAll()
@@ -518,12 +568,12 @@ final class CommandRoomEngineTests: XCTestCase {
         try await engine.start()
         let tools = try commandTools(engine)
         _ = await tools.call("dispatch", ["member": "Tess", "instruction": "Read the notes"])
-        await until("the worker starts") { self.runner.requests.count == 1 }
+        try await until("the worker starts") { self.runner.requests.count == 1 }
         XCTAssertEqual(runner.requests.first?.options.workerSelection?.executor, .claude)
 
         workerExecutor = .codex
         release.open()
-        await until("the quota failure settles") { failedExecutor != nil }
+        try await until("the quota failure settles") { failedExecutor != nil }
         XCTAssertEqual(failedExecutor, .claude)
         XCTAssertEqual(engine.room.tasks.first?.status, .waitingQuota)
     }
@@ -533,10 +583,10 @@ final class CommandRoomEngineTests: XCTestCase {
         let instruction = "Keep the brief unchanged. " + String(repeating: "a", count: 450) + " Final instruction."
         engine.ownerSays(instruction)
         try await engine.start()
-        await until("the first commander turn") { self.commanders.last.sent.count == 1 }
+        try await until("the first commander turn") { self.commanders.last.sent.count == 1 }
         XCTAssertTrue(commanders.last.sent[0].contains("[擁有者] " + instruction))
         commanders.last.onNote?("The fixture could not confirm the interrupt.")
-        await until("the note appearing in the room") {
+        try await until("the note appearing in the room") {
             engine.room.entries.contains { $0.kind == .system && $0.body == "The fixture could not confirm the interrupt." }
         }
     }
@@ -545,7 +595,7 @@ final class CommandRoomEngineTests: XCTestCase {
         let engine = makeEngine()
         try await engine.start()
         let commander = commanders.last
-        await until("the initial turn ended") { commander.sent.count == 1 && !engine.isCommanderBusy }
+        try await until("the initial turn ended") { commander.sent.count == 1 && !engine.isCommanderBusy }
         let warning = "中斷逾時"
         let reply = "已收到派工結果"
         let stopped = "已中斷 Codex 開的子代理"
@@ -562,7 +612,7 @@ final class CommandRoomEngineTests: XCTestCase {
                 enqueued.resume()
             }
         }
-        await until("the commander exit") { engine.room.status == .paused }
+        try await until("the commander exit") { engine.room.status == .paused }
         let recorded = engine.room.entries.map(\.body)
         XCTAssertEqual(Array(recorded.suffix(4).prefix(3)), [warning, reply, stopped])
         XCTAssertTrue(recorded.last?.contains(exit) == true)
@@ -573,10 +623,10 @@ final class CommandRoomEngineTests: XCTestCase {
             let engine = makeEngine()
             try await engine.start()
             let commander = commanders.last
-            await until("the initial turn ended") { commander.sent.count == 1 && !engine.isCommanderBusy }
+            try await until("the initial turn ended") { commander.sent.count == 1 && !engine.isCommanderBusy }
             commander.holdTurns()
             engine.ownerSays("Check this fixture")
-            await until("the next turn began") { commander.sent.count == 2 }
+            try await until("the next turn began") { commander.sent.count == 2 }
             engine.ownerSays("Save this for later")
             var busyAtRefund: Bool?
             if outcome == .notSent {
@@ -585,7 +635,7 @@ final class CommandRoomEngineTests: XCTestCase {
                 }
             }
             commander.releaseTurns(with: outcome)
-            await until("the room paused") { engine.room.status == .paused }
+            try await until("the room paused") { engine.room.status == .paused }
 
             XCTAssertEqual(engine.room.budget.used, used)
             if outcome == .notSent { XCTAssertEqual(busyAtRefund, true) }
@@ -625,13 +675,13 @@ final class CommandRoomEngineTests: XCTestCase {
             let engine = makeEngine(budget: 5, quotaFailure: { _, _, reason in quotaFailures.append(reason) })
             try await engine.start()
             let commander = commanders.last
-            await until("the opening turn is done") { commander.sent.count == 1 && !engine.isCommanderBusy }
+            try await until("the opening turn is done") { commander.sent.count == 1 && !engine.isCommanderBusy }
             commander.holdTurns()
             engine.ownerSays("Send this")
-            await until("the next turn reaches the commander") { commander.sent.count == 2 }
+            try await until("the next turn reaches the commander") { commander.sent.count == 2 }
             engine.ownerSays("Keep this queued")
             commander.releaseTurns(with: .failed(reason))
-            await until("the room pauses on failure") { engine.room.status == .paused }
+            try await until("the room pauses on failure") { engine.room.status == .paused }
             XCTAssertEqual(engine.room.budget.used, 2)
             XCTAssertEqual(commander.sent.count, 2)
             XCTAssertEqual(quotaFailures, reason.hasPrefix("Usage") ? [reason] : [])
@@ -645,17 +695,17 @@ final class CommandRoomEngineTests: XCTestCase {
         let engine = makeEngine()
         try await engine.start()
         let commander = commanders.last
-        await until("the opening brief") { commander.sent.count == 1 && !engine.isCommanderBusy }
+        try await until("the opening brief") { commander.sent.count == 1 && !engine.isCommanderBusy }
         commander.holdTurns()
         engine.ownerSays("Review the fixture")
-        await until("the in-flight message") { commander.sent.count == 2 }
+        try await until("the in-flight message") { commander.sent.count == 2 }
         engine.ownerSays("Queue this after it")
         var drained = false
         let delivery = Task {
             await engine.stopForDelivery()
             drained = true
         }
-        await until("the stopped commander released its turn", timeout: 2) { drained }
+        try await until("the stopped commander released its turn", timeout: 2) { drained }
         commander.releaseTurns()
         await delivery.value
         XCTAssertTrue(commander.stopped)
@@ -688,9 +738,10 @@ final class CommandRoomEngineTests: XCTestCase {
         try await engine.start()
         let tools = try commandTools(engine)
         let holder = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Hold the notes"]))
-        await until("Tess holds the notes") { replies.all.count == 1 }
+        try await until("Tess holds the notes") { replies.all.count == 1 }
         let other = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Edit the notes"]))
-        _ = await tools.call("wait", ["task_ids": [other], "timeout_seconds": 10])
+        try await finish(other, with: tools)
+        guard replies.all.count == 5 else { return XCTFail("\(replies.all) \(engine.room.tasks[1].result)") }
         XCTAssertTrue(replies.all[1].hasPrefix("ERROR:") && replies.all[1].contains("Tess"), replies.all[1])
         XCTAssertTrue(replies.all[2].hasPrefix("ERROR:"), replies.all[2])
         XCTAssertTrue(replies.all[3].hasPrefix("ERROR:") && replies.all[3].contains("別的任務"), replies.all[3])
@@ -698,7 +749,7 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertTrue(engine.room.tasks[1].commits.isEmpty)
         let cancelled = await tools.call("cancel", ["task_id": String(holder.prefix(8))]) ?? ""
         XCTAssertTrue(cancelled.contains("中止"), cancelled)
-        _ = await tools.call("wait", ["task_ids": [holder], "timeout_seconds": 10])
+        try await finish(holder, with: tools)
         XCTAssertEqual(engine.room.tasks[0].status, .cancelled)
     }
 
@@ -720,7 +771,7 @@ final class CommandRoomEngineTests: XCTestCase {
         }
         let tools = try commandTools(engine)
         let id = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Edit"]))
-        _ = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        try await finish(id, with: tools)
         XCTAssertTrue(engine.room.tasks[0].result.hasPrefix("ERROR:"), engine.room.tasks[0].result)
         XCTAssertTrue(engine.room.tasks[0].commits.isEmpty)
         XCTAssertEqual(engine.room.status, .paused)
@@ -738,8 +789,8 @@ final class CommandRoomEngineTests: XCTestCase {
         let commander = commanders.last
         let tools = try commandTools(engine)
         let id = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Do it"]))
-        _ = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 10])
-        await until("the room pauses") { engine.room.status == .paused }
+        try await finish(id, with: tools)
+        try await until("the room pauses") { engine.room.status == .paused }
         XCTAssertEqual(engine.room.budget.used, 2)
         XCTAssertEqual(commander.sent.count, 1, "the task's event waits for budget")
         let card = try XCTUnwrap(engine.room.pendingApprovals.first)
@@ -751,7 +802,7 @@ final class CommandRoomEngineTests: XCTestCase {
         await engine.decide(card.id, approve: true, budgetLimit: 5)
         XCTAssertEqual(engine.room.status, .running)
         XCTAssertEqual(engine.room.budget.limit, 5)
-        await until("the event is delivered") { commander.sent.count == 2 }
+        try await until("the event is delivered") { commander.sent.count == 2 }
         XCTAssertEqual(engine.room.budget.used, 3)
         XCTAssertEqual(commanders.all.count, 1)
     }
@@ -764,10 +815,10 @@ final class CommandRoomEngineTests: XCTestCase {
         try await engine.start()
         defer { engine.stopAll() }
         let commander = commanders.last
-        await until("the opening turn ends") { commander.sent.count == 1 && !engine.isCommanderBusy }
+        try await until("the opening turn ends") { commander.sent.count == 1 && !engine.isCommanderBusy }
         commander.holdTurns()
         engine.ownerSays("Hold the commander while dispatching")
-        await until("the second turn is in flight") { commander.sent.count == 2 }
+        try await until("the second turn is in flight") { commander.sent.count == 2 }
         let used = engine.room.budget.used
         toolAvailable = false
         let tools = try commandTools(engine)
@@ -781,7 +832,7 @@ final class CommandRoomEngineTests: XCTestCase {
         let engine = makeEngine(budget: 1)
         try await engine.start()
         engine.ownerSays("Use the saved instruction")
-        await until("the budget card appears") { !engine.room.pendingApprovals.isEmpty }
+        try await until("the budget card appears") { !engine.room.pendingApprovals.isEmpty }
         let card = try XCTUnwrap(engine.room.pendingApprovals.first)
         engine.stopAll()
         var saved = engine.room
@@ -793,7 +844,7 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertTrue(restored.hasCommander)
         XCTAssertEqual(restored.room.status, .running)
         XCTAssertEqual(commanders.all.count, 2)
-        await until("the saved context is sent") { commanders.last.sent.count == 1 }
+        try await until("the saved context is sent") { commanders.last.sent.count == 1 }
         XCTAssertTrue(commanders.last.sent.first?.contains("Use the saved instruction") == true)
     }
 
@@ -828,7 +879,8 @@ final class CommandRoomEngineTests: XCTestCase {
         defer { engine.stopAll() }
 
         try await engine.resume()
-        await until("the restored task to settle") { !engine.isSettling }
+        try await finish(assignedID.uuidString.lowercased(), with: commandTools(engine))
+        try await until("the restored task to settle") { !engine.isSettling }
 
         XCTAssertEqual(runner.requests.map(\.agent), [tom])
         XCTAssertEqual(engine.room.tasks.first, completed)
@@ -856,7 +908,7 @@ final class CommandRoomEngineTests: XCTestCase {
         let first = commanders.last
         let tools = try commandTools(engine)
         _ = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Rewrite the notes"]))
-        await until("the worker edits") { (try? String(contentsOf: engine.workspace!.work.appendingPathComponent("notes.md"))) == "half done\n" }
+        try await until("the worker edits") { (try? String(contentsOf: engine.workspace!.work.appendingPathComponent("notes.md"))) == "half done\n" }
 
         engine.stopAll()
         XCTAssertEqual(engine.room.status, .paused)
@@ -869,7 +921,7 @@ final class CommandRoomEngineTests: XCTestCase {
         let second = commanders.last
         XCTAssertFalse(first === second)
         XCTAssertEqual(engine.room.status, .running)
-        await until("the resume message") { second.sent.count == 1 }
+        try await until("the resume message") { second.sent.count == 1 }
         XCTAssertTrue(second.sent[0].contains("新的對話"), second.sent[0])
         XCTAssertTrue(second.sent[0].contains("已中止"), second.sent[0])
 
@@ -881,11 +933,11 @@ final class CommandRoomEngineTests: XCTestCase {
         }
         let next = try commandTools(engine)
         let id = try taskID(in: await next.call("dispatch", ["member": "Tom", "instruction": "Finish the notes"]))
-        _ = await next.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        try await finish(id, with: next)
         XCTAssertTrue(engine.room.tasks[1].result.contains("已申請"), "Tess's lock went with Stop All: \(engine.room.tasks[1].result)")
 
         slowExit.open()
-        await until("the stopped run ends") { engine.room.entries.filter { $0.kind == .taskResult }.count == 2 }
+        try await until("the stopped run ends") { engine.room.entries.filter { $0.kind == .taskResult }.count == 2 }
         XCTAssertEqual(engine.room.tasks[0].status, .cancelled)
         XCTAssertEqual(engine.room.tasks[0].unclaimedChanges, [])
         XCTAssertEqual(engine.room.tasks[1].unclaimedChanges, [])
@@ -901,7 +953,7 @@ final class CommandRoomEngineTests: XCTestCase {
             throw NativeCLIError.cancelled
         }
         _ = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Long work"]))
-        await until("the task runs") { engine.room.tasks.first?.status == .running }
+        try await until("the task runs") { engine.room.tasks.first?.status == .running }
         var saved = engine.room
         engine.stopAll()
 
@@ -914,14 +966,14 @@ final class CommandRoomEngineTests: XCTestCase {
         // An edit left from before the relaunch.
         try write("left over\n", "notes.md", in: XCTUnwrap(relaunched.workspace).work)
         try await relaunched.resume()
-        await until("the resume message") { self.commanders.last.sent.count == 1 }
+        try await until("the resume message") { self.commanders.last.sent.count == 1 }
         XCTAssertTrue(commanders.last.sent[0].contains("已中斷"), commanders.last.sent[0])
         XCTAssertEqual(runner.requests.count, 1, "the interrupted task is not re-sent")
 
         runner.script = { _ in "Looked." }
         let next = try commandTools(relaunched)
         let id = try taskID(in: await next.call("dispatch", ["member": "Tom", "instruction": "Look"]))
-        _ = await next.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        try await finish(id, with: next)
         XCTAssertEqual(relaunched.room.tasks[1].status, .done)
         XCTAssertEqual(relaunched.room.tasks[1].unclaimedChanges, [], "an edit from before the relaunch is no one's violation")
     }
@@ -932,13 +984,13 @@ final class CommandRoomEngineTests: XCTestCase {
         engine.onNotice = { notices.append($0) }
         try await engine.start()
         let commander = commanders.last
-        await until("the brief") { commander.sent.count == 1 }
+        try await until("the brief") { commander.sent.count == 1 }
         engine.pause()
         engine.ownerSays("Use British spelling")
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(commander.sent.count, 1, "nothing goes to the commander while paused")
         try await engine.resume()
-        await until("the owner's message") { commander.sent.count == 2 }
+        try await until("the owner's message") { commander.sent.count == 2 }
         XCTAssertEqual(commander.sent[1], "[擁有者] Use British spelling")
 
         let tools = try commandTools(engine)
@@ -963,7 +1015,7 @@ final class CommandRoomEngineTests: XCTestCase {
         engine.onNotice = { notices.append($0) }
         try await engine.start()
         let commander = commanders.last
-        await until("the brief") { commander.sent.count == 1 }
+        try await until("the brief") { commander.sent.count == 1 }
         let tools = try commandTools(engine)
         _ = await tools.call("report", ["summary": "All done", "done": true])
         _ = await tools.call("report", ["summary": "Still done", "done": true])
@@ -1038,7 +1090,7 @@ final class CommandRoomEngineTests: XCTestCase {
     func testRejectingTheHandBackKeepsTheRoomGoing() async throws {
         let engine = makeEngine()
         try await engine.start()
-        await until("the brief") { self.commanders.last.sent.count == 1 }
+        try await until("the brief") { self.commanders.last.sent.count == 1 }
         let tools = try commandTools(engine)
         _ = await tools.call("report", ["summary": "All done", "done": true])
         let card = try XCTUnwrap(engine.room.pendingApprovals.first)
