@@ -716,12 +716,8 @@ public final class WorkspaceStaging {
     /// Goes on with it: every file there is either as it was or already replaced. The mark stays until it worked. A folder of
     /// the owner's needs their decision instead.
     func finishWriteBack(id: UUID, original: URL, mergingInto round: WorkspaceStaging, commit: () throws -> Void) throws {
-        let journal = stageDirectory(id).appendingPathComponent("write-back.json")
-        let mark = stageDirectory(id).appendingPathComponent("interrupted.json")
-        if copies.exists(journal) {
-            if copies.exists(mark) { try copies.remove(mark) }
-            try copies.move(journal, to: mark)
-        }
+        try requireFinished(id)
+        try InterruptedTaskMerge.prepareRetry(in: checkedDirectory(id), destination: original, copies: copies)
         try writeBack(id: id, original: original, mergingInto: round, commit: commit)
     }
 
@@ -733,12 +729,14 @@ public final class WorkspaceStaging {
         try requireNoWriteBack(id)
         let marker = try checkedDirectory(id).appendingPathComponent("interrupted.json")
         let folder = round.workingDirectory(roundID)
-        let current = try comparison(id, with: folder)
-        let edits = try Self.compare(current.before, current.after).map {
-            WorkspaceDirectory.Edit(path: $0.path, before: current.before[$0.path], after: current.after[$0.path])
+        try requireFinished(id)
+        let merge = try InterruptedTaskMerge.unwind(task: id, marker: marker, destination: folder) {
+            let current = try comparison(id, with: folder)
+            let edits = try Self.compare(current.before, current.after).map {
+                WorkspaceDirectory.Edit(path: $0.path, before: current.before[$0.path], after: current.after[$0.path])
+            }
+            return (current.target, edits)
         }
-        let merge = try InterruptedTaskMerge.unwind(task: id, marker: marker, destination: folder,
-                                                     target: current.target, edits: edits)
         _ = try round.inventory(folder)
         return merge
     }

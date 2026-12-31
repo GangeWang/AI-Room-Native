@@ -36,7 +36,7 @@ struct FlowMergeRecovery {
                 let covered = try workspace.pendingCoverage(task.id).covered(in: task)
                 let merge = try workspace.tasks.unwindInterruptedMerge(task.id, round: workspace.rounds, roundID: round.id)
                 let hasNewInput = covered < task.supplements.count && task.status != .failed
-                // Without new input keep the interruption. A second Continue must not
+                // Keep the retired marker until new input arrives. A second Continue must not
                 // spend another request repeating the same oversized task.
                 if hasNewInput { ready.append(merge) }
                 plan.tasks[position].supplementsSent = covered
