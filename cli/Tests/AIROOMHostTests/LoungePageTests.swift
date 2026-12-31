@@ -28,6 +28,12 @@ final class LoungePageTests: XCTestCase {
     private func type(_ text: String, edit: Int = 1) async throws { try await bench.call("lounge.draft", here.merging(["text": text, "edit": edit]) { $1 }) }
     private func with(_ more: [String: Any]) -> [String: Any] { here.merging(more) { $1 } }
     private func answer(_ text: String, images: [GeneratedImagePayload] = []) { bench.runner.answer(.success(CLIRunResult(text: text, images: images))) }
+    /// Stops the round that is going on. The page also said "not running" before the round began,
+    /// so without its start having been seen, that would pass for the end.
+    private func stop() async throws {
+        try await bench.wait("started") { bench.value("isRunning") as? Bool == true }
+        try await bench.call("lounge.stop")
+    }
     private static func said(_ number: Int, _ agent: MemberID?, _ body: String, _ change: (inout RoomEntry) -> Void = { _ in }) -> RoomEntry {
         var entry = RoomEntry(id: SampleTestCase.id(number), speaker: agent == nil ? .user : .assistant, agent: agent,
                               displayName: agent == nil ? "你" : agent == .claude ? "Claude Code" : "Codex", body: body, createdAt: SampleTestCase.now)
@@ -154,11 +160,27 @@ final class LoungePageTests: XCTestCase {
         try await bench.call("lounge.send", here)
         let first = try await bench.asked(1)
         XCTAssertEqual(first.agent, .codex)
-        try await bench.call("lounge.stop")
+        try await stop()
         try await bench.wait("stopped") { bench.value("isRunning") as? Bool == false }
         XCTAssertEqual(bench.object("draft")["target"] as? String, codex, "The choice stays for the next message, as on the Mac.")
         try await bench.call("lounge.setPresent", with(["agent": codex, "isPresent": false]))
         try await bench.wait("gone") { bench.object("draft")["target"] is NSNull || bench.object("draft")["target"] == nil }
+    }
+
+    func testWhoIsPresentCanChangeOnlyOnceTheStoppedMemberHasQuit() async throws {
+        try await open()
+        bench.runner.quitsAtOnce = false
+        defer { bench.runner.quit() }
+        try await type("你先說")
+        try await bench.call("lounge.send", here)
+        _ = try await bench.asked(1)
+        try await stop()
+        try await bench.refused("lounge.setPresent", with(["agent": codex, "isPresent": false]), code: "running")
+        XCTAssertEqual(bench.value("isRunning") as? Bool, true)
+        bench.runner.quit()
+        try await bench.wait("stopped") { bench.value("isRunning") as? Bool == false }
+        try await bench.call("lounge.setPresent", with(["agent": codex, "isPresent": false]))
+        try await bench.wait("gone") { bench.list("members").filter { $0["isPresent"] as? Bool == true }.count == 1 }
     }
 
     func testAnsweringAndSkippingAQuestion() async throws {
@@ -182,7 +204,7 @@ final class LoungePageTests: XCTestCase {
         try await bench.call("lounge.answerQuestion", with(["question": SampleTestCase.id(20).uuidString]))
         try await bench.call("lounge.send", here)
         try await bench.wait("answered") { bench.list("questions").isEmpty && bench.list("entries").count == 3 }
-        try await bench.call("lounge.stop")
+        try await stop()
         try await bench.wait("stopped") { bench.value("isRunning") as? Bool == false }
     }
 
