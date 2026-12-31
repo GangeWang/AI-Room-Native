@@ -410,6 +410,223 @@ final class ProjectMergeLimitTests: ProjectFlowBenchCase {
         try JSONSerialization.data(withJSONObject: ["destination": destination.path, "edits": edits]).write(to: url)
     }
 
+    /// Replace either file with identical bytes but a new identity. A digest alone
+    /// must not authorize overwriting the replacement or unlinking the newer log.
+    private func interruptedPublication(at point: InterruptedTaskMerge.Checkpoint, failWrite: Bool = false,
+                                        replacePublished: Bool = false) throws {
+        let c = try copies(), stage = c.workspace.tasks.stageDirectory(c.second)
+        let marker = stage.appendingPathComponent("interrupted.json")
+        let next = stage.appendingPathComponent("write-back.json")
+        let edits = ["one", "two"].map { ["path": $0, "before": "", "after": c.b.appendingPathComponent($0).path] }
+        try writeLog(marker, to: c.work, [edits[0]])
+        try writeLog(next, to: c.work, [edits[1]])
+        let first = try Data(contentsOf: marker), second = try Data(contentsOf: next)
+        let names = try FileManager.default.contentsOfDirectory(atPath: stage.path).sorted()
+        var observed = false
+        var replacement: DeskRecovery.JournalRevision?
+        let change = point == .combined || (point == .verified && !replacePublished) ? next : marker
+        XCTAssertThrowsError(try InterruptedTaskMerge.prepareRetry(in: stage, destination: c.work, copies: WorkspaceCopies()) { step in
+            guard step == point else { return }
+            observed = true
+            if failWrite { throw CocoaError(.fileWriteNoPermission) }
+            let alternate = stage.appendingPathComponent("alternate")
+            try WorkspaceDirectory.writeJournal(Data(contentsOf: change), to: alternate)
+            try FilePublication.publish(alternate, to: change)
+            replacement = try DeskRecovery.journalSnapshot(change).revision
+        }) { error in
+            if failWrite {
+                XCTAssertEqual((error as? CocoaError)?.code, .fileWriteNoPermission)
+            } else if case WorkspaceError.recoveryRequired = error {
+                return
+            } else {
+                XCTFail("Unexpected refusal: \(error)")
+            }
+        }
+        XCTAssertTrue(observed)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: stage.path).sorted(), names)
+        if let replacement { XCTAssertEqual(try DeskRecovery.journalSnapshot(change).revision, replacement) }
+        XCTAssertEqual(try Data(contentsOf: next), second)
+        if point == .combined || point == .staged {
+            XCTAssertEqual(try Data(contentsOf: marker), first)
+        } else {
+            let log = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: marker)) as? [String: Any])
+            XCTAssertEqual(log["edits"] as? [Entry], edits)
+        }
+        try InterruptedTaskMerge.prepareRetry(in: stage, destination: c.work, copies: WorkspaceCopies())
+        XCTAssertFalse(exists(next))
+        let log = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: marker)) as? [String: Any])
+        XCTAssertEqual(log["edits"] as? [Entry], edits)
+    }
+
+    func testReplacedNewerLogStopsPublicationBeforeWriting() async throws {
+        try interruptedPublication(at: .combined)
+    }
+
+    func testReplacedMarkerStopsPublicationOfStagedUnion() async throws {
+        try interruptedPublication(at: .staged)
+    }
+
+    func testReplacementImmediatelyAfterPublicationKeepsNewerLog() async throws {
+        try interruptedPublication(at: .published)
+    }
+
+    func testReplacedNewerLogSurvivesVerifiedPublication() async throws {
+        try interruptedPublication(at: .verified)
+    }
+
+    func testVerifiedMarkerCannotBeSwappedBeforeUnlinkingNewerLog() async throws {
+        try interruptedPublication(at: .verified, replacePublished: true)
+    }
+
+    func testFailedPublicationRemovesOnlyThePrivateTemporaryFile() async throws {
+        try interruptedPublication(at: .staged, failWrite: true)
+    }
+
+    func testUnreadableAndUnsafeEntriesAreNotMistakenForTruncatedJSON() async throws {
+        let c = try copies(), ws = c.workspace
+        try put("new", "sample.txt", in: c.b)
+        let stage = ws.tasks.stageDirectory(c.second)
+        let pending = stage.appendingPathComponent("write-back.json")
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try ws.merged(c.second, round: c.round))
+        XCTAssertTrue(exists(pending))
+        XCTAssertEqual(try Data(contentsOf: c.work.appendingPathComponent("sample.txt")), Data("ab".utf8))
+    }
+
+    func testIncompatibleSourcesSurviveRepeatedCommitFailuresThenResume() async throws {
+        let c = try copies(), ws = c.workspace
+        let stage = ws.tasks.stageDirectory(c.second)
+        let first = stage.appendingPathComponent("interrupted.json"), next = stage.appendingPathComponent("write-back.json")
+        let source = c.b.appendingPathComponent("pending"), target = c.work.appendingPathComponent("pending")
+        try put("new", "pending", in: c.b)
+        try writeLog(first, to: c.work, [["path": "pending", "before": "", "after": source.path]])
+        var retained = [try Data(contentsOf: first)]
+        struct Stop: Error {}
+        for value in ["one", "two"] {
+            try writeLog(next, to: c.work, [["path": "pending", "before": "", "after": value]])
+            retained.append(try Data(contentsOf: next))
+            XCTAssertThrowsError(try ws.tasks.finishWriteBack(id: c.second, original: c.work, mergingInto: ws.rounds) {
+                XCTAssertEqual(try Data(contentsOf: target), Data("new".utf8))
+                throw Stop()
+            }) { XCTAssertTrue($0 is Stop) }
+            XCTAssertFalse(exists(target))
+            let files = try FileManager.default.contentsOfDirectory(at: stage, includingPropertiesForKeys: nil)
+            let saved = files.compactMap { try? Data(contentsOf: $0) }
+            for data in retained { XCTAssertTrue(saved.contains(data)) }
+        }
+        XCTAssertEqual(try ws.merged(c.second, round: c.round), 0)
+        XCTAssertEqual(try Data(contentsOf: target), Data("new".utf8))
+        XCTAssertFalse(exists(c.owner.appendingPathComponent("pending")))
+    }
+
+    func testOversizedIncompatibleLogsBeforeFirstWriteCanStillWait() async throws {
+        let c = try copies(files: 2), ws = c.workspace
+        let stage = ws.tasks.stageDirectory(c.second)
+        try put("A", "added", in: c.b)
+        try put("B", "prior", in: c.work)
+        try put("{", "interrupted.json", in: stage)
+        try put("", "write-back.json", in: stage)
+        expectLimit(try ws.merged(c.second, round: c.round))
+        let pending = try ws.tasks.unwindInterruptedMerge(c.second, round: ws.rounds, roundID: c.round)
+        XCTAssertFalse(exists(c.work.appendingPathComponent("added")))
+        XCTAssertEqual(try Data(contentsOf: c.work.appendingPathComponent("prior")), Data("B".utf8))
+        try pending.finish(in: ws.tasks)
+    }
+
+    private func movedRound(twice: Bool) throws {
+        let c = try copies(files: 5, bytes: 100), fm = FileManager.default
+        let stage = c.workspace.tasks.stageDirectory(c.second)
+        let baseline = c.workspace.tasks.baselineDirectory(c.second)
+        for folder in [c.b, c.work] { try put("started", "sample.txt", in: folder) }
+        try put("next", "pending.txt", in: c.b)
+        let edits = [
+            ["path": "sample.txt", "before": baseline.appendingPathComponent("sample.txt").path,
+             "after": c.b.appendingPathComponent("sample.txt").path],
+            ["path": "pending.txt", "before": "", "after": c.b.appendingPathComponent("pending.txt").path]
+        ]
+        try writeLog(stage.appendingPathComponent(twice ? "interrupted.json" : "write-back.json"), to: c.work, edits)
+        let dest = root.appendingPathComponent("moved")
+        try fm.createDirectory(at: dest, withIntermediateDirectories: true)
+        for name in ["rounds", "tasks"] {
+            try fm.moveItem(at: root.appendingPathComponent(name), to: dest.appendingPathComponent(name))
+        }
+        let ws = try ProjectWorkspace(rounds: WorkspaceStaging(storage: dest.appendingPathComponent("rounds")),
+                                      tasks: WorkspaceStaging(storage: dest.appendingPathComponent("tasks")))
+        let target = ws.rounds.workingDirectory(c.round)
+        if twice {
+            let after = ws.tasks.workingDirectory(c.second).appendingPathComponent("pending.txt")
+            try writeLog(ws.tasks.stageDirectory(c.second).appendingPathComponent("write-back.json"), to: target,
+                         [["path": "pending.txt", "before": "", "after": after.path]])
+        }
+        for _ in 0..<2 { XCTAssertEqual(try ws.merged(c.second, round: c.round), 0) }
+        XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("sample.txt")), Data("started".utf8))
+        XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("pending.txt")), Data("next".utf8))
+        XCTAssertFalse(exists(c.work))
+        XCTAssertEqual(try Data(contentsOf: c.owner.appendingPathComponent("sample.txt")), Data("ab".utf8))
+    }
+
+    func testMovedTaskResumesFromTheCurrentCopies() async throws { try movedRound(twice: false) }
+    func testMoveBetweenTwoInterruptionsAllowsForwardProgress() async throws { try movedRound(twice: true) }
+
+    private func damagedLog(_ text: String) throws {
+        let c = try copies(), ws = c.workspace
+        try put("new", "sample.txt", in: c.b)
+        try put(text, "write-back.json", in: ws.tasks.stageDirectory(c.second))
+        XCTAssertEqual(try ws.merged(c.second, round: c.round), 0)
+        XCTAssertEqual(try Data(contentsOf: c.work.appendingPathComponent("sample.txt")), Data("new".utf8))
+        XCTAssertEqual(try Data(contentsOf: c.owner.appendingPathComponent("sample.txt")), Data("ab".utf8))
+    }
+
+    func testZeroByteJournalDoesNotBlockForwardProgress() async throws { try damagedLog("") }
+    func testTruncatedJournalDoesNotBlockForwardProgress() async throws { try damagedLog("{\"destination\":") }
+
+    func testDamagedLogCannotOverrideANewerChangeOrAuthorizeUndo() async throws {
+        let c = try copies(), ws = c.workspace
+        try put("new", "sample.txt", in: c.b)
+        try put("other", "sample.txt", in: c.work)
+        let stage = ws.tasks.stageDirectory(c.second)
+        try put("{", "write-back.json", in: stage)
+        XCTAssertNil(try ws.merged(c.second, round: c.round))
+        XCTAssertEqual(try Data(contentsOf: c.work.appendingPathComponent("sample.txt")), Data("other".utf8))
+        try put("new", "sample.txt", in: c.work)
+        XCTAssertThrowsError(try ws.tasks.unwindInterruptedMerge(c.second, round: ws.rounds, roundID: c.round))
+        XCTAssertEqual(try Data(contentsOf: c.work.appendingPathComponent("sample.txt")), Data("new".utf8))
+        XCTAssertEqual(try Data(contentsOf: stage.appendingPathComponent("interrupted.json")), Data("{".utf8))
+    }
+
+    func testOversizedBeforeFirstWriteCanWaitEvenWithUnusableEvidence() async throws {
+        let c = try copies(files: 2), ws = c.workspace
+        try put("p", "prior", in: c.work)
+        try put("a", "added", in: c.b)
+        let stage = ws.tasks.stageDirectory(c.second), marker = stage.appendingPathComponent("interrupted.json")
+        let next = stage.appendingPathComponent("write-back.json")
+        for moved in [true, false] {
+            if moved {
+                try writeLog(next, to: c.owner, [["path": "added", "before": "", "after": "elsewhere"]])
+            } else {
+                try Data("{".utf8).write(to: next)
+            }
+            expectLimit(try ws.merged(c.second, round: c.round))
+            let waiting = try ws.tasks.unwindInterruptedMerge(c.second, round: ws.rounds, roundID: c.round)
+            XCTAssertTrue(exists(marker))
+            XCTAssertFalse(exists(c.work.appendingPathComponent("added")))
+            try waiting.finish(in: ws.tasks)
+        }
+    }
+
+    func testMovingARetiredMarkerCannotReapplyOrUndoTheTask() async throws {
+        let c = try copies(), ws = c.workspace
+        let marker = ws.tasks.stageDirectory(c.second).appendingPathComponent("interrupted.json")
+        try put("a", "addition", in: c.b)
+        try writeLog(marker, to: c.owner, [])
+        expectLimit(try ws.merged(c.second, round: c.round))
+        XCTAssertFalse(exists(c.work.appendingPathComponent("addition")))
+        try put("a", "addition", in: c.work)
+        let waiting = try ws.tasks.unwindInterruptedMerge(c.second, round: ws.rounds, roundID: c.round)
+        XCTAssertTrue(exists(c.work.appendingPathComponent("addition")))
+        try waiting.finish(in: ws.tasks)
+    }
+
     /// First attempt changed sample.txt. The second can be interrupted before
     /// writing any remaining file, between writes or before recording success.
     private func oldRetry(written: Int) throws {
@@ -461,14 +678,22 @@ final class ProjectMergeLimitTests: ProjectFlowBenchCase {
         var falseBase = edits[0]
         falseBase["before"] = c.owner.path
         let invalid = [(c.owner, [edits[1]]), (c.work, [conflict]), (c.work, [falseBase]), (c.work, [edits[1], edits[1]])]
+        let saved = stage.appendingPathComponent("unmerged.json")
         for (target, entries) in invalid {
             try writeLog(next, to: target, entries)
             let second = try Data(contentsOf: next)
-            XCTAssertThrowsError(try ws.merged(c.second, round: c.round)) {
-                guard case WorkspaceError.recoveryRequired = $0 else { return XCTFail("Expected inconsistent journals.") }
+            // Forward preflight is permitted. The oversized merge would require
+            // undoing "added", so neither record alone is sufficient.
+            for _ in 0..<2 {
+                expectLimit(try ws.merged(c.second, round: c.round))
+                XCTAssertThrowsError(try ws.tasks.unwindInterruptedMerge(c.second, round: ws.rounds, roundID: c.round)) {
+                    guard case WorkspaceError.recoveryRequired = $0 else { return XCTFail("Expected inconsistent journals.") }
+                }
+                XCTAssertEqual(try Data(contentsOf: mark), first)
+                XCTAssertEqual(try Data(contentsOf: saved), second)
+                XCTAssertEqual(try Data(contentsOf: c.work.appendingPathComponent("added")), Data("added".utf8))
             }
-            XCTAssertEqual(try Data(contentsOf: mark), first)
-            XCTAssertEqual(try Data(contentsOf: next), second)
+            try FileManager.default.removeItem(at: saved)
         }
         try writeLog(next, to: c.work, [edits[1]])
         expectLimit(try ws.merged(c.second, round: c.round))

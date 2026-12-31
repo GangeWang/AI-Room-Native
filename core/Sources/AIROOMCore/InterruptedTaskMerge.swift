@@ -4,6 +4,9 @@ import Foundation
 /// Only an interrupted task's own contribution may be undone in the private round.
 /// Resolve files from the two trusted copies, never from the journal's strings.
 struct InterruptedTaskMerge {
+    /// Publication boundaries where a competing recovery can replace either file.
+    enum Checkpoint { case combined, staged, published, verified }
+
     private struct Record: Codable {
         struct Change: Codable {
             let path, before, after: String
@@ -25,7 +28,6 @@ struct InterruptedTaskMerge {
         /// A second crash can leave a subset of the first attempt. Replaying the
         /// union after a crash between publication and unlink must be harmless.
         func combining(_ other: Record, at marker: URL) throws -> Record {
-            guard !edits.isEmpty, !other.edits.isEmpty else { throw WorkspaceError.recoveryRequired(marker.path) }
             let first = try indexed(at: marker)
             _ = try other.indexed(at: marker)
             var combined = edits
@@ -52,14 +54,12 @@ struct InterruptedTaskMerge {
             let snapshot = try DeskRecovery.journalSnapshot(url)
             self.url = url
             revision = snapshot.revision
-            // A legacy {} can be retried, but cannot authorize a reverse edit.
-            if let log = try? JSONDecoder().decode(Record.self, from: snapshot.data),
-               log.destination.utf8.elementsEqual(destination.path.utf8) {
-                record = log
-            } else if (try? JSONDecoder().decode([String: String].self, from: snapshot.data))?.isEmpty == true {
-                record = nil
-            } else {
-                throw WorkspaceError.recoveryRequired(url.path)
+            // Forward progress uses the current copies. A truncated log, a legacy
+            // {} or a log from another location cannot authorize a reverse edit.
+            // A retired marker grants no edits, so it survives moving the copies.
+            let decoded = try? JSONDecoder().decode(Record.self, from: snapshot.data)
+            record = decoded.flatMap { log in
+                log.edits.isEmpty || log.destination.utf8.elementsEqual(destination.path.utf8) ? log : nil
             }
         }
 
@@ -70,27 +70,67 @@ struct InterruptedTaskMerge {
         }
 
         /// Keep the old marker until the new one has been written in full.
-        func replacing(with next: Record) throws -> DeskRecovery.JournalRevision {
+        func replacing(with next: Record, observe: (Checkpoint) throws -> Void = { _ in }) throws -> DeskRecovery.JournalRevision {
             let file = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
             let data = try JSONEncoder().encode(next)
             try WorkspaceDirectory.writeJournal(data, to: file)
+            let staged: DeskRecovery.JournalRevision
             do {
+                staged = try DeskRecovery.journalSnapshot(file).revision
+                try observe(.staged)
                 try check()
                 try FilePublication.publish(file, to: url)
             } catch {
                 try? TransactionFiles().unlinkIfPresent(file)
                 throw error
             }
+            try observe(.published)
             let saved = try DeskRecovery.journalSnapshot(url)
-            guard saved.data == data else { throw WorkspaceError.recoveryRequired(url.path) }
+            guard saved.revision == staged, saved.data == data else { throw WorkspaceError.recoveryRequired(url.path) }
             return saved.revision
+        }
+    }
+
+    // Keep both pieces of incompatible evidence outside work and baseline.
+    // The first preserved file also prevents a later retry from using just one
+    // record to authorize undo. A successful merge discards the whole stage.
+    private static let preserved = "unmerged.json"
+
+    private static func reconcile(_ older: Journal, _ newer: Journal, copies: WorkspaceCopies,
+                                  observe: (Checkpoint) throws -> Void) throws {
+        let marker = older.url, journal = newer.url
+        let files = TransactionFiles()
+        guard older.record?.edits.isEmpty != true, newer.record?.edits.isEmpty != true else {
+            throw WorkspaceError.recoveryRequired(marker.path)
+        }
+        // Combining inspects decoded values only. Never absorb filesystem or
+        // publication errors as evidence of an incompatible log.
+        if let first = older.record, let second = newer.record,
+           let union = try? first.combining(second, at: marker) {
+            try observe(.combined)
+            try newer.check()
+            let published = try older.replacing(with: union, observe: observe)
+            try observe(.verified)
+            guard try DeskRecovery.journalSnapshot(marker).revision == published else {
+                throw WorkspaceError.recoveryRequired(marker.path)
+            }
+            try newer.check()
+            try files.unlinkIfPresent(journal)
+        } else {
+            let stage = marker.deletingLastPathComponent()
+            let saved = stage.appendingPathComponent(preserved)
+            let unused = try files.entry(at: saved) == nil ? saved : stage.appendingPathComponent(UUID().uuidString)
+            try older.check()
+            try newer.check()
+            try copies.move(journal, to: unused)
         }
     }
 
     /// The normal writer never journals an empty edit list. An empty marker
     /// means the over-budget task has already been withdrawn. Do not reinstall
     /// its stale copy even if another task has since made room for it.
-    static func prepareRetry(in stage: URL, destination: URL, copies: WorkspaceCopies) throws {
+    static func prepareRetry(in stage: URL, destination: URL, copies: WorkspaceCopies,
+                             observe: (Checkpoint) throws -> Void = { _ in }) throws {
         let marker = stage.appendingPathComponent("interrupted.json")
         let journal = stage.appendingPathComponent("write-back.json")
         let files = TransactionFiles()
@@ -100,14 +140,7 @@ struct InterruptedTaskMerge {
                 try copies.move(journal, to: marker)
             } else {
                 let older = try Journal(marker, destination: destination)
-                guard let first = older.record, let second = newer.record else {
-                    throw WorkspaceError.recoveryRequired(marker.path)
-                }
-                let union = try first.combining(second, at: marker)
-                try newer.check()
-                _ = try older.replacing(with: union)
-                try newer.check()
-                try files.unlinkIfPresent(journal)
+                try reconcile(older, newer, copies: copies, observe: observe)
             }
         }
         let pending = try Journal(marker, destination: destination)
@@ -126,10 +159,13 @@ struct InterruptedTaskMerge {
         }
         let (target, edits) = try changes()
         let undo = try target.recoveryEdits(edits)
-        let recorded = try journal.record?.indexed(at: marker) ?? [:]
+        let stage = marker.deletingLastPathComponent()
+        if !undo.isEmpty, try TransactionFiles().entry(at: stage.appendingPathComponent(preserved)) != nil {
+            throw WorkspaceError.recoveryRequired(marker.path)
+        }
+        let recorded = try undo.isEmpty ? [:] : journal.record?.indexed(at: marker) ?? [:]
         // Directory enumeration may give /private/var where the stage used /var.
         // Compare only the two spellings supplied by the app, never resolve a logged path.
-        let stage = marker.deletingLastPathComponent()
         func matches(_ value: String, _ file: URL?, in copy: String, path: String) -> Bool {
             guard let file else { return value.isEmpty }
             let expected = stage.appendingPathComponent(copy).appendingPathComponent(path)

@@ -618,6 +618,45 @@ final class WindowsDownloadUndoTests: XCTestCase {
         XCTAssertEqual(try attributes(installed), 0)
     }
 
+    func testInterruptedMarkedAdditionWithTwoFrozenSourcesResumesAndKeepsZone() throws {
+        let ws = try ProjectWorkspace(root: root.appendingPathComponent("state"), flowID: Foundation.UUID())
+        let target = try ws.roundFolder(id, original: source.path), task = Foundation.UUID()
+        let folder = try ws.taskFolder(task, round: id), stage = ws.tasks.stageDirectory(task)
+        let copy = folder.appendingPathComponent("setup.txt"), output = target.appendingPathComponent("setup.txt")
+        try Data("new".utf8).write(to: copy)
+        _ = try stream(copy, writing: mark)
+        let journal = stage.appendingPathComponent("write-back.json")
+        let directory = try WorkspaceDirectory(target)
+        var snapshots: [URL] = []
+        // Capture two actual transactions before a successful commit. The second
+        // attempt freezes an identical download under a different private name.
+        for _ in 0..<2 {
+            var data = Data()
+            struct Stop: Error {}
+            XCTAssertThrowsError(try directory.transact([.init(path: "setup.txt", before: nil, after: copy)], journal: journal) {
+                data = try Data(contentsOf: journal)
+                XCTAssertEqual(try self.stream(output), self.mark)
+                throw Stop()
+            }) { XCTAssertTrue($0 is Stop) }
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let edits = try XCTUnwrap(object["edits"] as? [[String: String]])
+            let frozen = URL(fileURLWithPath: try XCTUnwrap(edits.first?["after"]))
+            XCTAssertTrue(frozen.deletingLastPathComponent().lastPathComponent.hasPrefix("downloads-"))
+            // Recreate the private files left behind when a process stops.
+            try fm.createDirectory(at: frozen.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("new".utf8).write(to: frozen)
+            _ = try stream(frozen, writing: mark)
+            try data.write(to: snapshots.isEmpty ? stage.appendingPathComponent("interrupted.json") : journal)
+            snapshots.append(frozen)
+        }
+        XCTAssertNotEqual(snapshots[0], snapshots[1])
+        XCTAssertEqual(try ws.merged(task, round: id), 0)
+        XCTAssertEqual(try stream(output), mark)
+        XCTAssertFalse(fm.fileExists(atPath: source.appendingPathComponent("setup.txt").path))
+        try ws.acceptRound(id, original: source.path, reported: ws.roundChanges(id))
+        XCTAssertEqual(try stream(source.appendingPathComponent("setup.txt")), mark)
+    }
+
     func testPrivateMergeWithMarkedAdditionCanRollBackOnSaveFailure() throws {
         _ = try stream(old, writing: mark)
         let project = try ProjectWorkspace(root: root.appendingPathComponent("state"), flowID: Foundation.UUID())
