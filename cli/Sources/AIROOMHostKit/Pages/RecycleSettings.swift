@@ -19,13 +19,15 @@ final class RecycleSettings {
 
     private let host: WorkstationHost
     private let actions: BackupActions
+    private let copies: WindowsDeepSeekLeases
     private var activity: WillChangeSubscription?
     private var displayed: [UUID: WorkspaceRecycleBin.Item] = [:]
     private var retained: [UUID: WindowsRetainedSnapshots.Item] = [:]
 
-    init(host: WorkstationHost, actions: BackupActions, reports: HostReports) {
+    init(host: WorkstationHost, actions: BackupActions, reports: HostReports, copies: URL) {
         self.host = host
         self.actions = actions
+        self.copies = WindowsDeepSeekLeases(temporary: copies)
         activity = host.activity.observeWillChange { [weak self] in self?.close() }
         reports.listen { [weak self] report in
             if case .backup(.restored) = report { self?.close() }
@@ -128,6 +130,14 @@ final class RecycleSettings {
                 rows.append(Row(id: ticket, path: path, location: path, date: "", canRestore: false,
                                 sizeBytes: pending.sizeBytes, retainedNotice: notice))
             }
+            // Read-only copies are not in the bin. AI Room removes them on its own when
+            // that is safe, so these rows only say what is there, where and why.
+            for left in copies.leftovers() {
+                guard let notice = HostWords(host).deepSeekCopy(left.issue) else { continue }
+                let path = PathRules.windows.native(left.location.path)
+                rows.append(Row(id: UUID(), path: path, location: path, date: "", canRestore: false,
+                                sizeBytes: nil, retainedNotice: nil, unavailableNotice: notice))
+            }
             return rows
         } catch { throw failure(error) }
     }
@@ -215,6 +225,39 @@ final class RecycleSettings {
             words.pick("目前無法存取 AI Room 回收區，請稍後重新讀取。", "AI Room Trash is unavailable. Refresh it later.")
         }
         return HostError(reason == .occupied ? "recycleOccupied" : "failed", message)
+    }
+}
+
+extension HostWords {
+    /// Nil for a copy that a running AI Room uses: that one is not left over.
+    func deepSeekCopy(_ issue: DeepSeekCopyIssue) -> String? {
+        switch issue {
+        case .inUse: nil
+        case .interrupted:
+            pick("這份 DeepSeek 唯讀暫存副本沒有清除完成。下次使用 DeepSeek 時會自動清除。",
+                 "This temporary read-only DeepSeek copy was not fully removed. It is removed automatically the next time DeepSeek is used.")
+        case .noRecord:
+            pick("這個資料夾使用 DeepSeek 唯讀暫存副本的名稱，但沒有可核對的紀錄。它可能是舊版 AI Room 留下的，也可能屬於其他程式，所以不會自動清除。確認沒有程式在使用後，可以自行刪除。",
+                 "This folder has the name of a temporary read-only DeepSeek copy, but there is no record to check it against. It may come from an older AI Room or belong to another program, so it is not removed automatically. You can delete it yourself once nothing uses it.")
+        case .damagedRecord:
+            pick("這份 DeepSeek 唯讀暫存副本的紀錄損壞或無法辨識，不能確認歸屬，所以不會自動清除。確認沒有程式在使用後，可以自行刪除。",
+                 "The record of this temporary read-only DeepSeek copy is damaged or not recognized. AI Room cannot confirm that the copy is its own, so it is not removed automatically. You can delete it yourself once nothing uses it.")
+        case .replaced:
+            pick("這裡原本是 DeepSeek 唯讀暫存副本，現在是另一個資料夾，所以不會自動清除。",
+                 "A temporary read-only DeepSeek copy used to be here. This is a different folder now, so it is not removed automatically.")
+        case .notAFolder:
+            pick("DeepSeek 唯讀暫存副本的位置現在是連結或檔案，所以不會自動清除，也不會動到連結指向的內容。",
+                 "The location of a temporary read-only DeepSeek copy is now a link or a file. It is not removed automatically, and nothing a link points to is touched.")
+        case .busy:
+            pick("有程式正在使用這份 DeepSeek 唯讀暫存副本。請關閉占用的程式，之後使用 DeepSeek 時會自動清除。",
+                 "A program is using this temporary read-only DeepSeek copy. Close it, and the copy is removed automatically when DeepSeek is used later.")
+        case .denied:
+            pick("Windows 拒絕存取這份 DeepSeek 唯讀暫存副本，內容已保留。請檢查資料夾權限，之後使用 DeepSeek 時會再試一次。",
+                 "Windows denied access to this temporary read-only DeepSeek copy, so it was kept. Check the folder permissions. AI Room tries again when DeepSeek is used later.")
+        case .unavailable:
+            pick("目前無法清除這份 DeepSeek 唯讀暫存副本，內容已保留。之後使用 DeepSeek 時會再試一次。",
+                 "This temporary read-only DeepSeek copy could not be removed and was kept. AI Room tries again when DeepSeek is used later.")
+        }
     }
 }
 #endif
