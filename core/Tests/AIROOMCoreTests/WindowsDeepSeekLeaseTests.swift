@@ -31,7 +31,7 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
 
     /// Real file operations, with something happening before or after one of them.
     private struct Hooked: WorkspaceRecycleIO {
-        enum Event: String { case pin, madeAside, place, placed, check, moveAside, movedAside, erase, erased }
+        enum Event: String { case pin, examined, madeAside, place, placed, check, moveAside, movedAside, erase, erased }
         let on: @Sendable (Event, URL) throws -> Void
 
         private func isAside(_ url: URL) -> Bool { url.lastPathComponent.hasPrefix(DeepSeekCopyNames.asidePrefix) }
@@ -40,7 +40,7 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             return try WindowsRecycleFiles.withDirectory(directory, under: root, body)
         }
         func identity(of url: URL) throws -> Stamp {
-            if isAside(url) { try on(.madeAside, url) }
+            try on(isAside(url) ? .madeAside : .examined, url)
             return try WindowsRecycleFiles.identity(of: url)
         }
         func checkReaders(_ item: URL) throws {
@@ -456,6 +456,11 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             ("junction as the lease", .damagedRecord, lease(copy).lastPathComponent, {
                 try self.fm.removeItem(at: self.lease(copy)); try self.fill(kept); try WindowsFileFixture.junction(at: self.lease(copy), to: kept)
             }),
+            ("link to a good record as the lease", .damagedRecord, lease(copy).lastPathComponent, {
+                let record = kept.appendingPathComponent("record")
+                try self.files.createPrivateDirectory(kept); try self.fm.moveItem(at: self.lease(copy), to: record)
+                try RecycleLinkFixture.link(self.lease(copy), to: record.path, directory: false)
+            }),
             ("second name of the lease", .damagedRecord, lease(copy).lastPathComponent, {
                 try self.files.linkExclusive(from: self.lease(copy), to: self.root.appendingPathComponent("second"))
             }),
@@ -498,9 +503,13 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
     }
 
     func testNoLeaseIsMadeBesideAFolderThatNeverHadOne() throws {
-        try fill(place(name(0)))
-        try ask { _ in XCTAssertEqual(try names(), [lease(name(1)).lastPathComponent, name(1), name(0)].sorted()) }
-        XCTAssertEqual(try names(), [name(0)])
+        let foreign = name(0), examined = Counter()
+        try fill(place(foreign))
+        // Only the holder of a lease examines a folder, so this one never had a lease, not even for a moment.
+        let io = Hooked { event, url in if event == .examined, url.lastPathComponent == foreign { examined.add() } }
+        try ask(copies(io)) { _ in XCTAssertEqual(try names(), [lease(name(1)).lastPathComponent, name(1), foreign].sorted()) }
+        XCTAssertEqual(examined.count, 0)
+        XCTAssertEqual(try names(), [foreign])
     }
 
     func testHintPagesAndOtherTemporaryFilesAreNeverTouched() throws {
