@@ -285,12 +285,15 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
         if !exact.isEmpty {
             matches = Array(exact.keys)
         } else {
-            matches = steadily { look in
+            let found = steadily { look -> [String] in
                 guard case .inside(let path) = look.place(requested) else { return [] }
                 let key = WorktreePath.lockKey(path)
                 // A claim that cannot be followed now stays, and keeps what it covers.
                 return mine.filter { cover(of: $0.value, look).keys.contains(key) }.map(\.key)
-            }.answer
+            }
+            // The last answer of a worktree that kept changing was already found wrong.
+            guard found.isSteady else { return false }
+            matches = found.answer
         }
         guard matches.count == 1, let key = matches.first else { return false }
         holds.removeValue(forKey: key)

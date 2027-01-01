@@ -37,7 +37,7 @@ final class FileClaimUncertaintyTests: XCTestCase {
             return instead(question, asked[question]!) ?? WorktreePath.reader(files)(question)
         }
         func startCounting() { reads = 0; asked = [:] }
-        func link(_ name: String, to target: String) { files.link(root.path + "/" + name, to: target) }
+        func link(_ name: String, to target: String?) { files.link(root.path + "/" + name, to: target) }
         /// How often nothing but "unknown" is said about docs. nil is always.
         func failForDocs(_ times: Int?) {
             startCounting()
@@ -165,6 +165,30 @@ final class FileClaimUncertaintyTests: XCTestCase {
         disk.recover()
         XCTAssertTrue(table.release("src/x.md", for: a))
         XCTAssertTrue(table.isEmpty)
+    }
+
+    /// Each time the folders are read again, docs has changed by the time they are checked.
+    func testReleasingByAnotherNameNeedsAnAnswerThatHeld() {
+        var (table, disk) = heldByA()
+        XCTAssertEqual(table.claim(["lib/x.md"], for: a), .granted(["lib/x.md"]))
+        // Read, checked, and so on. Only the last reading says that src/x.md is docs/x.md.
+        var docs: [String?] = [nil, "misc", nil, "misc", "src", nil], first: PathQuestion?
+        disk.startCounting()
+        disk.instead = { [unowned disk] question, _ in
+            first = first ?? question
+            if question == first, !docs.isEmpty { disk.link("docs", to: docs.removeFirst()) }
+            return nil
+        }
+        XCTAssertFalse(table.release("src/x.md", for: a))
+        XCTAssertTrue(docs.isEmpty, "Every attempt was made.")
+        disk.recover()
+        XCTAssertEqual(table.paths(heldBy: a), ["docs/x.md", "lib/x.md"])
+        XCTAssertEqual(table.claim(["docs/x.md", "unrelated.md"], for: b), .busy(["docs/x.md": a]))
+        XCTAssertEqual(table.paths(heldBy: b), [])
+
+        disk.link("docs", to: "src")
+        XCTAssertTrue(table.release("src/x.md", for: a), "Now it holds.")
+        XCTAssertEqual(table.paths(heldBy: a), ["lib/x.md"])
     }
 
     func testARestoredClaimIsKeptWhileItsLinkCannotBeRead() {
