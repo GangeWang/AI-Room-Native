@@ -98,6 +98,7 @@ private struct FailurePresentation: BilingualPresentation {
         case .zcodeAttachmentUnconfirmed: "Couldn't confirm that ZCode received \(d[0]). This turn was not sent again."
 
         case .transferredAttachments: "An attachment import was interrupted before this data was moved. Keep the original data and reimport a complete password-protected export that includes all affected attachments."
+        case .unpublishedAttachment: "Some local attachments are temporarily unavailable because recovery is incomplete. Keep the data folder and backups. Close apps using the files, check write permissions and free space, then reopen AI Room. If recovery still fails, keep the original files and seek assistance."
         case .attachmentFolderRedirected: "The attachments folder is a link or is not a regular folder. Keep the original files and move the attachments back to a regular attachments folder in the data directory."
         case .fileUnsupported: "Unsupported file type: \(d[0]) (attach images, PDF or text files)"
         case .fileNotText: "Unsupported file type: \(d[0]) (this member accepts text files only)"

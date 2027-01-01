@@ -69,7 +69,7 @@ final class ProtectedWriteTests: XCTestCase {
         XCTAssertThrowsError(try persistence.save(SavedState())) {
             XCTAssertEqual(($0 as? CocoaError)?.code, .fileWriteNoPermission)
         }
-        XCTAssertEqual(try names(root), [])
+        XCTAssertEqual(try names(root), expectedAfterMaterialLock([]))
     }
 
     func testFailedAttachmentReplacementKeepsPreviousBytes() throws {
@@ -135,7 +135,7 @@ final class ProtectedWriteTests: XCTestCase {
         try Data([9]).write(to: marker)
         XCTAssertThrowsError(try persistence.save(SavedState()))
         XCTAssertEqual(try Data(contentsOf: marker), Data([9]))
-        XCTAssertEqual(try names(root), ["state.aesgcm"])
+        XCTAssertEqual(try names(root), expectedAfterMaterialLock(["state.aesgcm"]))
     }
 
     func testSuccessfulWritesPublishPrivateFilesAndNoTemporaryItems() throws {

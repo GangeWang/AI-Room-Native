@@ -56,6 +56,11 @@ final class InterruptedMaterialTests: XCTestCase {
             XCTAssertTrue((error as? AttachmentRollbackError)?.remaining.first?.contains(self.fresh.uuidString) == true)
         }
         XCTAssertTrue(fm.fileExists(atPath: folder.path))
+        XCTAssertFalse(try store().hasPendingAttachmentRepair())
+        XCTAssertThrowsError(try store().loadAttachment(id: fresh)) {
+            XCTAssertTrue($0 is MaterialTransaction.Unpublished)
+        }
+        XCTAssertEqual(try store().loadAttachment(id: old), Data([1]))
         XCTAssertEqual(try store().load().settings.userName, "original")
         try check(folder, committed: false)
     }
@@ -87,7 +92,16 @@ final class InterruptedMaterialTests: XCTestCase {
     func testUnmarkedFoldersAndAReplacementWithTheSameNameAreKept() throws {
         let folder = try staged()
         try MaterialTransaction(root: root).install(fresh, from: folder)
-        try store().storeAttachment(Data([9]), id: fresh)
+        XCTAssertThrowsError(try store().storeAttachment(Data([9]), id: fresh)) {
+            XCTAssertTrue($0 is MaterialTransaction.Unpublished)
+        }
+        // Replace the link from outside the affected store. Its own writer
+        // must no longer overwrite an installed but unpublished attachment.
+        let external = root.appendingPathComponent("alternate")
+        try store(at: external).storeAttachment(Data([9]), id: fresh)
+        let path = "attachments/\(fresh).aesgcm"
+        try fm.removeItem(at: root.appendingPathComponent(path))
+        try fm.moveItem(at: external.appendingPathComponent(path), to: root.appendingPathComponent(path))
         let unrelated = root.appendingPathComponent(".material-\(UUID())")
         try fm.createDirectory(at: unrelated, withIntermediateDirectories: false)
         try check(folder, committed: false, data: Data([9]))
