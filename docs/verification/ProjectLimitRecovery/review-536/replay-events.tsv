@@ -1,0 +1,23 @@
+case	log_line	json_event	phase	step	member	point	key	status	containsSupplement	sameAsInitialA	oldFresh	newFresh	supplements	receipt	covered	errorPresent	goalContainsSupplement	oldDiff	newDiff	observation
+1-8	498	1	input	—	—	—	—	—	—	—	—	—	—	—	—	—	—	—	—	withdraw, early=true, alone=false
+1-8	499	2	dispatch	1	A	—	—	—	true	true	false	false	—	—	—	—	—	—	—	八檔內本次新增改動 無
+1-8	500	3	dispatch	2	B	—	—	—	false	false	true	true	—	—	—	—	—	—	—	八檔內本次新增改動 無
+1-8	501	4	receipt	—	—	continue-0	big	failed	—	—	—	—	1	missing	n/a	true	false	—	—	讀取合併收據
+1-8	502	5	receipt	—	—	continue-0	sib	done	—	—	—	—	0	0	0	false	false	—	—	讀取合併收據
+1-8	503	6	dispatch	3	A	—	—	—	true	true	true	false	—	—	—	—	—	—	—	八檔內本次新增改動 p0.bin,d/p3.bin,e/p5.bin,資料/p6.bin
+1-8	504	7	receipt	—	—	continue-1	big	done	—	—	—	—	2	2	2	false	false	—	—	讀取合併收據
+1-8	505	8	receipt	—	—	continue-1	sib	done	—	—	—	—	0	0	0	false	false	—	—	讀取合併收據
+1-8	506	9	comparison	1	—	—	—	—	—	—	—	—	—	—	—	—	—	p0.bin,p1.bin,d/p3.bin,e/p5.bin,資料/p6.bin,p7.bin	p0.bin,p1.bin,d/p3.bin,e/p5.bin,資料/p6.bin,p7.bin	超限。預計合併的稀疏檔合計 280 MiB，八檔維持原樣
+1-8	507	10	comparison	3	—	—	—	—	—	—	—	—	—	—	—	—	—	p1.bin,p7.bin		最後 A 成功合併
+1-8	508	11	receipt	—	—	acceptance	big	done	—	—	—	—	2	2	2	false	false	—	—	讀取合併收據
+1-8	509	12	receipt	—	—	acceptance	sib	done	—	—	—	—	0	0	0	false	false	—	—	讀取合併收據
+1-8	510	13	owner	—	—	—	—	—	—	—	—	—	—	—	—	—	—	—	—	原專案與驗收前本輪的八檔一致，completed=true
+2-3	15	1	input	—	—	—	—	—	—	—	—	—	—	—	—	—	—	—	—	withdraw, early=true, alone=true
+2-3	16	2	dispatch	1	A	—	—	—	true	true	false	false	—	—	—	—	—	—	—	八檔內本次新增改動 資料/p6.bin
+2-3	17	3	receipt	—	—	continue-0	big	failed	—	—	—	—	1	missing	n/a	true	false	—	—	讀取合併收據
+2-3	18	4	dispatch	2	A	—	—	—	true	true	true	false	—	—	—	—	—	—	—	八檔內本次新增改動 p0.bin,d/p3.bin
+2-3	19	5	receipt	—	—	continue-1	big	done	—	—	—	—	2	2	2	false	false	—	—	讀取合併收據
+2-3	20	6	comparison	1	—	—	—	—	—	—	—	—	—	—	—	—	—	p0.bin,p1.bin,d/p3.bin,資料/p6.bin	p0.bin,p1.bin,d/p3.bin,資料/p6.bin	超限。預計合併的稀疏檔合計 340 MiB，八檔維持原樣
+2-3	21	7	comparison	2	—	—	—	—	—	—	—	—	—	—	—	—	—	p1.bin,資料/p6.bin		最後 A 成功合併
+2-3	22	8	receipt	—	—	acceptance	big	done	—	—	—	—	2	2	2	false	false	—	—	讀取合併收據
+2-3	23	9	owner	—	—	—	—	—	—	—	—	—	—	—	—	—	—	—	—	原專案與驗收前本輪的八檔一致，completed=true

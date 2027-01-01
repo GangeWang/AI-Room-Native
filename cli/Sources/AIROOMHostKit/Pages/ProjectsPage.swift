@@ -18,6 +18,7 @@ final class ProjectsPage: HostPage {
     private let handoffs: ProjectTaskOffers
     private let deletions: ProjectDeletions
     private let older: OlderProjects
+    private let limits = ProjectLimitPrompt()
     private var lastShown: UUID?
     private var progress: ProjectProgress?
 
@@ -50,14 +51,16 @@ final class ProjectsPage: HostPage {
     private struct Created: Encodable { let id: UUID }
 
     func add(to views: HostViews, _ commands: HostCommands) {
-        views.add("projects", onClose: { [writes, handoffs, acceptance, reopening = door.reopening] key in
+        views.add("projects", onClose: { [writes, handoffs, acceptance, limits, reopening = door.reopening] key in
             acceptance.close()
+            limits.close()
             reopening.close(key)
             writes.close(key)
             handoffs.close(key)
         }) { [self] key in content(key) }
         handoffs.add(to: commands)
         door.reopening.add(to: commands, door: door)
+        limits.add(to: commands, door: door) { [weak views] in views?.changed() }
         writes.add(to: commands) { [weak views] in views?.changed() }
         reports.listen { [weak self, weak views] report in
             switch report {

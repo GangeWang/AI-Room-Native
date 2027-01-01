@@ -19,7 +19,7 @@ public sealed partial class QuotaWaitCard : UserControl
     {
         this.state = state;
         InitializeComponent();
-        goOn = Button(T.Of("接著做", "Continue"), () => state.Do("resume"));
+        goOn = Button(T.Of("接著做", "Continue"), () => RoundReopeningDialog.Resume(state, XamlRoot));
         check = Button(T.Of("重新查詢額度", "Check quota"), () => state.Do("checkQuota", project => new { project, member = agent }));
     }
 

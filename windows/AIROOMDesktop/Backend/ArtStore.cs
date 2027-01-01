@@ -4,11 +4,15 @@ using AIROOM.Client;
 namespace AIROOM.Desktop.Backend;
 
 /// <summary>Pictures as bytes: those that ship with the app, and the owner's own, which the host
-/// keeps encrypted. Read once, then remembered until the app ends.</summary>
+/// keeps encrypted. Repair can make a previously unavailable ID readable.</summary>
 public sealed class ArtStore(HostClient host)
 {
     static readonly Dictionary<string, byte[]?> Bundled = [];
     readonly Dictionary<Guid, Task<byte[]?>> own = [];
+
+    // An outstanding read can still return the pre-repair refusal. New
+    // requests must not join it. The bundled artwork is independent.
+    internal void ForgetUploads() => own.Clear();
 
     /// <summary>A short digest that names a picture in the decode caches.</summary>
     public static int Digest(byte[] data) => BitConverter.ToInt32(SHA256.HashData(data));

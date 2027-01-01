@@ -1,0 +1,26 @@
+Test Case '-[AIROOMCoreTests.ProjectRecoveryTiming testInLimit2000]' started.
+Test Case '-[AIROOMCoreTests.ProjectRecoveryTiming testInLimit2000]' passed (0.791 seconds).
+Test Case '-[AIROOMCoreTests.ProjectRecoveryTiming testKeep190]' started.
+Test Case '-[AIROOMCoreTests.ProjectRecoveryTiming testKeep190]' passed (1.843 seconds).
+Test Case '-[AIROOMCoreTests.ProjectRecoveryTiming testReduce3000]' started.
+Test Case '-[AIROOMCoreTests.ProjectRecoveryTiming testReduce3000]' passed (2.290 seconds).
+Test Case '-[AIROOMCoreTests.ProjectRecoveryTiming testWithdraw190]' started.
+Test Case '-[AIROOMCoreTests.ProjectRecoveryTiming testWithdraw190]' passed (1.570 seconds).
+	 Executed 4 tests, with 0 failures (0 unexpected) in 6.494 (6.494) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 6.494 (6.495) seconds
+PERF530 normal2000.review1 elapsed_ms=117
+PERF530 normal2000.review2 elapsed_ms=105
+PERF530 normal2000.review3 elapsed_ms=92
+PERF530 normal2000 count=2000 receipt=0 owner=unchanged
+PERF530 keep190.review elapsed_ms=606
+PERF530 keep190.resolve elapsed_ms=839
+PERF530 keep190.recheck elapsed_ms=0
+PERF530 keep190 owner=unchanged backup=verified
+PERF530 reduce3000.review elapsed_ms=354
+PERF530 reduce3000.resolve elapsed_ms=1297
+PERF530 reduce3000.recheck elapsed_ms=90
+PERF530 reduce3000 kept=1990 backup=1010 receipt=0 owner=unchanged
+PERF530 withdraw190.review elapsed_ms=619
+PERF530 withdraw190.resolve elapsed_ms=607
+PERF530 withdraw190.recheck elapsed_ms=0
+PERF530 withdraw190 owner=unchanged backup=verified
