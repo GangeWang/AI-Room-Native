@@ -135,27 +135,23 @@ final class WindowsProcessTests: XCTestCase {
 
     /// The signal reaches everyone at the console, this process included.
     func testStoppingManyChildrenAtOnceLeavesTheAppRunning() throws {
-        // How long PowerShell takes to start is not part of this, so each child says when it has.
-        func start() throws -> (child: ChildProcess, output: FileHandle) {
-            let child = powershell("[Console]::Out.Write('ready'); [Console]::Out.Flush(); Start-Sleep 30"), output = child.output()
-            try child.run()
-            return (child, output)
+        let marker = folder.appendingPathComponent("airoom-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let ready = "[Console]::Out.Write('\(ReadyChildren.word)'); [Console]::Out.Flush(); Start-Sleep 30"
+        let children = (0..<12).map { _ in powershell(ready) }
+        try ReadyChildren.run(children) {
+            DispatchQueue.concurrentPerform(iterations: children.count) { children[$0].terminate() }
+            for child in children { child.waitUntilExit(); XCTAssertFalse(child.isRunning) }
         }
-        func waitUntilReady(_ output: FileHandle) {
-            var bytes = [UInt8](repeating: 0, count: 64)
-            XCTAssertGreaterThan(ChildProcess.readAvailable(output, into: &bytes), 0)
+        // A child started afterwards still hears it. One that is ended by force, at once or when its time is up,
+        // is as quick, but leaves no note or has the status of `WindowsProcess.terminate`.
+        let late = powershell("try { \(ready) } finally { [IO.File]::WriteAllText('\(marker.path)', 'saved') }")
+        try ReadyChildren.run([late]) {
+            late.terminate()
+            late.waitUntilExit()
         }
-        let started = try (0..<12).map { _ in try start() }, children = started.map(\.child)
-        for (_, output) in started { waitUntilReady(output) }
-        DispatchQueue.concurrentPerform(iterations: children.count) { children[$0].terminate() }
-        for child in children { child.waitUntilExit(); XCTAssertFalse(child.isRunning) }
-        // A child started afterwards still hears it.
-        let (late, output) = try start()
-        waitUntilReady(output)
-        let asked = Date()
-        late.terminate()
-        late.waitUntilExit()
-        XCTAssertLessThan(Date().timeIntervalSince(asked), 1.8, "It went by itself, not when its time was up.")
+        XCTAssertEqual(try? String(contentsOf: marker, encoding: .utf8), "saved", "It was asked, and could finish its work.")
+        XCTAssertNotEqual(late.terminationStatus, 15, "It went by itself, not when its time was up.")
     }
 
     func testWhatAnEndedChildLeftBehindCanStillBeStopped() throws {
