@@ -26,15 +26,17 @@ final class CommandTaskRuns {
 
     private let services: CommandRoomServices
     private let commits: CommandRoomCommits
+    private let claimRetries: CommandClaimRetries
     private let completed: (UUID, Executor, Result<String, Error>) async -> Void
     private var runs: [UUID: (id: UUID, completion: Task<Void, Never>)] = [:]
     /// Unclaimed changes are reported once per room.
     private var strays: Set<String> = []
 
-    init(services: CommandRoomServices, commits: CommandRoomCommits,
+    init(services: CommandRoomServices, commits: CommandRoomCommits, claimRetries: CommandClaimRetries,
          completed: @escaping (UUID, Executor, Result<String, Error>) async -> Void) {
         self.services = services
         self.commits = commits
+        self.claimRetries = claimRetries
         self.completed = completed
     }
 
@@ -65,6 +67,7 @@ final class CommandTaskRuns {
             return
         }
         context.updateTask(at: index, .finishedAt(services.now()))
+        claimRetries.end(for: taskID)
         commits.releaseFiles(for: taskID)
         context.emit(.cancelled(taskID))
         schedule(in: context)
@@ -73,6 +76,7 @@ final class CommandTaskRuns {
     func cancelAll(in context: Context) {
         for index in context.readRoom().tasks.indices where !context.readRoom().tasks[index].status.isFinished {
             cancelRun(context.readRoom().tasks[index].id)
+            claimRetries.end(for: context.readRoom().tasks[index].id)
             context.updateTask(at: index, .status(.cancelled))
             context.updateTask(at: index, .finishedAt(services.now()))
         }
@@ -101,8 +105,14 @@ final class CommandTaskRuns {
             let executor = services.executor(task.member)
             if !CommandWorkerRun.loadsTools(executor) {
                 switch commits.claimFiles(task.declaredFiles, for: task.id) {
-                case .granted?: break
-                case .busy?, nil: continue // waits until those files are free
+                case .granted?: claimRetries.end(for: task.id)
+                case .busy?, nil: // waits until those files are free
+                    claimRetries.end(for: task.id)
+                    continue
+                case .undetermined(let unclear)?:
+                    if claimRetries.wait(for: task.id) { continue }
+                    settle(task.id, status: .failed, result: CommandLogText.pathsUnclear.text(replies.list(unclear), english: english), context: context)
+                    continue
                 case .invalid(let bad)?:
                     settle(task.id, status: .failed, result: CommandLogText.pathsRefused.text(replies.list(bad), english: english), context: context)
                     continue
@@ -224,6 +234,7 @@ final class CommandTaskRuns {
         context.updateTask(at: index, .status(status))
         context.updateTask(at: index, .result(result))
         context.updateTask(at: index, .finishedAt(services.now()))
+        claimRetries.end(for: taskID)
         commits.releaseFiles(for: taskID)
         context.emit(.settled(context.readRoom().tasks[index], uncommitted: [], unclaimed: []))
     }

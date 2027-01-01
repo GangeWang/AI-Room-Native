@@ -21,9 +21,12 @@ final class CommandRoomCommits {
     private let services: CommandRoomServices
     private let emit: (Event) -> Void
     private let queue: CommandCommitQueue
+    private let makeLocks: (URL) -> FileLockTable
 
-    init(services: CommandRoomServices, emit: @escaping (Event) -> Void) {
+    init(services: CommandRoomServices, makeLocks: @escaping (URL) -> FileLockTable = { FileLockTable(root: $0) },
+         emit: @escaping (Event) -> Void) {
         self.services = services
+        self.makeLocks = makeLocks
         self.emit = emit
         self.queue = CommandCommitQueue { emit(.queueChanged) }
     }
@@ -51,7 +54,7 @@ final class CommandRoomCommits {
         updateLocks { table in
             for approval in pendingApprovals where approval.snapshot != nil {
                 if case .commit(let path, _, _) = approval.action, let task = approval.taskID {
-                    _ = table.claim([path], for: task)
+                    table.restore(path, for: task)
                 }
             }
         }
@@ -64,6 +67,8 @@ final class CommandRoomCommits {
     func heldFiles(of task: UUID) -> [String] { locks?.paths(heldBy: task) ?? [] }
 
     func holders(of path: String) -> Set<UUID> { locks?.holders(of: path) ?? [] }
+
+    private func ownership(of path: String) -> FileLockTable.Ownership? { locks?.ownership(of: path) }
 
     func releaseFile(_ path: String, for task: UUID) { updateLocks { $0.release(path, for: task) } }
 
@@ -81,13 +86,12 @@ final class CommandRoomCommits {
     }
 
     private func prepareLockTable(in workspace: RoomWorkspace) {
-        if locks == nil { locks = FileLockTable(root: workspace.work) }
+        if locks == nil { locks = makeLocks(workspace.work) }
     }
 
-    private func reserveApprovalPath(_ path: String, task: UUID, workspace: RoomWorkspace) -> Bool {
+    private func reserveApprovalPath(_ path: String, task: UUID, workspace: RoomWorkspace) -> FileLockTable.ClaimResult? {
         prepareLockTable(in: workspace)
-        if case .granted? = claimFiles([path], for: task) { return true }
-        return false
+        return claimFiles([path], for: task)
     }
 
     // MARK: Commit queue
@@ -130,6 +134,13 @@ final class CommandRoomCommits {
         return error(text)
     }
 
+    /// Nobody can say now who holds the file, so the approval stays open and keeps its claim.
+    private func unclear(_ path: String, task: UUID) -> CommandToolReply {
+        let text = line(.commitUnclear, path)
+        emit(.log(.approval, text, taskID: task))
+        return error(text)
+    }
+
     private func releaseIfIdle(_ path: String, task: UUID, room: CommandRoom) {
         guard !room.isTaskRunning(task) else { return }
         releaseFile(path, for: task)
@@ -139,13 +150,18 @@ final class CommandRoomCommits {
     private func approveCommit(_ approval: CommandApproval, task: UUID, path: String, generation: Int, readRoom: () -> CommandRoom) async -> CommandToolReply {
         let room = readRoom()
         guard let workspace = RoomWorkspace(room: room, dataFolder: services.dataFolder), let head = room.head else { return stoppedCommit() }
-        guard let snapshot = approval.snapshot, reserveApprovalPath(path, task: task, workspace: workspace) else {
-            return expire(approval, path: path, readRoom: readRoom)
+        guard let snapshot = approval.snapshot else { return expire(approval, path: path, readRoom: readRoom) }
+        switch reserveApprovalPath(path, task: task, workspace: workspace) {
+        case .granted?: break
+        case .undetermined?: return unclear(path, task: task)
+        case .busy?, .invalid?, nil: return expire(approval, path: path, readRoom: readRoom)
         }
         do {
             let prepared = try await services.worktree.prepareCommit(path: path, in: workspace, expectedHead: head)
             guard generation == queue.generation else { return stoppedCommit() }
-            guard prepared.path == path, prepared.snapshot == snapshot, holders(of: path) == [task] else {
+            let owners = ownership(of: path)
+            guard owners?.isCertain != false else { return unclear(path, task: task) }
+            guard prepared.path == path, prepared.snapshot == snapshot, owners?.holders == [task] else {
                 return expire(approval, path: path, readRoom: readRoom)
             }
             let reply = await performCommit(task, prepared: prepared, summary: approval.message ?? "Update \(path)", in: workspace, room: readRoom())
@@ -171,9 +187,10 @@ final class CommandRoomCommits {
         let room = readRoom()
         guard let workspace = RoomWorkspace(room: room, dataFolder: services.dataFolder), let head = room.head,
               room.isTaskRunning(taskID) else { return stoppedCommit() }
-        let owners = holders(of: path)
-        guard owners == [taskID] else {
-            return error(owners.isEmpty ? t("先用 claim_files 申請「\(path)」再提交。", "Claim \(path) with claim_files before you commit it.")
+        let owners = ownership(of: path)
+        guard owners?.isCertain != false else { return error(line(.commitUnclear, path)) }
+        guard owners?.holders == [taskID] else {
+            return error(owners?.holders.isEmpty != false ? t("先用 claim_files 申請「\(path)」再提交。", "Claim \(path) with claim_files before you commit it.")
                                          : t("「\(path)」由別的任務持有。", "Another task holds \(path)."))
         }
         let prepared: PreparedCommandCommit
@@ -182,7 +199,9 @@ final class CommandRoomCommits {
         let current = readRoom()
         guard generation == queue.generation, current.isTaskRunning(taskID) else { return stoppedCommit() }
         let selected = prepared.path
-        guard holders(of: selected) == [taskID] else { return stoppedCommit() }
+        let holders = ownership(of: selected)
+        guard holders?.isCertain != false else { return error(line(.commitUnclear, selected)) }
+        guard holders?.holders == [taskID] else { return stoppedCommit() }
         switch services.policy.verdict(for: prepared.action, budget: current.budget) {
         case .deny(let reason):
             return error(t("不能提交「\(selected)」：\(replies.reason(reason))。", "You cannot commit \(selected): \(replies.reason(reason))."))

@@ -1,0 +1,98 @@
+[
+  {
+    "probe": {
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "nb_read_frames": "312"
+        },
+        {
+          "codec_name": "aac",
+          "sample_rate": "48000",
+          "channels": 2,
+          "nb_read_frames": "243"
+        }
+      ],
+      "format": {
+        "duration": "5.250000"
+      }
+    },
+    "sha256": "3814d52a8b91f9a274aafc6a3f6d7607c7b45bd9d8b3aa30228823f1f99198d0",
+    "decoded": true,
+    "analysis": {
+      "audio_samples_mono": 248768,
+      "active_blocks_20ms": 40,
+      "peak": -27.06,
+      "test_signal_frequency_hz_by_positive_zero_crossings": 997.06,
+      "signal_rms": -30.54,
+      "first_active_block_sec": 0.04,
+      "after_last_active_block_sec": 0.84,
+      "frames_mean_Y_above_16": 306,
+      "decoded_frames": 312,
+      "min_frame_mean_Y": 3.64979,
+      "max_frame_mean_Y": 37.6564
+    },
+    "status": [
+      "OBS_QA baselineVerified=true qaSelectionVerified=true",
+      "OBS_QA monitoring=off calibration=997Hz lengthMs=800",
+      "OBS_QA programChanged=true backgroundBytes=183689",
+      "OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1",
+      "OBS_QA version=33.1.0 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=2 artifactExtension=mkv",
+      "OBS_QA calibrationSourceRemoved=true",
+      "OBS_QA qaSceneAndCaptionsRestored=true"
+    ],
+    "inputManifest": "ffdfaf7c46eb6e9ab27735d4f62f7b10ff00f962f82937f31c898f4b827ba22a",
+    "matchedSettings": 12,
+    "testCopiesRemoved": 2
+  },
+  {
+    "probe": {
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "nb_read_frames": "309"
+        },
+        {
+          "codec_name": "aac",
+          "sample_rate": "48000",
+          "channels": 2,
+          "nb_read_frames": "240"
+        }
+      ],
+      "format": {
+        "duration": "5.184000"
+      }
+    },
+    "sha256": "1ef5c3c466d5c9713d07778c941bf4c096cc0cdc988841840ddfec1396549c73",
+    "decoded": true,
+    "analysis": {
+      "audio_samples_mono": 245696,
+      "active_blocks_20ms": 39,
+      "peak": -27.04,
+      "test_signal_frequency_hz_by_positive_zero_crossings": 996.97,
+      "signal_rms": -30.62,
+      "first_active_block_sec": 0.04,
+      "after_last_active_block_sec": 0.8200000000000001,
+      "frames_mean_Y_above_16": 303,
+      "decoded_frames": 309,
+      "min_frame_mean_Y": 2.47339,
+      "max_frame_mean_Y": 37.6788
+    },
+    "status": [
+      "OBS_QA baselineVerified=true qaSelectionVerified=true",
+      "OBS_QA monitoring=off calibration=997Hz lengthMs=800",
+      "OBS_QA programChanged=true backgroundBytes=183689",
+      "OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1",
+      "OBS_QA version=33.1.0 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=1 artifactExtension=mkv",
+      "OBS_QA calibrationSourceRemoved=true",
+      "OBS_QA qaSceneAndCaptionsRestored=true"
+    ],
+    "inputManifest": "6b31e1bfc27af447284e96a166cdbdc313033e000999ca619ce4301caa59116c",
+    "matchedSettings": 12,
+    "testCopiesRemoved": 2
+  }
+]

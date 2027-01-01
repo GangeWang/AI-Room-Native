@@ -29,8 +29,9 @@ final class SettingsBench {
     let page: SettingsPage
     private let client = HostClientDouble(), output: HostOutput, views: HostViews, commands = HostCommands()
     private var watch: HostWatch?
-    /// What GitHub would answer. Nil: it cannot be reached.
+    /// What GitHub would answer. Nil: the check fails with `failure`.
     var release: ReleaseInfo?
+    var failure: any Error = URLError(.notConnectedToInternet)
     var fetches = 0
     /// Everything the client was ever sent.
     private(set) var sent = ""
@@ -49,8 +50,9 @@ final class SettingsBench {
         views = HostViews(output: output, pause: .milliseconds(1))
         let answer = Answer()
         page = SettingsPage(host: host, reports: reports, version: version,
-                            updates: .init(fetch: { await answer.get() }, history: folderUpdates ? nil : MemoryUpdateHistory()),
-                            loginFolder: root.appendingPathComponent("login", isDirectory: true))
+                            updates: .init(fetch: { try await answer.get() }, history: folderUpdates ? nil : MemoryUpdateHistory()),
+                            loginFolder: root.appendingPathComponent("login", isDirectory: true),
+                            copies: root.appendingPathComponent("copies", isDirectory: true))
         page.add(to: views, commands)
         ShellPage(host: host).add(to: views, commands)
         answer.bench = self
@@ -60,7 +62,12 @@ final class SettingsBench {
 
     @MainActor private final class Answer {
         weak var bench: SettingsBench?
-        func get() async -> ReleaseInfo? { bench?.fetches += 1; return bench?.release }
+        func get() async throws -> ReleaseInfo {
+            guard let bench else { throw CancellationError() }
+            bench.fetches += 1
+            guard let release = bench.release else { throw bench.failure }
+            return release
+        }
     }
 
     func remove() { client.leave(); try? FileManager.default.removeItem(at: root) }

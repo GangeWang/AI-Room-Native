@@ -1,0 +1,51 @@
+platform	guard	occurrences	message
+mac	Marker	1	"XCTAssertNotEqual failed: (""<id>"") is equal to (""<id>"")"
+mac	Marker	1	"XCTAssertEqual failed: (""32 bytes"") is not equal to (""32 bytes"")"
+mac	Directory	1	"XCTAssertNotEqual failed: (""<id>"") is equal to (""<id>"")"
+mac	Directory	1	"XCTAssertEqual failed: (""other"") is not equal to (""directory"")"
+mac	Directory	1	"XCTAssertEqual failed: (""Optional(AIROOMFiles.TransactionFiles.Entry.Kind.other)"") is not equal to (""Optional(AIROOMFiles.TransactionFiles.Entry.Kind.directory)"")"
+mac	Retry	2	"XCTAssertEqual failed: (""Optional(32 bytes)"") is not equal to (""Optional(0 bytes)"")"
+mac	Member	2	failed - Must not begin alignment
+mac	Member	1	XCTAssertThrowsError failed: did not throw an error
+mac	Member	1	XCTAssertFalse failed
+mac	Read	1	"XCTAssertNil failed: ""AttachmentRepairs(transferred: false, local: false)"""
+mac	Refresh	1	"XCTAssertNil failed: ""AttachmentRepairs(transferred: false, local: false)"""
+mac	Restore	1	XCTAssertThrowsError failed: did not throw an error
+mac	Restore	1	"XCTAssertEqual failed: (""2471 bytes"") is not equal to (""2471 bytes"")"
+mac	Clock	1	"XCTAssertGreaterThanOrEqual failed: (""0.0 seconds"") is less than (""0.02 seconds"")"
+linux	Marker	1	"XCTAssertNotEqual failed: (""<id>"") is equal to (""<id>"") -"
+linux	Marker	1	"XCTAssertEqual failed: (""32 bytes"") is not equal to (""32 bytes"") -"
+linux	Directory	1	"XCTAssertNotEqual failed: (""<id>"") is equal to (""<id>"") -"
+linux	Directory	1	"XCTAssertEqual failed: (""other"") is not equal to (""directory"") -"
+linux	Directory	1	"XCTAssertEqual failed: (""Optional(AIROOMFiles.TransactionFiles.Entry.Kind.other)"") is not equal to (""Optional(AIROOMFiles.TransactionFiles.Entry.Kind.directory)"") -"
+linux	Retry	2	"XCTAssertEqual failed: (""Optional(32 bytes)"") is not equal to (""Optional(0 bytes)"") -"
+linux	Member	2	failed - Must not begin alignment
+linux	Member	1	XCTAssertThrowsError failed: did not throw error -
+linux	Member	1	XCTAssertFalse failed -
+linux	Read	1	"XCTAssertNil failed: ""AttachmentRepairs(transferred: false, local: false)"" -"
+linux	Refresh	1	"XCTAssertNil failed: ""AttachmentRepairs(transferred: false, local: false)"" -"
+linux	Restore	1	XCTAssertThrowsError failed: did not throw error -
+linux	Restore	1	"XCTAssertEqual failed: (""2471 bytes"") is not equal to (""2472 bytes"") -"
+linux	Clock	1	"XCTAssertGreaterThanOrEqual failed: (""0.0 seconds"") is less than (""0.02 seconds"") -"
+windows	Marker	1	"XCTAssertNotEqual failed: (""<id>"") is equal to (""<id>"") -"
+windows	Marker	1	"XCTAssertEqual failed: (""32 bytes"") is not equal to (""32 bytes"") -"
+windows	Directory	1	"XCTAssertNotEqual failed: (""<id>"") is equal to (""<id>"") -"
+windows	Directory	1	"XCTAssertEqual failed: (""other"") is not equal to (""directory"") -"
+windows	Directory	1	"XCTAssertEqual failed: (""Optional(AIROOMFiles.TransactionFiles.Entry.Kind.other)"") is not equal to (""Optional(AIROOMFiles.TransactionFiles.Entry.Kind.directory)"") -"
+windows	Metadata	7	"XCTAssertNotEqual failed: (""<id>"") is equal to (""<id>"") -"
+windows	Metadata	1	"XCTAssertEqual failed: (""nil"") is not equal to (""Optional(26 bytes)"") -"
+windows	Metadata	1	"XCTAssertEqual failed: (""Optional(26 bytes)"") is not equal to (""nil"") -"
+windows	Metadata	1	"XCTAssertEqual failed: (""Optional(26 bytes)"") is not equal to (""Optional(26 bytes)"") -"
+windows	Metadata	1	"XCTAssertEqual failed: (""0"") is not equal to (""524288"") -"
+windows	Metadata	1	"XCTAssertEqual failed: (""524288"") is not equal to (""0"") -"
+windows	Metadata	1	"XCTAssertEqual failed: (""0"") is not equal to (""8192"") -"
+windows	Metadata	1	"XCTAssertEqual failed: (""8192"") is not equal to (""0"") -"
+windows	Retry	2	"XCTAssertEqual failed: (""Optional(32 bytes)"") is not equal to (""Optional(0 bytes)"") -"
+windows	Member	2	failed - Must not begin alignment
+windows	Member	1	XCTAssertThrowsError failed: did not throw error -
+windows	Member	1	XCTAssertFalse failed -
+windows	Read	1	"XCTAssertNil failed: ""AttachmentRepairs(transferred: false, local: false)"" -"
+windows	Refresh	1	"XCTAssertNil failed: ""AttachmentRepairs(transferred: false, local: false)"" -"
+windows	Restore	1	XCTAssertThrowsError failed: did not throw error -
+windows	Restore	1	"XCTAssertEqual failed: (""2472 bytes"") is not equal to (""2472 bytes"") -"
+windows	Clock	1	"XCTAssertGreaterThanOrEqual failed: (""0.0 seconds"") is less than (""0.02 seconds"") -"

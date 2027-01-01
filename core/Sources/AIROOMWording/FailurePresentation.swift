@@ -121,6 +121,8 @@ private struct FailurePresentation: BilingualPresentation {
         case .imageTypeUnsupported: "The returned file is not a PNG, JPG or WebP image and was not saved."
         case .imageOutsideStore: "Codex reported an image outside its own folder. It was not read."
 
+        case .fileToFolder: "A folder cannot replace the file at “\(d[0])”. Nothing was written. Give the new folder a different name and try again."
+        case .folderToFile: "A file cannot replace the folder at “\(d[0])”. Nothing was written. Give the new file a different name and try again."
         case .copyUnsafeFile: "Symbolic links, special files and unsafe paths are not allowed: \(copyDetail(d[0]))"
         case .copyInsideProject: "The project and its work copies cannot contain each other"
         case .copyExists: "This workspace already exists and was not overwritten"

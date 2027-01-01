@@ -56,6 +56,15 @@ enum WindowsRemoval {
         }
     }
 
+    /// Takes back FILE_FLAG_DELETE_ON_CLOSE from the handle that was opened with it.
+    static func keepAfterClosing(_ file: HANDLE) throws {
+        var info = FILE_DISPOSITION_INFO_EX()
+        info.Flags = DWORD(FILE_DISPOSITION_FLAG_ON_CLOSE)
+        guard SetFileInformationByHandle(file, FileDispositionInfoEx, &info, DWORD(MemoryLayout<FILE_DISPOSITION_INFO_EX>.size)) else {
+            throw WindowsFileCalls.failure()
+        }
+    }
+
     /// Called explicitly only after the enclosing transaction has committed.
     static func remove(_ file: HANDLE) throws {
         var info = FILE_DISPOSITION_INFO()

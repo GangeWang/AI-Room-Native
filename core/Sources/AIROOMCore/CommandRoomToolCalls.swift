@@ -163,6 +163,8 @@ final class CommandRoomToolCalls {
                          + "\n" + lines.joined(separator: "\n"))
         case .invalid(let bad)?:
             return error(CommandLogText.pathsRefused.text(replies.list(bad), english: english))
+        case .undetermined(let unclear)?:
+            return error(CommandLogText.pathsUnclear.text(replies.list(unclear), english: english))
         case nil:
             return taskEnded()
         }

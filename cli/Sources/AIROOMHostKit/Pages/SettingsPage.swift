@@ -21,7 +21,8 @@ final class SettingsPage: HostPage {
     #endif
 
     init(host: WorkstationHost, reports: HostReports, version: String, updates: WorkbenchSettings.Updates = .github,
-         loginFolder: URL = LoginScript.defaultFolder, studio: HostStudio? = nil) {
+         loginFolder: URL = LoginScript.defaultFolder, copies: URL = FileManager.default.temporaryDirectory,
+         studio: HostStudio? = nil) {
         self.host = host
         actions = BackupActions(host: host, reports: reports, studio: studio)
         connections = ConnectionSettings(host: host, loginFolder: loginFolder)
@@ -29,7 +30,7 @@ final class SettingsPage: HostPage {
         portable = PortableSettings(host: host, actions: actions)
         workbench = WorkbenchSettings(host: host, version: version, updates: updates)
         #if os(Windows)
-        recycle = RecycleSettings(host: host, actions: actions, reports: reports)
+        recycle = RecycleSettings(host: host, actions: actions, reports: reports, copies: copies)
         #endif
         // The Mac app looks for a new version at the same moment.
         reports.beforeOpening = { [weak workbench] now in workbench?.checkDaily(now: now) }

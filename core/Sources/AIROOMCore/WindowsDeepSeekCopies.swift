@@ -9,15 +9,21 @@ struct WindowsDeepSeekCopies {
     private let files: TransactionFiles
     private static let legacy: ClosedRange<UInt8> = 1...16
     private static let updates = NSLock()
+    /// After a crash two members may start at the same moment. One of them could
+    /// otherwise be tidying the slot that the other one has to resume in.
+    private static let reservations = NSLock()
+    private let leases: WindowsDeepSeekLeases
     private let clock: () -> Date
     private let extra: () -> UInt32
 
     init(temporary: URL, files: TransactionFiles = TransactionFiles(), clock: @escaping () -> Date = Date.init,
-         extra: @escaping () -> UInt32 = { UInt32.random(in: 17...UInt32.max) }) {
+         extra: @escaping () -> UInt32 = { UInt32.random(in: 17...UInt32.max) },
+         recycling: any DeepSeekLeaseIO = NativeDeepSeekLeaseIO()) {
         self.temporary = temporary
         self.files = files
         self.clock = clock
         self.extra = extra
+        leases = WindowsDeepSeekLeases(temporary: temporary, files: recycling, clock: clock)
     }
 
     func reserve(for attempt: CLIAttempt) throws -> CLICopy {
@@ -35,19 +41,38 @@ struct WindowsDeepSeekCopies {
             // taken, try a bounded number of fresh names in a much larger space.
             candidates = Array(0...16) + (0..<8).map { _ in extra() }
         }
-        for slot in candidates {
-            try attempt.cancellation.check()
-            let copy = CLICopy(temporary: temporary, deepSeekKey: key, alternate: slot, rememberSession: { id in
-                (try? route(id, scope: scope, save: slot)) == slot
-            })
-            do {
-                if try copy.reserve(source: attempt.cwd, cancellation: attempt.cancellation) { return copy }
-            } catch is WindowsCopyBudget where resume == nil && (1...16).contains(slot) {
-                // A numbered legacy slot needs one or two more characters
-                // than a fresh ax- name. Only new sessions may change slots.
-                continue
+        // One removal for the whole request, in the slot it wants or elsewhere.
+        var removals = 1
+        func find(leased: Bool) throws -> CLICopy? {
+            for slot in candidates {
+                try attempt.cancellation.check()
+                let copy = CLICopy(temporary: temporary, deepSeekKey: key, alternate: slot, rememberSession: { id in
+                    (try? route(id, scope: scope, save: slot)) == slot
+                })
+                var lease: WindowsDeepSeekLeases.Claim?
+                if leased {
+                    lease = leases.claim(copy.storage.lastPathComponent, for: attempt.cwd, removals: &removals, insists: resume != nil)
+                    if lease == nil { continue }
+                }
+                do {
+                    if try copy.reserve(source: attempt.cwd, cancellation: attempt.cancellation, lease: lease) { return copy }
+                } catch is WindowsCopyBudget where resume == nil && (1...16).contains(slot) {
+                    // A numbered legacy slot needs one or two more characters
+                    // than a fresh ax- name. Only new sessions may change slots.
+                    continue
+                }
             }
+            return nil
         }
+        let found = try Self.reservations.withLock { () throws -> CLICopy? in
+            if let copy = try find(leased: true) {
+                if removals > 0 { leases.sweep(sparing: attempt.cwd) }
+                return copy
+            }
+            // Without a lease the copy may be left behind, but the request still runs.
+            return try find(leased: false)
+        }
+        if let found { return found }
         if resume != nil { throw SessionUnavailable() }
         throw WorkspaceError.unsafeFile(FailureNote.copyExists.text())
     }
