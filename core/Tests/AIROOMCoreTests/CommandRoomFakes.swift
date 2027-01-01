@@ -148,8 +148,11 @@ final class ToolClient: @unchecked Sendable {
 
     private let send: @Sendable (Data) -> Void
     private let hangUp: @Sendable () -> Void
+    private let now: @Sendable () -> ContinuousClock.Instant
+    /// A send blocks while the other side does not read. Here it holds up only the sends behind it.
+    private let outbox = DispatchQueue(label: "tool client")
     private let lock = NSLock()
-    private var waiting: [String: CheckedContinuation<End, Never>] = [:]
+    private var waiting: [String: (wait: CheckedContinuation<End, Never>, deadline: ContinuousClock.Instant?)] = [:]
     private var closed = false
 
     convenience init(path: String, secret: String, server: CommandTools.Server) throws {
@@ -164,8 +167,10 @@ final class ToolClient: @unchecked Sendable {
     }
 
     /// Without a socket: the other side calls `receive`.
-    init(send: @escaping @Sendable (Data) -> Void, hangUp: @escaping @Sendable () -> Void = {}) {
+    init(send: @escaping @Sendable (Data) -> Void, hangUp: @escaping @Sendable () -> Void = {},
+         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
         self.send = send
+        self.now = now
         self.hangUp = hangUp
     }
 
@@ -175,18 +180,22 @@ final class ToolClient: @unchecked Sendable {
 
     func receive(_ line: Data) {
         guard let message = CommandLinkMessage.parse(line), let id = message.id else { return }
-        take(id)?.resume(returning: .reply(message))
+        end(id, with: .reply(message))
     }
 
-    private func take(_ id: String) -> CheckedContinuation<End, Never>? {
-        lock.withLock { waiting.removeValue(forKey: id) }
+    /// A call that is over its limit has no other end, also when its timer comes late.
+    private func end(_ id: String, with end: End) {
+        guard let call = lock.withLock({ waiting.removeValue(forKey: id) }) else { return }
+        call.wait.resume(returning: isOver(call.deadline) ? .overdue : end)
     }
+
+    private func isOver(_ deadline: ContinuousClock.Instant?) -> Bool { deadline.map { now() >= $0 } ?? false }
 
     private func closeAll() {
         let all = lock.withLock { () -> [CheckedContinuation<End, Never>] in
             closed = true
             defer { waiting = [:] }
-            return Array(waiting.values)
+            return waiting.values.map(\.wait)
         }
         all.forEach { $0.resume(returning: .closed) }
     }
@@ -199,9 +208,7 @@ final class ToolClient: @unchecked Sendable {
 
     /// The same for a caller with a time limit: a reply that comes later does not count, and is not waited for.
     func call(_ tool: String, _ arguments: [String: Any], by deadline: ContinuousClock.Instant) async throws -> String? {
-        let end = await end(of: tool, arguments, by: deadline)
-        guard ContinuousClock.now < deadline else { throw Overdue() }
-        switch end {
+        switch await end(of: tool, arguments, by: deadline) {
         case .reply(let reply): return Self.text(reply)
         case .closed: return nil
         case .overdue: throw Overdue()
@@ -220,17 +227,27 @@ final class ToolClient: @unchecked Sendable {
         return await withCheckedContinuation { continuation in
             let isClosed = lock.withLock { () -> Bool in
                 if closed { return true }
-                waiting[id] = continuation
+                waiting[id] = (continuation, deadline)
                 return false
             }
             if isClosed { continuation.resume(returning: .closed); return }
-            send(CommandLinkMessage(kind: .call, id: id, tool: tool, arguments: json).encoded())
-            guard let deadline else { return }
-            timer = Task { [weak self] in
-                try await Task.sleep(until: deadline, clock: .continuous)
-                self?.take(id)?.resume(returning: .overdue)
+            if let deadline {
+                timer = Task { [weak self] in
+                    try await Task.sleep(until: deadline, clock: .continuous)
+                    self?.end(id, with: .overdue)
+                }
+            }
+            let line = CommandLinkMessage(kind: .call, id: id, tool: tool, arguments: json).encoded()
+            outbox.async { [weak self, send] in
+                // Nobody waits for it any more when it had to queue for too long.
+                guard self?.isWanted(id) == true else { return }
+                send(line)
             }
         }
+    }
+
+    private func isWanted(_ id: String) -> Bool {
+        lock.withLock { waiting[id] }.map { !isOver($0.deadline) } ?? false
     }
 
     /// Waits as commanders are told to: `wait` may answer that a task is still going, and is then asked again.
