@@ -195,7 +195,8 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
     @discardableResult
     private func child(_ task: String, _ number: Int = 0, exits expected: Int32 = 99, line: UInt = #line) throws -> Bool {
         var output = Data()
-        let code = try Orders(task: task, number: number, root: root).start().runReadingOutput(timeout: 60) { output.append($0) }
+        // Only against one that hangs. The deep folders take a busy computer most of a minute.
+        let code = try Orders(task: task, number: number, root: root).start().runReadingOutput(timeout: 180) { output.append($0) }
         XCTAssertEqual(code, expected, "\(task): \(String(decoding: output.suffix(2000), as: UTF8.self))", line: line)
         return code == expected
     }
