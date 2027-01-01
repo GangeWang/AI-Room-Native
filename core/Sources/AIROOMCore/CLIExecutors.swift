@@ -60,7 +60,7 @@ extension StagedCLI {
 /// A filtered copy reduces accidental inclusion of private files. This
 /// isn't an OS sandbox. The lease covers preparation failures as well.
 final class CLICopy {
-    private let storage: URL
+    let storage: URL
     private let id: UUID
     private let release: () -> Void
     #if os(Windows)
@@ -68,6 +68,7 @@ final class CLICopy {
     private let isDeepSeek: Bool
     let rememberSession: (String) -> Bool
     private var owned: TransactionFiles.Entry?
+    private var lease: WindowsDeepSeekLeases.Claim?
     #endif
 
     init(temporary: URL = FileManager.default.temporaryDirectory, deepSeekKey: String? = nil,
@@ -106,7 +107,7 @@ final class CLICopy {
 
     #if os(Windows)
     /// Never adopt a directory that another process or an interrupted request left behind.
-    func reserve(source: URL, cancellation: CLIRunCancellation) throws -> Bool {
+    func reserve(source: URL, cancellation: CLIRunCancellation, lease: WindowsDeepSeekLeases.Claim? = nil) throws -> Bool {
         try cancellation.check()
         let files = TransactionFiles()
         guard try files.entry(at: storage) == nil else { return false }
@@ -114,8 +115,10 @@ final class CLICopy {
         let staging = WorkspaceStaging(reading: storage, copies: copies, shortNames: compact)
         try WindowsCopyBudget.check(directory: staging.workingDirectory(id))
         guard !copies.overlaps(source, storage) else { throw WorkspaceError.unsafeFile(FailureNote.copyInsideProject.text()) }
-        do { try files.createPrivateDirectory(storage) }
-        catch {
+        do {
+            if let lease, lease.place() { self.lease = lease }
+            else { try files.createPrivateDirectory(storage) }
+        } catch {
             if try files.entry(at: storage) != nil { return false }
             throw error
         }
@@ -148,6 +151,9 @@ final class CLICopy {
             try? WorkspaceCopies().remove(storage)
             self.owned = nil
         }
+        // Keeps the record of a copy that could not be removed completely.
+        lease?.end()
+        lease = nil
         #else
         try? FileManager.default.removeItem(at: storage)
         #endif

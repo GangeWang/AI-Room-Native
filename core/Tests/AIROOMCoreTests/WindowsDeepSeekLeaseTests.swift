@@ -1,0 +1,717 @@
+#if os(Windows)
+import AIROOMFiles
+import AIROOMProcesses
+import Foundation
+import WinSDK
+import XCTest
+@testable import AIROOMCore
+
+/// Real files, real handles and real processes that end in the middle of a step.
+final class WindowsDeepSeekLeaseTests: XCTestCase {
+    private typealias Rules = DeepSeekCopyLease<WindowsRecycleFiles.Stamp>
+    private typealias Issue = DeepSeekCopyIssue
+    private let fm = FileManager.default
+    private let files = TransactionFiles()
+    private var root = FileManager.default.temporaryDirectory.appendingPathComponent("l-\(UUID().uuidString.prefix(8))", isDirectory: true)
+    private var temporary: URL { root.appendingPathComponent("t", isDirectory: true) }
+    private var source: URL { root.appendingPathComponent("s", isDirectory: true) }
+    private var key: String { DeepSeekHarness.copyKey(member: .claude, folder: source) }
+
+    override func setUpWithError() throws {
+        if let orders = Orders.current { root = orders.root; return }
+        for folder in [root, temporary, source] { try files.createPrivateDirectory(folder) }
+        for number in 1...3 { try Data("file \(number)".utf8).write(to: source.appendingPathComponent("\(number).txt")) }
+    }
+
+    override func tearDownWithError() throws {
+        if Orders.current == nil { try WorkspaceCopies().remove(root) }
+    }
+
+    // MARK: Fixture
+
+    /// Real file operations, with something happening before or after one of them.
+    private struct Hooked: WorkspaceRecycleIO {
+        enum Event: String { case pin, madeAside, place, placed, check, moveAside, movedAside, erase, erased }
+        let on: @Sendable (Event, URL) throws -> Void
+
+        private func isAside(_ url: URL) -> Bool { url.lastPathComponent.hasPrefix(DeepSeekCopyNames.asidePrefix) }
+        func withDirectory<T>(_ directory: URL, under root: URL, _ body: (Stamp) throws -> T) throws -> T {
+            try on(.pin, directory)
+            return try WindowsRecycleFiles.withDirectory(directory, under: root, body)
+        }
+        func identity(of url: URL) throws -> Stamp {
+            if isAside(url) { try on(.madeAside, url) }
+            return try WindowsRecycleFiles.identity(of: url)
+        }
+        func checkReaders(_ item: URL) throws {
+            try on(.check, item)
+            try WindowsRecycleFiles.checkReaders(item)
+        }
+        func move(_ item: URL, to target: URL, matching stamp: Stamp) throws {
+            try on(isAside(target) ? .moveAside : .place, target)
+            try WindowsRecycleFiles.move(item, to: target, matching: stamp)
+            try on(isAside(target) ? .movedAside : .placed, target)
+        }
+        func erase(_ item: URL, matching stamp: Stamp) throws {
+            try on(.erase, item)
+            try WindowsRecycleFiles.erase(item, matching: stamp)
+            try on(.erased, item)
+        }
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func add() { lock.withLock { value += 1 } }
+        var count: Int { lock.withLock { value } }
+    }
+
+    private final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+
+    private func copies(_ io: any WorkspaceRecycleIO = NativeWorkspaceRecycleIO(), clock: Clock = Clock()) -> WindowsDeepSeekCopies {
+        WindowsDeepSeekCopies(temporary: temporary, clock: { clock.now }, recycling: io)
+    }
+
+    private func attempt(resume: Bool = false) -> CLIAttempt {
+        var options = CLIRunOptions()
+        if resume { options.session = SessionPlan(resumeID: "s-1", fallbackPrompt: "all") }
+        return CLIAttempt(member: .claude, binary: root, cwd: source, prompt: "", language: .english, access: .readFiles,
+                          options: options, cancellation: CLIRunCancellation(), delivered: {}, onUpdate: { _ in })
+    }
+
+    /// The name of a slot, as the runner gives it.
+    private func name(_ slot: UInt32) -> String {
+        CLICopy(temporary: temporary, deepSeekKey: key, alternate: slot).storage.lastPathComponent
+    }
+    private func place(_ name: String) -> URL { temporary.appendingPathComponent(name, isDirectory: true) }
+    private func lease(_ name: String) -> URL { temporary.appendingPathComponent(DeepSeekCopyNames.lease(name)) }
+    private func aside(_ name: String) -> URL { place(DeepSeekCopyNames.aside(name)) }
+    private func names() throws -> [String] { try files.children(of: temporary).map(\.lastPathComponent).sorted() }
+    private func leftovers() -> [String: Issue] {
+        Dictionary(uniqueKeysWithValues: WindowsDeepSeekLeases(temporary: temporary).leftovers().map { ($0.location.lastPathComponent, $0.issue) })
+    }
+
+    /// One whole request. Returns the folder's name after everything ran as usual.
+    @discardableResult
+    private func ask(_ copies: WindowsDeepSeekCopies? = nil, resume: Bool = false, _ during: (CLICopy) throws -> Void = { _ in }) throws -> String {
+        let request = attempt(resume: resume)
+        let copy = try (copies ?? self.copies()).reserve(for: request)
+        defer { copy.remove() }
+        let work = try copy.prepare(source: source, cancellation: request.cancellation)
+        XCTAssertEqual(try files.children(of: work).map(\.lastPathComponent).sorted(), ["1.txt", "2.txt", "3.txt"])
+        try during(copy)
+        return copy.storage.lastPathComponent
+    }
+
+    private func fill(_ folder: URL) throws {
+        for half in ["baseline", "work"] {
+            let part = folder.appendingPathComponent("D5/\(half)", isDirectory: true)
+            try fm.createDirectory(at: part, withIntermediateDirectories: true)
+            for number in 1...3 { try Data("file \(number)".utf8).write(to: part.appendingPathComponent("\(number).txt")) }
+        }
+    }
+
+    /// The disk after a crash during a run, without the crash. The real ones are tested below.
+    private func leave(_ name: String, aside moved: Bool = false) throws {
+        let folder = moved ? aside(name) : place(name)
+        try fill(folder)
+        try Rules.encode(WindowsRecycleFiles.identity(of: folder), name: name).write(to: lease(name))
+    }
+
+    private struct Item: Equatable { let number, upper: UInt64, bytes: Data? }
+
+    /// Everything below the folder by name, identity and content, without following a link.
+    private func snapshot(_ folder: URL) throws -> [String: Item] {
+        var found: [String: Item] = [:]
+        func visit(_ folder: URL, _ prefix: String) throws {
+            for child in try files.children(of: folder) {
+                let name = prefix + child.lastPathComponent
+                guard let entry = try files.entry(at: child) else { continue }
+                found[name] = Item(number: entry.number, upper: entry.upperNumber, bytes: entry.kind == .regular ? try files.read(child) : nil)
+                if entry.kind == .directory { try visit(child, name + "/") }
+            }
+        }
+        try visit(folder, "")
+        return found
+    }
+
+    private func size(_ folder: URL) throws -> [Int] {
+        let content = try snapshot(folder).values.compactMap(\.bytes)
+        return [content.count, content.reduce(0) { $0 + $1.count }]
+    }
+
+    // MARK: Other processes
+
+    /// What a second process of this test program is to do.
+    private struct Orders {
+        private static let variable = "AIROOM_TEST_LEASE_CHILD"
+        let task: String, number: Int, root: URL
+
+        static var current: Orders? {
+            guard let parts = ProcessInfo.processInfo.environment[variable]?.components(separatedBy: "|"), parts.count == 3 else { return nil }
+            return Orders(task: parts[0], number: Int(parts[1]) ?? 0, root: URL(fileURLWithPath: parts[2], isDirectory: true))
+        }
+
+        func start() -> ChildProcess {
+            var environment = ProcessInfo.processInfo.environment.filter { ["PATH", "SYSTEMROOT", "TMP", "TEMP"].contains($0.key.uppercased()) }
+            environment[Self.variable] = "\(task)|\(number)|\(root.path)"
+            let selector = "AIROOMCoreTests.WindowsDeepSeekLeaseTests/testEveryInterruptedStepOfARunIsFinishedByTheNextRequest"
+            return ChildProcess(executable: URL(fileURLWithPath: CommandLine.arguments[0]), arguments: [selector], environment: environment)
+        }
+    }
+
+    /// Without any cleaning up, as in a crash or when the owner ends the task.
+    private static func die() -> Never {
+        TerminateProcess(GetCurrentProcess(), 99)
+        fatalError()
+    }
+
+    private func child(_ task: String, _ number: Int = 0, exits expected: Int32 = 99, line: UInt = #line) throws {
+        var output = Data()
+        let code = try Orders(task: task, number: number, root: root).start().runReadingOutput(timeout: 60) { output.append($0) }
+        XCTAssertEqual(code, expected, "\(task): \(String(decoding: output.suffix(2000), as: UTF8.self))", line: line)
+    }
+
+    private var ready: URL { root.appendingPathComponent("ready") }
+    private var go: URL { root.appendingPathComponent("go") }
+
+    private func wait(for file: URL, line: UInt = #line) throws {
+        let end = Date.now + 30
+        while !fm.fileExists(atPath: file.path) {
+            guard Date.now < end else { XCTFail("\(file.lastPathComponent) never came", line: line); throw CancellationError() }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+
+    private func pause() throws {
+        try Data().write(to: ready)
+        try wait(for: go)
+    }
+
+    private func perform(_ orders: Orders) throws {
+        let task = orders.task
+        if task == "race" { return try race(orders.number) }
+        if task == "rights" { return try checkMissingRights() }
+        if task == "leased" || task == "wait leased" {
+            var removals = 1
+            let claim = try XCTUnwrap(WindowsDeepSeekLeases(temporary: temporary).claim(name(0), removals: &removals, insists: false))
+            if task == "leased" { Self.die() }
+            try pause()
+            XCTAssertTrue(claim.place())
+            return try files.removeEmptyDirectory(place(name(0)))
+        }
+        let hooked = Hooked { event, url in
+            guard event.rawValue == task else { return }
+            if event == .erase {
+                for part in ["baseline/1.txt", "work/2.txt", "work/3.txt"] {
+                    try FileManager.default.removeItem(at: url.appendingPathComponent("D5/" + part))
+                }
+            }
+            Self.die()
+        }
+        try ask(copies(hooked)) { copy in
+            let work = copy.storage.appendingPathComponent("\(DeepSeekHarness.stableCopyID)/work", isDirectory: true)
+            switch task {
+            case "in use": Self.die()
+            case "wait in use":
+                try Data("kept".utf8).write(to: work.appendingPathComponent("mine"))
+                try pause()
+            case "half removed":
+                try fm.removeItem(at: work.appendingPathComponent("1.txt"))
+                Self.die()
+            case "wait half removed":
+                try fm.removeItem(at: work.appendingPathComponent("1.txt"))
+                try pause()
+            case "removed":
+                try WorkspaceCopies().remove(copy.storage)
+                Self.die()
+            default: XCTFail("\(task) never happened")
+            }
+        }
+    }
+
+    // MARK: Interruptions
+
+    func testEveryInterruptedStepOfARunIsFinishedByTheNextRequest() throws {
+        if let orders = Orders.current { return try perform(orders) }
+        let copy = name(0)
+        let hidden = aside(copy).lastPathComponent
+        // The folder that is left, whether it is recorded already, and the files and bytes in it.
+        let steps: [(String, String?, Bool, [Int])] = [
+            ("leased", nil, false, []), ("madeAside", hidden, false, [0, 0]), ("place", hidden, true, [0, 0]), ("placed", copy, true, [0, 0]),
+            ("in use", copy, true, [6, 36]), ("half removed", copy, true, [5, 30]), ("removed", nil, true, [])
+        ]
+        for (step, folder, recorded, content) in steps {
+            try child(step)
+            XCTAssertEqual(try names(), [lease(copy).lastPathComponent, folder].compactMap { $0 }.sorted(), step)
+            XCTAssertEqual(try Data(contentsOf: lease(copy)).isEmpty, !recorded, step)
+            if let folder { XCTAssertEqual(try size(place(folder)), content, step) }
+            XCTAssertEqual(leftovers(), recorded ? folder.map { [$0: .interrupted] } ?? [:] : [:], step)
+            XCTAssertEqual(try ask(), copy, step)
+            XCTAssertEqual(try names(), [], step)
+        }
+    }
+
+    func testEveryInterruptedStepOfARemovalIsFinishedByTheNextRequest() throws {
+        let copy = name(0)
+        for (step, spot, content) in [("moveAside", copy, [6, 36]), ("movedAside", aside(copy).lastPathComponent, [6, 36]),
+                                      ("erase", aside(copy).lastPathComponent, [3, 18]), ("erased", "", [0, 0])] {
+            try leave(copy)
+            try child(step)
+            XCTAssertEqual(try names(), [spot, lease(copy).lastPathComponent].filter { !$0.isEmpty }.sorted(), step)
+            if !spot.isEmpty { XCTAssertEqual(try size(place(spot)), content, step) }
+            XCTAssertEqual(leftovers(), spot.isEmpty ? [:] : [spot: .interrupted], step)
+            XCTAssertEqual(try ask(), copy, step)
+            XCTAssertEqual(try names(), [], step)
+        }
+    }
+
+    func testACopyInUseByAnotherProcessIsLeftAloneUntilThatProcessIsKilled() throws {
+        let other = Orders(task: "wait in use", number: 0, root: root).start()
+        try other.run()
+        defer { other.endJob() }
+        try wait(for: ready)
+        let before = try snapshot(place(name(0)))
+        XCTAssertEqual(before.values.filter { $0.bytes != nil }.count, 7)
+        XCTAssertEqual(try ask { _ in
+            XCTAssertEqual(leftovers(), [name(0): .inUse, name(1): .inUse])
+        }, name(1))
+        // This session has no other place. It starts over, as it always did.
+        XCTAssertThrowsError(try ask(resume: true)) { XCTAssertTrue($0 is SessionUnavailable) }
+        XCTAssertEqual(try snapshot(place(name(0))), before)
+        other.endJob()
+        other.waitUntilExit()
+        XCTAssertEqual(leftovers(), [name(0): .interrupted])
+        XCTAssertEqual(try ask(resume: true), name(0))
+        XCTAssertEqual(try names(), [])
+    }
+
+    func testAnotherProcessBetweenTwoStepsIsNotDisturbedBySweeping() throws {
+        for task in ["wait leased", "wait half removed"] {
+            let other = Orders(task: task, number: 0, root: root).start()
+            try other.run()
+            defer { other.endJob() }
+            try wait(for: ready)
+            let folder = place(name(0)), before = fm.fileExists(atPath: folder.path) ? try snapshot(folder) : nil
+            WindowsDeepSeekLeases(temporary: temporary).sweep()
+            XCTAssertEqual(try ask(), name(1))
+            XCTAssertEqual(leftovers(), [name(0): .inUse])
+            XCTAssertEqual(fm.fileExists(atPath: folder.path) ? try snapshot(folder) : nil, before)
+            try Data().write(to: go)
+            other.waitUntilExit()
+            XCTAssertEqual(other.terminationStatus, 0, task)
+            XCTAssertEqual(try names(), [], task)
+            for file in [ready, go] { try fm.removeItem(at: file) }
+        }
+    }
+
+    /// Several AI Rooms want the same slots at once and some die on the way.
+    private func race(_ number: Int) throws {
+        for turn in 0..<30 {
+            try ask { copy in
+                let mark = copy.storage.appendingPathComponent("owner"), text = Data("\(number)/\(turn)".utf8)
+                try text.write(to: mark, options: .withoutOverwriting)
+                Thread.sleep(forTimeInterval: Double((turn * 7 + number) % 4) / 1000)
+                XCTAssertEqual(try Data(contentsOf: mark), text)
+                if number < 4, turn == number * 6 + 4 { Self.die() }
+            }
+        }
+    }
+
+    func testCompetingProcessesNeverMixCopiesAndLeaveNothingBehind() throws {
+        let others = (0..<6).map { Orders(task: "race", number: $0, root: root).start() }
+        for other in others { try other.run() }
+        defer { for other in others { other.endJob() } }
+        // The settings page may be open meanwhile. It must neither disturb
+        // anybody nor call a copy foreign that only just comes or goes.
+        var seen = Set<String>()
+        while others.contains(where: \.isRunning) { for issue in leftovers().values { seen.insert("\(issue)") } }
+        XCTAssertTrue(seen.isSubset(of: ["inUse", "interrupted"]), "\(seen)")
+        for other in others { other.waitUntilExit() }
+        XCTAssertEqual(others.map(\.terminationStatus), [99, 99, 99, 99, 0, 0])
+        for _ in 0..<5 { try ask() }
+        XCTAssertEqual(try names(), [])
+    }
+
+    // MARK: Readers and rights
+
+    func testAReaderKeepsTheWholeCopyUntilItLetsGo() throws {
+        let copy = name(0)
+        func attributesOnly(_ url: URL) throws -> () -> Void {
+            let handle = PathRules.windows.native(url.path).withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(FILE_READ_ATTRIBUTES), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
+                            DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS), nil)
+            }
+            guard let handle, handle != INVALID_HANDLE_VALUE else { throw CocoaError(.fileReadUnknown) }
+            return { CloseHandle(handle) }
+        }
+        func workingDirectory(_ folder: URL) throws -> () -> Void {
+            let process = ChildProcess(executable: URL(fileURLWithPath: "C:/Windows/System32/cmd.exe"), arguments: ["/d", "/k", "cd>\(PathRules.windows.native(ready.path))"],
+                                       directory: folder)
+            let input = process.input()
+            try process.run()
+            // A process enters its folder itself, some time after it was started.
+            try wait(for: ready)
+            return { process.endJob(); process.waitUntilExit(); try? input.close() }
+        }
+        let holders: [(String, (URL) throws -> () -> Void)] = [
+            ("shares everything", { try WindowsFileFixture.sharingReader(of: $0.appendingPathComponent("1.txt")) }),
+            ("shares no deletion", { try WindowsFileFixture.denyDeletion(of: $0.appendingPathComponent("1.txt")) }),
+            ("attributes only", { try attributesOnly($0.appendingPathComponent("1.txt")) }),
+            ("watcher", { try WindowsFileFixture.watchFolder($0) }), ("working directory", workingDirectory)
+        ]
+        for (reader, hold) in holders {
+            let clock = Clock()
+            try leave(copy)
+            let before = try snapshot(temporary)
+            let release = try hold(place(copy).appendingPathComponent("D5/work", isDirectory: true))
+            do {
+                defer { release() }
+                XCTAssertEqual(try ask(copies(clock: clock)), name(1), reader)
+                XCTAssertEqual(try snapshot(temporary), before, reader)
+                XCTAssertEqual(leftovers(), [copy: .busy], reader)
+            }
+            clock.now += 600
+            XCTAssertEqual(try ask(copies(clock: clock)), copy, reader)
+            XCTAssertEqual(try names(), [], reader)
+        }
+    }
+
+    func testAnIncompleteNormalRemovalIsFinishedLater() throws {
+        let clock = Clock()
+        var release: (() -> Void)?
+        try ask(copies(clock: clock)) { copy in
+            release = try WindowsFileFixture.denyDeletion(of: copy.storage.appendingPathComponent("\(DeepSeekHarness.stableCopyID)/work/2.txt"))
+        }
+        XCTAssertEqual(try names(), [lease(name(0)).lastPathComponent, name(0)])
+        XCTAssertEqual(try ask(copies(clock: clock)), name(1))
+        XCTAssertEqual(leftovers(), [name(0): .busy])
+        release?()
+        clock.now += 599
+        XCTAssertEqual(try ask(copies(clock: clock)), name(1))
+        clock.now += 1
+        XCTAssertEqual(try ask(copies(clock: clock)), name(0))
+        XCTAssertEqual(try names(), [])
+    }
+
+    func testMissingRightsKeepEverythingAndAreReported() throws { try child("rights", exits: 0) }
+
+    /// A session over SSH has the backup privilege switched on, and every
+    /// refusal passes unnoticed. Only a process of its own can switch it off.
+    private func checkMissingRights() throws {
+        var token: HANDLE?
+        XCTAssertTrue(OpenProcessToken(GetCurrentProcess(), DWORD(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY), &token))
+        for privilege in ["SeBackupPrivilege", "SeRestorePrivilege"] {
+            var state = TOKEN_PRIVILEGES()
+            state.PrivilegeCount = 1
+            XCTAssertTrue(privilege.withCString(encodedAs: UTF16.self) { LookupPrivilegeValueW(nil, $0, &state.Privileges.Luid) })
+            XCTAssertTrue(AdjustTokenPrivileges(token, false, &state, 0, nil, nil))
+        }
+        let copy = name(0), clock = Clock()
+        for (closed, issue) in [(place(copy), Issue.denied), (place(copy).appendingPathComponent("D5/work"), .denied), (lease(copy), .denied)] {
+            try leave(copy)
+            let before = try snapshot(temporary), rules = try WindowsFileFixture.rules(of: closed)
+            try WindowsFileFixture.setRules("D:P", on: closed)
+            XCTAssertEqual(try ask(copies(clock: clock)), name(1), closed.path)
+            // Nobody has tried the content yet when the lease itself is closed.
+            XCTAssertEqual(leftovers(), [closed == lease(copy) ? closed.lastPathComponent : copy: issue], closed.path)
+            try WindowsFileFixture.setRules(rules, on: closed)
+            XCTAssertEqual(try snapshot(temporary), before, closed.path)
+            clock.now += 600
+            XCTAssertEqual(try ask(copies(clock: clock)), copy, closed.path)
+            XCTAssertEqual(try names(), [], closed.path)
+        }
+    }
+
+    // MARK: Not provably ours
+
+    func testAnythingThatIsNotProvablyOursStaysAsItIs() throws {
+        let copy = name(0), kept = root.appendingPathComponent("kept", isDirectory: true)
+        let edit: (inout Data) -> Void = { $0[60] ^= 1 }
+        func record(_ change: (inout Data) -> Void) throws {
+            var bytes = try Data(contentsOf: lease(copy))
+            change(&bytes)
+            try bytes.write(to: lease(copy))
+        }
+        let cases: [(String, Issue, String, () throws -> Void)] = [
+            ("no lease", .noRecord, copy, { try self.fm.removeItem(at: self.lease(copy)) }),
+            ("empty folder without a lease", .noRecord, copy, {
+                try WorkspaceCopies().remove(self.temporary); for folder in [self.temporary, self.place(copy)] { try self.files.createPrivateDirectory(folder) }
+            }),
+            ("replaced folder", .replaced, copy, { try self.fm.moveItem(at: self.place(copy), to: kept); try self.fill(self.place(copy)) }),
+            ("file", .notAFolder, copy, { try self.fm.moveItem(at: self.place(copy), to: kept); try Data([1]).write(to: self.place(copy)) }),
+            ("junction", .notAFolder, copy, {
+                try self.fm.moveItem(at: self.place(copy), to: kept); try WindowsFileFixture.junction(at: self.place(copy), to: kept)
+            }),
+            ("damaged", .damagedRecord, copy, { try record(edit) }),
+            ("truncated", .damagedRecord, copy, { try record { $0.removeLast(20) } }),
+            ("oversized", .damagedRecord, copy, { try record { $0 += Data(repeating: 32, count: 4096) } }),
+            ("damaged, nothing else", .damagedRecord, lease(copy).lastPathComponent, { try record(edit); try WorkspaceCopies().remove(self.place(copy)) }),
+            ("record for another slot", .damagedRecord, copy, {
+                try Rules.encode(WindowsRecycleFiles.identity(of: self.place(copy)), name: self.name(2)).write(to: self.lease(copy))
+            }),
+            ("folder as the lease", .damagedRecord, lease(copy).lastPathComponent, {
+                try self.fm.removeItem(at: self.lease(copy)); try self.fill(self.lease(copy))
+            }),
+            ("junction as the lease", .damagedRecord, lease(copy).lastPathComponent, {
+                try self.fm.removeItem(at: self.lease(copy)); try self.fill(kept); try WindowsFileFixture.junction(at: self.lease(copy), to: kept)
+            }),
+            ("second name of the lease", .damagedRecord, lease(copy).lastPathComponent, {
+                try self.files.linkExclusive(from: self.lease(copy), to: self.root.appendingPathComponent("second"))
+            }),
+            ("something else aside", .noRecord, aside(copy).lastPathComponent, { try self.fill(self.aside(copy)) }),
+            ("something else aside without a lease", .noRecord, aside(copy).lastPathComponent, {
+                try WorkspaceCopies().remove(self.place(copy)); try self.fm.removeItem(at: self.lease(copy)); try self.fill(self.aside(copy))
+            })
+        ]
+        for (label, issue, spot, arrange) in cases {
+            try leave(copy)
+            try arrange()
+            let before = try snapshot(temporary), target = fm.fileExists(atPath: kept.path) ? try snapshot(kept) : nil
+            XCTAssertEqual(leftovers(), [spot: issue], label)
+            for _ in 0..<2 {
+                XCTAssertEqual(try ask(), name(1), label)
+                WindowsDeepSeekLeases(temporary: temporary).sweep()
+            }
+            var after = try snapshot(temporary)
+            // A request may have taken an empty lease before it met what is aside.
+            if label.hasSuffix("aside without a lease") { XCTAssertEqual(after.removeValue(forKey: lease(copy).lastPathComponent)?.bytes, Data()) }
+            XCTAssertEqual(after, before, label)
+            XCTAssertEqual(leftovers(), [spot: issue], label)
+            if let target { XCTAssertEqual(try snapshot(kept), target, label) }
+            try WorkspaceCopies().remove(temporary)
+            try files.createPrivateDirectory(temporary)
+            for item in [kept, root.appendingPathComponent("second")] where fm.fileExists(atPath: item.path) { try WorkspaceCopies().remove(item) }
+        }
+    }
+
+    func testALeaseWithoutAFolderNeverClaimsWhatCameLater() throws {
+        try Data().write(to: lease(name(0)))
+        try fill(place(name(0)))
+        let before = try snapshot(place(name(0)))
+        XCTAssertEqual(leftovers(), [name(0): .noRecord])
+        XCTAssertEqual(try ask(), name(1))
+        XCTAssertEqual(try snapshot(place(name(0))), before)
+        // The empty file said nothing. The folder is reported as before.
+        XCTAssertEqual(try names(), [name(0)])
+        XCTAssertEqual(leftovers(), [name(0): .noRecord])
+    }
+
+    func testNoLeaseIsMadeBesideAFolderThatNeverHadOne() throws {
+        try fill(place(name(0)))
+        try ask { _ in XCTAssertEqual(try names(), [lease(name(1)).lastPathComponent, name(1), name(0)].sorted()) }
+        XCTAssertEqual(try names(), [name(0)])
+    }
+
+    func testHintPagesAndOtherTemporaryFilesAreNeverTouched() throws {
+        let names = [".airoom-dsh-v2-7.json", "airoom-dsh-slot-0123456789abcdef", "airoom-dsh-\(UUID()).yml", "airoom-readonly-\(UUID())",
+                     "ad-notes", "ax-0123456789abcdeZ", ".airoom-dsh-lease-notes.json", ".airoom-dsh-aside-notes"]
+        for name in names { try Data(name.utf8).write(to: temporary.appendingPathComponent(name)) }
+        try leave(name(0))
+        let before = try snapshot(temporary).filter { names.contains($0.key) }
+        XCTAssertEqual(before.count, names.count)
+        XCTAssertEqual(leftovers(), [name(0): .interrupted])
+        XCTAssertEqual(try ask(), name(0))
+        XCTAssertEqual(try snapshot(temporary), before)
+    }
+
+    // MARK: The request comes first
+
+    func testAFolderOfAnOlderVersionThatArrivesInBetweenSurvives() throws {
+        let theirs = place(name(0)).appendingPathComponent("theirs")
+        let io = Hooked { event, url in
+            guard event == .place, url.lastPathComponent == theirs.deletingLastPathComponent().lastPathComponent else { return }
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            try Data("theirs".utf8).write(to: theirs)
+        }
+        XCTAssertEqual(try ask(copies(io)), name(1))
+        XCTAssertEqual(try Data(contentsOf: theirs), Data("theirs".utf8))
+        XCTAssertEqual(try names(), [name(0)])
+        XCTAssertEqual(leftovers(), [name(0): .noRecord])
+    }
+
+    func testAMoveThatHappenedButReportsAFailureLosesNeitherTheRequestNorTheCopy() throws {
+        let first = name(0)
+        let io = Hooked { event, url in
+            if event == .placed, url.lastPathComponent == first { throw CocoaError(.fileWriteUnknown) }
+        }
+        XCTAssertEqual(try ask(copies(io)) { _ in
+            // The next slot has the request, and the same request already swept the first one.
+            XCTAssertEqual(try names(), [lease(name(1)).lastPathComponent, name(1)])
+        }, name(1))
+        XCTAssertEqual(try names(), [])
+    }
+
+    func testARequestStillRunsWithoutAnyLease() throws {
+        struct Refused: Error {}
+        XCTAssertEqual(try ask(copies(Hooked { event, _ in if event == .pin { throw Refused() } })) { _ in
+            XCTAssertEqual(try names(), [name(0)])
+        }, name(0))
+        XCTAssertEqual(try names(), [])
+        // Nothing can be recorded and no folder can be moved into its place.
+        XCTAssertEqual(try ask(copies(Hooked { event, _ in if event == .place { throw Refused() } })), name(0))
+        XCTAssertEqual(try names(), [])
+        // A program holds the very file that would become the lease.
+        try Data("theirs".utf8).write(to: lease(name(0)))
+        let release = try WindowsFileFixture.denyDeletion(of: lease(name(0)))
+        defer { release() }
+        XCTAssertEqual(try ask(resume: true), name(0))
+        XCTAssertEqual(try Data(contentsOf: lease(name(0))), Data("theirs".utf8))
+    }
+
+    func testAMomentaryLookDoesNotCostASession() throws {
+        try Data().write(to: lease(name(0)))
+        var release = try WindowsFileFixture.denyDeletion(of: lease(name(0)))
+        var pauses = 0, removals = 1
+        let leases = WindowsDeepSeekLeases(temporary: temporary, files: NativeWorkspaceRecycleIO(), clock: Date.init) {
+            pauses += 1
+            if pauses == 4 { release() }
+        }
+        XCTAssertNil(leases.claim(name(0), removals: &removals, insists: false))
+        XCTAssertEqual(pauses, 0)
+        let claim = try XCTUnwrap(leases.claim(name(0), removals: &removals, insists: true))
+        XCTAssertEqual(pauses, 4)
+        claim.end()
+        XCTAssertEqual(try names(), [])
+        // Somebody who stays is not waited for.
+        try Data().write(to: lease(name(0)))
+        release = try WindowsFileFixture.denyDeletion(of: lease(name(0)))
+        defer { release() }
+        XCTAssertNil(leases.claim(name(0), removals: &removals, insists: true))
+        XCTAssertEqual(pauses, 8)
+    }
+
+    /// Between the removal of a file and the closing of its last handle every
+    /// access is denied, also to a process that may do anything.
+    func testARecordThatIsJustBeingRemovedIsNotReportedAsMissingRights() throws {
+        try Data().write(to: lease(name(0)))
+        let handle = PathRules.windows.native(lease(name(0)).path).withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil, DWORD(OPEN_EXISTING), 0, nil)
+        }
+        XCTAssertNotEqual(handle, INVALID_HANDLE_VALUE)
+        var removal = FILE_DISPOSITION_INFO()
+        removal.DeleteFileA = 1
+        XCTAssertTrue(SetFileInformationByHandle(handle, FileDispositionInfo, &removal, DWORD(MemoryLayout<FILE_DISPOSITION_INFO>.size)))
+        XCTAssertThrowsError(try WindowsFileLease.look(lease(name(0)), limit: 1)) {
+            XCTAssertEqual(WindowsRecycleFiles.failure($0), .denied)
+        }
+        var pauses = 0
+        let leases = WindowsDeepSeekLeases(temporary: temporary, files: NativeWorkspaceRecycleIO(), clock: Date.init) {
+            pauses += 1
+            if pauses == 2 { CloseHandle(handle) }
+        }
+        XCTAssertEqual(leases.leftovers().count, 0)
+        XCTAssertEqual(pauses, 2)
+        XCTAssertEqual(try names(), [])
+    }
+
+    // MARK: Bounded work
+
+    func testOneRequestRemovesOneLeftoverWhereverItIs() throws {
+        let extra = ["ax-00000000000000aa", "ax-00000000000000bb", name(5)].sorted()
+        for name in extra { try leave(name) }
+        for left in [2, 1, 0] {
+            XCTAssertEqual(try ask(), name(0))
+            XCTAssertEqual(leftovers().keys.sorted(), Array(extra.suffix(left)))
+        }
+        XCTAssertEqual(try names(), [])
+        // The wanted slot comes first, and then the request has done its part.
+        try leave(name(0))
+        try leave(extra[0])
+        XCTAssertEqual(try ask(), name(0))
+        XCTAssertEqual(leftovers(), [extra[0]: .interrupted])
+    }
+
+    func testABlockedCopyIsExaminedOnceInTenMinutesAndDoesNotHideTheOthers() throws {
+        let walks = Counter(), clock = Clock(), blocked = "ax-00000000000000aa", other = "ax-00000000000000bb"
+        let copies = copies(Hooked { event, _ in if event == .check { walks.add() } }, clock: clock)
+        try leave(blocked)
+        let release = try WindowsFileFixture.sharingReader(of: place(blocked).appendingPathComponent("D5/work/1.txt"))
+        for _ in 0..<3 { try ask(copies) }
+        XCTAssertEqual(walks.count, 1)
+        try leave(other)
+        try ask(copies)
+        XCTAssertEqual(leftovers(), [blocked: .busy])
+        XCTAssertEqual(walks.count, 2)
+        clock.now += 600
+        try ask(copies)
+        XCTAssertEqual(walks.count, 3)
+        release()
+        clock.now += 599
+        try ask(copies)
+        XCTAssertEqual(leftovers(), [blocked: .busy])
+        clock.now += 1
+        try ask(copies)
+        XCTAssertEqual(walks.count, 4)
+        XCTAssertEqual(try names(), [])
+    }
+
+    func testAResumeDoesNotWaitOutAnEarlierRefusal() throws {
+        let walks = Counter(), clock = Clock()
+        let copies = copies(Hooked { event, _ in if event == .check { walks.add() } }, clock: clock)
+        try leave(name(0))
+        let release = try WindowsFileFixture.sharingReader(of: place(name(0)).appendingPathComponent("D5/work/1.txt"))
+        XCTAssertEqual(try ask(copies), name(1))
+        XCTAssertThrowsError(try ask(copies, resume: true)) { XCTAssertTrue($0 is SessionUnavailable) }
+        XCTAssertEqual(walks.count, 2)
+        release()
+        XCTAssertEqual(try ask(copies), name(1))
+        XCTAssertEqual(try ask(copies, resume: true), name(0))
+        XCTAssertEqual(walks.count, 3)
+        XCTAssertEqual(try names(), [])
+    }
+
+    func testTwoMembersOfThisProcessNeverTidyTheSlotTheOtherOneNeeds() throws {
+        try leave(name(0))
+        let entered = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
+        let slow = copies(Hooked { event, _ in
+            guard event == .check else { return }
+            entered.signal()
+            Thread.sleep(forTimeInterval: 0.3)
+        })
+        // Another member sweeps the slot that a session has to resume in.
+        let source = source
+        DispatchQueue.global().async {
+            let request = CLIAttempt(member: .codex, binary: source, cwd: source, prompt: "", language: .english, access: .readFiles,
+                                     options: CLIRunOptions(), cancellation: CLIRunCancellation(), delivered: {}, onUpdate: { _ in })
+            (try? slow.reserve(for: request))?.remove()
+            finished.signal()
+        }
+        XCTAssertEqual(entered.wait(timeout: .now() + 20), .success)
+        XCTAssertEqual(try ask(resume: true), name(0))
+        XCTAssertEqual(finished.wait(timeout: .now() + 20), .success)
+        XCTAssertEqual(try names(), [])
+    }
+
+    // MARK: Places
+
+    func testLongShortAndLinkedTemporaryFoldersWorkAsWell() throws {
+        func check(_ folder: URL, line: UInt = #line) throws {
+            let copies = WindowsDeepSeekCopies(temporary: folder), request = attempt()
+            let slot = CLICopy(temporary: folder, deepSeekKey: key).storage.lastPathComponent
+            let left = folder.appendingPathComponent(slot, isDirectory: true)
+            try files.createPrivateDirectory(left)
+            try files.writeNew(Data("old".utf8), to: left.appendingPathComponent("old"))
+            try files.writeNew(Rules.encode(WindowsRecycleFiles.identity(of: left), name: slot), to: folder.appendingPathComponent(DeepSeekCopyNames.lease(slot)))
+            XCTAssertEqual(WindowsDeepSeekLeases(temporary: folder).leftovers().map(\.issue), [.interrupted], folder.path, line: line)
+            let copy = try copies.reserve(for: request)
+            XCTAssertEqual(copy.storage.path, left.path, line: line)
+            XCTAssertNil(try files.entry(at: left.appendingPathComponent("old")), line: line)
+            XCTAssertEqual(try files.names(in: folder, startingWith: DeepSeekCopyNames.leasePrefix).count, 1, line: line)
+            copy.remove()
+            XCTAssertEqual(try files.children(of: folder).count, 0, folder.path, line: line)
+        }
+        let long = root.appendingPathComponent(String(repeating: "w", count: 224 - root.path.utf16.count - 1), isDirectory: true)
+        try WindowsFileFixture.makeFolder(named: long.lastPathComponent, in: root)
+        XCTAssertEqual(long.path.utf16.count, 224)
+        try check(long)
+        // Not every volume makes short names.
+        if let short = WindowsFileFixture.shortName(of: long), short != long.lastPathComponent {
+            try check(root.appendingPathComponent(short, isDirectory: true))
+        }
+        let link = root.appendingPathComponent("link", isDirectory: true)
+        try WindowsFileFixture.junction(at: link, to: temporary)
+        try check(link)
+    }
+}
+#endif
