@@ -194,16 +194,10 @@ public final class WorkspaceRoot {
                     try preparation.record(token, file: file, anchor: anchor)
                 }
                 try preparation?.created(path)
-                try Self.copy(source, to: out, path: path)
                 #if os(macOS)
-                // COPYFILE_STAT may import the private snapshot's group. Keep
-                // the group inherited at creation, or fail before publication.
-                if try Self.preparedStatus(of: out).st_gid != info.st_gid {
-                    guard fchown(out, uid_t.max, info.st_gid) == 0,
-                          try Self.preparedStatus(of: out).st_gid == info.st_gid else {
-                        throw WorkspaceFileError.unsafeFile(path)
-                    }
-                }
+                try Self.copyForPublication(source, to: out, group: info.st_gid, path: path)
+                #else
+                try Self.copy(source, to: out, path: path)
                 #endif
                 guard Self.isOpenFile(out, at: parent, name: temporary),
                       try Self.matches(parent, name, expected, checkPermissions: supportsPermissions && checkPermissions) else {
@@ -391,6 +385,28 @@ public final class WorkspaceRoot {
         defer { close(out) }
         try copy(source, to: out, path: file.path)
     }
+
+    #if os(macOS)
+    // COPYFILE_STAT can replace the inherited group with that of a private
+    // snapshot. The writer may have access to the folder without belonging
+    // to its group, so changing the group back is not always permitted.
+    private static func copyForPublication(_ source: FileHandle, to output: Int32, group: gid_t, path: String) throws {
+        let attributes = try fileStatus(source)
+        let parts = copyfile_flags_t(COPYFILE_DATA | COPYFILE_XATTR | COPYFILE_ACL)
+        let times = [attributes.st_atimespec, attributes.st_mtimespec]
+        guard fcopyfile(source.fileDescriptor, output, nil, parts) == 0,
+              fchmod(output, attributes.st_mode & 0o777) == 0,
+              futimens(output, times) == 0 else { throw fileError(path) }
+
+        // Preserve user metadata without importing snapshot locks or replacing
+        // filesystem-managed flags on the prepared file.
+        let current = try preparedStatus(of: output)
+        let mask = UInt32(UF_HIDDEN | UF_NODUMP)
+        let flags = (current.st_flags & ~mask) | (attributes.st_flags & mask)
+        if flags != current.st_flags, fchflags(output, flags) != 0 { throw fileError(path) }
+        guard current.st_gid == group else { throw WorkspaceFileError.unsafeFile(path) }
+    }
+    #endif
 
     private static func copy(_ source: FileHandle, to output: Int32, path: String) throws {
         #if canImport(Darwin)

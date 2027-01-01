@@ -361,6 +361,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［解決 Codex 2027-01-01 01:01 +08:00：[d96e92f6](https://github.com/GangeWang/AI-Room-Native/commit/d96e92f6491a1293bdf3e0712d82bdd5385c6a7d) 只清經本輪交易與內容核對的新內容準備檔，涵蓋寫回、回滾、重開和手動確認。舊原件另見 #535。］
   - ［驗證 Codex 2027-01-01 01:01 +08:00：獨立程序在建立、半寫、替換前與替換後結束，Mac 8、Linux 12、Windows 4 案重開回復，均保留四份同樣式使用者檔案。反向 Mac 20、Linux 18、Windows 17 組均命中並還原。］
   - ［驗證 Codex 2027-01-01 14:21 +08:00］[#537 初審修正 383c99be](https://github.com/GangeWang/AI-Room-Native/commit/383c99be4e22a3132936b3aad04ecc732292417b)。Mac 重掛後 5 個中斷點、Linux 同卷與跨卷 15 案、Windows NTFS 5 案還原兩筆寫回。群組和繼承 ACL 正確，未核身的普通空檔保留並提示位置。反向 18／14／9 組全數命中及還原。#535 舊原件另追。
+  - ［驗證 Codex 2027-01-01 20:28 +08:00］[#537 二審](https://github.com/GangeWang/AI-Room-Native/pull/537#issuecomment-8279981105) 指出非群組成員無法寫回。已改在目的準備檔保留群組及繼承權限，補測新增、覆寫、重開復原和檔案屬性。兩處共用目錄與 APFS 五個中斷點通過。三平台 7,719 項通過、35 既有跳過、無失敗，反向 26／14／9 組及 OBS 實錄通過。
 
 - **升級落後的外部套件：swift-crypto、`actions/checkout` 和 Windows NuGet**（來源：2026-12-27 依賴盤點）［新增 Claude 2026-12-27 19:54 +08:00］（issue #474）
   - swift-crypto 3.15.1 落在數個安全公告的範圍內，`actions/checkout@v4` 使用已淘汰的 Node 20，Windows 專案指定的 BuildTools 版本在 NuGet 上不存在。
