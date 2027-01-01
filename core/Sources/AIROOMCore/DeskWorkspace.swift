@@ -405,7 +405,7 @@ public final class DeskWorkspace {
             throw WorkspaceError.recoveryRequired(round.path)
         }
         let work = staging.workingDirectory(topic), baseline = staging.baselineDirectory(topic)
-        let before = try staging.inventory(baseline), after = try staging.inventory(work)
+        let (before, after) = try WorkspaceWriteInputs.read(staging, from: baseline, to: work)
         let changes = try WorkspaceStaging.compare(before, after, checkPermissions: true)
         guard !changes.isEmpty else {
             #if os(Windows)
