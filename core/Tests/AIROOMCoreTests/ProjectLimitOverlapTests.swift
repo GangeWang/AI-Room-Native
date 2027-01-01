@@ -222,6 +222,32 @@ final class ProjectLimitOverlapTests: ProjectFlowBenchCase {
         try await retry(overlap(), stopAfterSave: true)
     }
 
+    func testNewCopyDisownsPriorReceiptBeforeTheMemberReplies() async throws {
+        let c = try overlap()
+        try stopBeforeUnlink(c)
+        let b = c.bench
+        let flows = try reopen(b)
+        let old = try DeskRecovery.journalSnapshot(c.marker).revision.digest
+        XCTAssertFalse(old.isEmpty)
+        XCTAssertEqual(b.flow.plan?.tasks.last?.retryOnCurrentRound, old)
+        let state = b.state
+        b.runner.script = { request in
+            guard request.access == .stagedWrite else { return "FIXTURE-REPORT" }
+            // Successful completion clears the field again, hiding a stale
+            // receipt if the check is made only after the task finishes.
+            let receipt = await MainActor.run { state.archive.projectFlows.first?.plan?.tasks.last?.retryOnCurrentRound }
+            XCTAssertEqual(receipt, Data())
+            throw CocoaError(.fileWriteUnknown)
+        }
+        flows.resume(b.id)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.filter { $0.access == .stagedWrite }.count, 1)
+        XCTAssertFalse(exists(c.marker))
+        let saved = try XCTUnwrap(state.saves.last?.projectFlows.first?.plan?.tasks.last)
+        XCTAssertEqual(saved.status, .failed)
+        XCTAssertEqual(saved.retryOnCurrentRound, Data())
+    }
+
     func testSavedRetryDoesNotRetireAnotherMarker() async throws {
         let c = try overlap()
         try stopBeforeUnlink(c)

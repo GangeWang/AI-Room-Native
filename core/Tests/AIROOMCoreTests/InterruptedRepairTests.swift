@@ -105,6 +105,33 @@ final class InterruptedRepairTests: XCTestCase {
         XCTAssertNil(try disk.entry(at: stage))
     }
 
+    func testRestoreRefusesToPublishAccountWhileAttachmentRollbackIsBlocked() throws {
+        let donor = try store(root.appendingPathComponent("donor"))
+        var saved = SavedState()
+        saved.settings.userName = "backup"
+        try donor.save(saved)
+        let backup = try donor.backup()
+        let (stage, old) = try staged()
+        try retain(stage)
+        try transaction.install(id, from: stage)
+        try disk.unlinkIfPresent(target)
+        let external = Data("owner edit".utf8)
+        try disk.writeNew(external, to: target)
+        let active = try store(root)
+        let live = root.appendingPathComponent("state.aesgcm")
+        let before = try disk.read(live)
+        XCTAssertThrowsError(try active.restore(from: backup)) { XCTAssertTrue($0 is AttachmentRollbackError, "\($0)") }
+        XCTAssertEqual(try disk.read(live), before)
+        XCTAssertEqual(try disk.read(target), external)
+        XCTAssertEqual(try disk.read(old), damaged)
+        XCTAssertNotNil(try disk.entry(at: stage))
+        try disk.unlinkIfPresent(target)
+        XCTAssertEqual(try active.restore(from: backup).settings.userName, "backup")
+        XCTAssertEqual(try store(root).load().settings.userName, "backup")
+        XCTAssertEqual(try disk.read(target), damaged)
+        XCTAssertNil(try disk.entry(at: stage))
+    }
+
     func testRollbackWillNotReplaceAnExternalFileAndCanRetry() throws {
         let (stage, old) = try staged()
         try retain(stage)

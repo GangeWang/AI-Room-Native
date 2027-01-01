@@ -3,6 +3,13 @@ import XCTest
 
 @MainActor
 final class OBSTestClockTests: XCTestCase {
+    func testProductionClockAdvancesWithItsOwnSleep() async throws {
+        let clock = OBSClock.continuous
+        let start = clock.now()
+        try await clock.sleep(.milliseconds(20))
+        XCTAssertGreaterThanOrEqual(start.duration(to: clock.now()), .milliseconds(20))
+    }
+
     // Confirm each registration before starting the next task. Task creation
     // order by itself does not establish which one reaches the clock first.
     private func register(_ duration: Duration, on time: OBSTestClock) async throws -> Task<Void, Error> {
