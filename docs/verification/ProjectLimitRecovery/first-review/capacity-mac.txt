@@ -1,0 +1,18 @@
+red exit=1 log_sha256=71ddaf9c50ca717ee3e25a90b31ba7ffd9e4121c1b4123c4a8fdd488b7162e63
+core/Tests/AIROOMCoreTests/ProjectCapacityReplay.swift:90: error: -[AIROOMCoreTests.ProjectCapacityReplay testDeletingKeptAdditionMakesRoomForPendingFile] : failed - Expected acceptance after one supplement, overLimit=true
+Test Case '-[AIROOMCoreTests.ProjectCapacityReplay testDeletingKeptAdditionMakesRoomForPendingFile]' failed (1.059 seconds).
+CAPACITY530 writes=1 step=executing overLimit=true ownerBefore=unchanged
+
+green exit=0 log_sha256=6439017675df2a90038ff8b5ad5679a5b95854625b46ed5a0a20ff20f47779bf
+Test Case '-[AIROOMCoreTests.ProjectCapacityReplay testDeletingKeptAdditionMakesRoomForPendingFile]' passed (1.418 seconds).
+CAPACITY530 writes=1 step=acceptance overLimit=false ownerBefore=unchanged
+CAPACITY530 accepted=1 receipts=0,1 priorMiB=100 secondMiB=100 first=absent backupMiB=100 verified=allBytes
+
+Green trial source differences against 1f530630 (before adding the test)
+1508a38eec4078c12276065a43b76d16a6448862c89f535e8b04aa61dcda218c  core/Tests/AIROOMCoreTests/ProjectLimitRecoveryTests.swift
+3bfff410a3415ddb4716c880cfcbc140e59b74db94af3e7643ed740b1da47622  core/Scripts/test-headless.sh
+57b4892f9fcf2e6e81863b7e53f4d9f5f3b1f08bc253d210901e6f66e499e153  cli/Tests/AIROOMHostTests/ProjectLimitPromptTests.swift
+6d64197226a60041f81b19688f1ac8cc511bb0403b3c8dc08c003ea67f738296  core/Sources/AIROOMCore/WorkspaceStaging.swift
+7bf319c01d3c896e0a82222c5e552343dc17d4118bb05c3db3350d1272677201  core/Sources/AIROOMCore/ProjectLimitRecovery.swift
+93ae5e10d75f0592cfe630c2bb43789c634b6f7d03f08e6efc659adfc178e878  core/Tests/AIROOMCoreTests/ProjectLimitGuardTests.swift
+967264989ee1b27c02f0f2680ad0c49343a4696959017a74b8ebaee51aeb8b62  core/Sources/AIROOMCore/InterruptedTaskMerge.swift

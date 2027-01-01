@@ -1,0 +1,7 @@
+platform	start	selected	original	receipt	backup	log_sha256
+mac	files=2001 bytes=2001	one item set aside	unchanged	0	verified	1f5d130779bf391a71c107921b56b399214dcd5d9e0be8b4681a258969efa491
+mac	files=2 bytes=268435457	one item set aside	unchanged	0	verified	1f5d130779bf391a71c107921b56b399214dcd5d9e0be8b4681a258969efa491
+linux	files=2001 bytes=2001	one item set aside	unchanged	0	verified	492713f5d8bfe76c825d93a4d77a9fbf62ae897c8ec27a6481e80172b07dd7d2
+linux	files=2 bytes=268435457	one item set aside	unchanged	0	verified	492713f5d8bfe76c825d93a4d77a9fbf62ae897c8ec27a6481e80172b07dd7d2
+windows	files=2001 bytes=2001	one item set aside	unchanged	0	verified	60b584635b1ea2e62551d8aeccfe6a4d58aa4f7c06130c1403dde36659ee5192
+windows	files=2 bytes=268435457	one item set aside	unchanged	0	verified	60b584635b1ea2e62551d8aeccfe6a4d58aa4f7c06130c1403dde36659ee5192

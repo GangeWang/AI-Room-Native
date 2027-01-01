@@ -99,6 +99,15 @@ final class ProjectFlowStore: ObservableObject {
     func pauseFlow(_ id: UUID) { coordinator.pause(id) }
     /// 繼續 / 接著做: failed tasks go again (a fix or review resumes on its copy); quota waits are cleared.
     func resumeFlow(_ id: UUID) {
+        do {
+            while let review = try coordinator.reviewRoundLimit(id) {
+                guard let (choice, rows) = RoundLimitConfirmation.ask(review, language: language) else { return }
+                try coordinator.resolveRoundLimit(review, action: choice, indices: rows)
+            }
+        } catch {
+            status.message = ProjectPresentation(language: language).report(.applyFailed(error))
+            return
+        }
         _ = continuing(id, .finishTasks) { coordinator.resume(id, decision: $0) }
     }
     func stopFlow(_ id: UUID) { coordinator.stop(id) }

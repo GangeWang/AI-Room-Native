@@ -42,8 +42,19 @@ public sealed partial class ProjectHeader : UserControl
             ToolTipService.SetToolTip(RunningText, RunningText.Text);
         }
         Steps.Show(state.Steps, state.StepIndex);
-        Activity.Visibility = When(state.Activity is not null);
-        if (state.Activity is { } words && ActivityText.Text != words) ActivityText.Text = words;
+        ShowActivity();
+    }
+
+    internal void ShowActivity()
+    {
+        var words = state.Limit.Progress switch
+        {
+            RoundLimit.Stage.Checking => T.Of("正在檢查本輪副本…", "Checking this round’s files…"),
+            RoundLimit.Stage.Applying => T.Of("正在處理本輪副本…", "Updating this round’s files…"),
+            _ => state.Activity
+        };
+        Activity.Visibility = When(words is not null);
+        if (words is not null && ActivityText.Text != words) ActivityText.Text = words;
     }
 
     async void OnResume(object sender, RoutedEventArgs args) => await RoundReopeningDialog.Resume(state, XamlRoot);

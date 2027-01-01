@@ -1,0 +1,17 @@
+case	file	base	first_draft	initial_round	first_A_answer	first_hypothetical_merge	after_first_A	last_A_start	last_A_answer	legacy_expected	inode_expected	final_round	final_owner	conclusion
+1-8	p0.bin	o6	A467|40	o6	A467|40	A467|40	o6	A467|40	As	As	As	As	As	一致
+1-8	p1.bin	∅	A514	∅	A514	A514	∅	A514	A514	∅	A514	A514	A514	舊判斷漏列
+1-8	d/p2.bin	E537	E537	F432|120	E537	F432|120	F432|120	E537	E537	F432|120	F432|120	F432|120	F432|120	一致
+1-8	d/p3.bin	∅	A207|20	∅	A207|20	A207|20	∅	A207|20	As	As	As	As	As	一致
+1-8	p4.bin	o6	o6	F345	o6	F345	F345	o6	o6	F345	F345	F345	F345	一致
+1-8	e/p5.bin	∅	A446|60	∅	A446|60	A446|60	∅	A446|60	As	As	As	As	As	一致
+1-8	資料/p6.bin	o9|20	A972|40	o9|20	A972|40	A972|40	o9|20	A972|40	As	As	As	As	As	一致
+1-8	p7.bin	o6	A376	o6	A376	A376	o6	A376	A376	o6	A376	A376	A376	舊判斷漏列
+2-3	p0.bin	∅	A8|120	∅	A8|120	A8|120	∅	A8|120	As	As	As	As	As	一致
+2-3	p1.bin	∅	A361	∅	A361	A361	∅	A361	A361	∅	A361	A361	A361	舊判斷漏列
+2-3	d/p2.bin	∅	∅	∅	∅	∅	∅	∅	∅	∅	∅	∅	∅	一致
+2-3	d/p3.bin	∅	A321|80	∅	A321|80	A321|80	∅	A321|80	As	As	As	As	As	一致
+2-3	p4.bin	E50|20	E50|20	E50|20	E50|20	E50|20	E50|20	E50|20	E50|20	E50|20	E50|20	E50|20	E50|20	一致
+2-3	e/p5.bin	∅	∅	∅	∅	∅	∅	∅	∅	∅	∅	∅	∅	一致
+2-3	資料/p6.bin	E369|100	A766	E369|100	∅	∅	E369|100	∅	∅	E369|100	∅	∅	∅	舊判斷漏列
+2-3	p7.bin	∅	∅	F254|120	∅	F254|120	F254|120	∅	∅	F254|120	F254|120	F254|120	F254|120	一致

@@ -101,5 +101,6 @@ package enum FailureNote: String, NoteTemplate {
     case planUnknownRound = "任務指向不存在的輪次：%@"
     case planTooLarge = "方案過大（最多 20 輪、60 項任務），請要求精簡。"
     case taskConflict = "和同一輪另一項任務改到同一個檔案（%@），沒有合併。按「繼續」會在最新的副本上重做這項任務。"
+    case taskCopyConflict = "縮減後的本輪和未完成的修改衝突（%@），已保留本輪並另存任務副本。按「繼續」才會在最新副本重做這項任務。備份位置：%@"
     case roundTooLarge = "合入後會超過本輪的檔案數或總容量上限，已保留先前成果及這項任務的副本。請補充縮小範圍的指示後再繼續。"
 }
