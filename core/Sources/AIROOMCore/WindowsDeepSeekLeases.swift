@@ -41,7 +41,8 @@ package struct WindowsDeepSeekLeases {
     }
 
     private func issue(_ error: any Error) -> DeepSeekCopyIssue {
-        switch WindowsRecycleFiles.failure(error) {
+        if error is WindowsFolderTooDeep { return .tooDeep }
+        return switch WindowsRecycleFiles.failure(error) {
         case .busy: .busy
         case .denied: .denied
         default: .unavailable

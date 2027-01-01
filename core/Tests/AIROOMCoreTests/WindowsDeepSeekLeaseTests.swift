@@ -363,8 +363,9 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
 
     /// The second process shows it if the call stack ends. It would take all other tests along here.
     func testFoldersDeeperThanACallStackAreReclaimedOrLeftAlone() throws {
-        let copy = name(0)
         for (levels, moved) in [(1_200, false), (1_200, true), (2_100, false), (2_100, true)] {
+            // Two slots, since a refusal is remembered for a while.
+            let copy = name(moved ? 1 : 0), other = name(moved ? 0 : 1)
             try leave(copy, aside: moved)
             let folder = moved ? aside(copy) : place(copy), work = folder.appendingPathComponent("D5/work", isDirectory: true)
             try nest(levels, below: work)
@@ -376,8 +377,8 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             }
             // Too deep to hold every folder on the way open. Nothing in it is touched, and the request runs.
             XCTAssertEqual(leftovers(), [folder.lastPathComponent: .interrupted])
-            XCTAssertEqual(try ask(), name(1))
-            XCTAssertEqual(leftovers(), [folder.lastPathComponent: .unavailable])
+            XCTAssertEqual(try ask(), other)
+            XCTAssertEqual(leftovers(), [folder.lastPathComponent: .tooDeep])
             XCTAssertEqual(try names(), [folder.lastPathComponent, lease(copy).lastPathComponent].sorted())
             XCTAssertNotNil(try files.entry(at: nested(work, levels)))
             for file in ["baseline/1.txt", "work/3.txt"] { XCTAssertNotNil(try files.entry(at: folder.appendingPathComponent("D5/" + file))) }
@@ -545,7 +546,7 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
     }
 
     func testAFolderPutInPlaceAfterTheDecisionStaysAsItIs() throws {
-        let copy = name(0), kept = root.appendingPathComponent("kept", isDirectory: true)
+        let copy = name(0), kept = root.appendingPathComponent("kept", isDirectory: true), clock = Clock()
         for (step, spot) in [(Hooked.Event.moveAside, place(copy)), (.erase, aside(copy))] {
             try leave(copy)
             let before = try snapshot(place(copy)), theirs = spot.appendingPathComponent("theirs"), times = Counter()
@@ -556,8 +557,10 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
                 try FileManager.default.createDirectory(at: spot, withIntermediateDirectories: false)
                 try Data("theirs".utf8).write(to: theirs)
             }
-            XCTAssertEqual(try ask(copies(io)), name(1), step.rawValue)
-            try ask()
+            XCTAssertEqual(try ask(copies(io, clock: clock)), name(1), step.rawValue)
+            clock.now += 600
+            XCTAssertEqual(try ask(copies(clock: clock)), name(1), step.rawValue)
+            clock.now += 600
             XCTAssertEqual(times.count, 1, step.rawValue)
             XCTAssertEqual(try? Data(contentsOf: theirs), Data("theirs".utf8), step.rawValue)
             XCTAssertEqual(try snapshot(kept), before, step.rawValue)
@@ -567,6 +570,17 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
     }
 
     func testARecordMarkedReadOnlyStillProvesTheCopy() throws {
+        // Not while the copy is in use, by whatever rights the file is opened.
+        try ask { copy in
+            let name = copy.storage.lastPathComponent, before = try snapshot(copy.storage)
+            try WindowsFileFixture.setAttributes(lease(name), readOnly: true, hidden: false)
+            XCTAssertThrowsError(try WindowsFileLease(lease(name))) { XCTAssertEqual(WindowsRecycleFiles.failure($0), .busy, "\($0)") }
+            XCTAssertEqual(leftovers(), [name: .inUse])
+            WindowsDeepSeekLeases(temporary: temporary).sweep()
+            XCTAssertThrowsError(try ask(resume: true)) { XCTAssertTrue($0 is SessionUnavailable) }
+            XCTAssertEqual(try snapshot(copy.storage), before)
+        }
+        XCTAssertEqual(try names(), [])
         // In the slot the request wants, and in one that only tidying finds.
         for copy in [name(0), name(2)] {
             try leave(copy)

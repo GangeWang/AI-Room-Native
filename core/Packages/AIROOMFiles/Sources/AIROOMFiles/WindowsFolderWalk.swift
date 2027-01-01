@@ -1,6 +1,9 @@
 #if os(Windows)
 import WinSDK
 
+/// Folders nested deeper than this program goes. Trying again does not help.
+public struct WindowsFolderTooDeep: Error {}
+
 /// Goes through everything below a folder without using the call stack. What
 /// runs in a copy can nest folders deeper than the stack of a thread allows,
 /// and an overflow would end the whole program each time the copy is met again.
@@ -22,7 +25,7 @@ enum WindowsFolderWalk {
                 let path = open[last].path + [0x5C] + name
                 let (entry, inside) = try enter(path, name)
                 if inside {
-                    guard open.count < limit else { throw WindowsRecycleFiles.Failure.unavailable }
+                    guard open.count < limit else { throw WindowsFolderTooDeep() }
                     open.append((path, try names(path), entry))
                 } else {
                     try leave(entry)

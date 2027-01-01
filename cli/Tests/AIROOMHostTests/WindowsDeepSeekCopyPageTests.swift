@@ -73,7 +73,7 @@ final class WindowsDeepSeekCopyPageTests: XCTestCase {
 
         let expected = [
             ("airoom-readonly-dsh-0000000000000002", "沒有可核對的紀錄", "no record"), (name(0), "請關閉占用的程式", "Close it"),
-            (name(1), "下次使用 DeepSeek 時會自動清除", "next time DeepSeek is used"), (name(3), "紀錄損壞或無法辨識", "damaged or not recognized"),
+            (name(1), "下次使用 DeepSeek 時會再嘗試清除", "next time DeepSeek is used"), (name(3), "紀錄損壞或無法辨識", "damaged or not recognized"),
             (name(4), "現在是另一個資料夾", "different folder"), (name(5), "現在是連結或檔案", "a link or a file")
         ]
         let before = try state(folder)
@@ -107,7 +107,7 @@ final class WindowsDeepSeekCopyPageTests: XCTestCase {
     func testEveryReasonHasItsOwnWordsInBothLanguages() async throws {
         let bench = try await SettingsBench(SampleTestCase.empty())
         defer { bench.remove() }
-        let issues: [DeepSeekCopyIssue] = [.interrupted, .noRecord, .damagedRecord, .replaced, .notAFolder, .busy, .denied, .unavailable]
+        let issues: [DeepSeekCopyIssue] = [.interrupted, .noRecord, .damagedRecord, .replaced, .notAFolder, .busy, .denied, .tooDeep, .unavailable]
         for english in [false, true] {
             bench.host.state.archive.settings.language = english ? .english : .zhTW
             let words = HostWords(bench.host)

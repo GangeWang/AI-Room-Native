@@ -6,7 +6,7 @@ package enum DeepSeekCopyIssue: Equatable, Sendable {
     case interrupted
     /// A copy that a running AI Room has.
     case inUse
-    case noRecord, damagedRecord, replaced, notAFolder, busy, denied, unavailable
+    case noRecord, damagedRecord, replaced, notAFolder, busy, denied, tooDeep, unavailable
 }
 
 /// The two names beside a copy. They hold neither the project nor the session:

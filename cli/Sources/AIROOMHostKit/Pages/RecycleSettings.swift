@@ -234,8 +234,8 @@ extension HostWords {
         switch issue {
         case .inUse: nil
         case .interrupted:
-            pick("這份 DeepSeek 唯讀暫存副本沒有清除完成。下次使用 DeepSeek 時會自動清除。",
-                 "This temporary read-only DeepSeek copy was not fully removed. It is removed automatically the next time DeepSeek is used.")
+            pick("這份 DeepSeek 唯讀暫存副本沒有清除完成。下次使用 DeepSeek 時會再嘗試清除。",
+                 "This temporary read-only DeepSeek copy was not fully removed. AI Room tries again the next time DeepSeek is used.")
         case .noRecord:
             pick("這個資料夾使用 DeepSeek 唯讀暫存副本的名稱，但沒有可核對的紀錄。它可能是舊版 AI Room 留下的，也可能屬於其他程式，所以不會自動清除。確認沒有程式在使用後，可以自行刪除。",
                  "This folder has the name of a temporary read-only DeepSeek copy, but there is no record to check it against. It may come from an older AI Room or belong to another program, so it is not removed automatically. You can delete it yourself once nothing uses it.")
@@ -254,6 +254,9 @@ extension HostWords {
         case .denied:
             pick("Windows 拒絕存取這份 DeepSeek 唯讀暫存副本，內容已保留。請檢查資料夾權限，之後使用 DeepSeek 時會再試一次。",
                  "Windows denied access to this temporary read-only DeepSeek copy, so it was kept. Check the folder permissions. AI Room tries again when DeepSeek is used later.")
+        case .tooDeep:
+            pick("這份 DeepSeek 唯讀暫存副本裡的資料夾層數太多，AI Room 無法自動清除，內容已保留。",
+                 "The folders in this temporary read-only DeepSeek copy are nested too deeply for AI Room to remove it automatically, so it was kept.")
         case .unavailable:
             pick("目前無法清除這份 DeepSeek 唯讀暫存副本，內容已保留。之後使用 DeepSeek 時會再試一次。",
                  "This temporary read-only DeepSeek copy could not be removed and was kept. AI Room tries again when DeepSeek is used later.")
