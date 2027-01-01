@@ -60,6 +60,10 @@ struct ContentView: View {
             // whole window's content past its edges (reproduced; an HStack shell did not do it).
             GeometryReader { column in
             VStack(spacing: 0) {
+                if let notice = archiveStore.attachmentRepairNotice {
+                    StudioNotice(icon: "exclamationmark.triangle", message: notice)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                }
                 if let release = updateStore.service.available {
                     UpdateBanner(release: release)
                     Divider()

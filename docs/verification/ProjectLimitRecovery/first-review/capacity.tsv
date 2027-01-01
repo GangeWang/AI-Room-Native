@@ -1,0 +1,4 @@
+platform	before	after	log_sha256
+mac	CAPACITY530 writes=1 step=acceptance overLimit=false ownerBefore=unchanged	CAPACITY530 accepted=1 receipts=0,1 priorMiB=100 secondMiB=100 first=absent backupMiB=100 verified=allBytes	195ae8bb345157f61bffdac184c1941a6b8d6636837ef98a33bf6bac677d01cf
+linux	CAPACITY530 writes=1 step=acceptance overLimit=false ownerBefore=unchanged	CAPACITY530 accepted=1 receipts=0,1 priorMiB=100 secondMiB=100 first=absent backupMiB=100 verified=allBytes	eb61894fb0f36ef6dd535c427cea27f71359aa47f931bd7b4faa930cfd75571f
+windows	CAPACITY530 writes=1 step=acceptance overLimit=false ownerBefore=unchanged	CAPACITY530 accepted=1 receipts=0,1 priorMiB=100 secondMiB=100 first=absent backupMiB=100 verified=allBytes	f09b104924ef8d6410ec456b7309f910b12336420b9ff47dd6fd2fb1912a08ee

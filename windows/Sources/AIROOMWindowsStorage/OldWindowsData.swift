@@ -274,6 +274,20 @@ public struct OldWindowsData: Sendable {
         }
 
         try advance(.attachments, expecting: [])
+        // Every attachment operation can now take the material lock. Create
+        // our own empty file before the first call. Share reads and writes
+        // with the store, but pin the name until publication. The store alone
+        // takes the byte lock. Close this handle before MoveRemainder.clean.
+        let lock = aside.appendingPathComponent(".airoom-material.lock")
+        guard let path = try WindowsLandingPath.extended(lock) else { throw OldWindowsDataError.destinationInUse }
+        let pin = path.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE),
+                        nil, DWORD(CREATE_NEW), DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+        }
+        guard let pin, pin != INVALID_HANDLE_VALUE else { throw OldWindowsDataError.destinationInUse }
+        defer { CloseHandle(pin) }
+        guard FlushFileBuffers(pin) else { throw OldWindowsDataError.destinationInUse }
+        let lockID = try MoveRemainder.identity(lock)
         let stored = try attachments()
         report.missingAttachments = old.attachments.subtracting(stored.map(\.0)).count
         for (id, file) in stored {
@@ -290,7 +304,7 @@ public struct OldWindowsData: Sendable {
         }
 
         var installed: Set<String> = report.attachments == 0 ? [] : ["attachments"]
-        try advance(.folders, expecting: installed)
+        try advance(.folders, expecting: installed.union([lock.lastPathComponent]))
         if try isDirectory(localRoot) && isDirectory(desk) {
             report.memberFolders = try copy(desk.appendingPathComponent("members"), to: aside.appendingPathComponent("desk/members"), copies)
             report.deskCopies = try copy(desk.appendingPathComponent("copies"), to: aside.appendingPathComponent("desk/copies"), copies, byID: true)
@@ -311,13 +325,11 @@ public struct OldWindowsData: Sendable {
                 .filter { $0.lowercased().hasPrefix("airoom-backup-") }.count
         }
 
-        try advance(.checking, expecting: installed)
+        try advance(.checking, expecting: installed.union([lock.lastPathComponent]))
+        try MoveRemainder.requireEmptyLock(pin)
         let state = root.appendingPathComponent("state.aesgcm")
         let prepared = aside.appendingPathComponent("state.aesgcm")
         let staged = marker.appendingPathComponent("state.aesgcm")
-        let lock = aside.appendingPathComponent(".airoom-material.lock")
-        try storePin.publishNew(Data(), at: lock.lastPathComponent)
-        let lockID = try MoveRemainder.identity(lock)
         try store.save(saved)
         let checked = try WorkspaceRoot.ReadLease(prepared)
         defer { withExtendedLifetime(checked) {} }
@@ -326,6 +338,7 @@ public struct OldWindowsData: Sendable {
             throw OldWindowsDataError.changedMeanwhile
         }
         let preparedEntries = try MoveRemainder.contents(aside)
+        try MoveRemainder.requireEmptyLock(pin)
         guard Set(preparedEntries.keys) == installed.union([lock.lastPathComponent, prepared.lastPathComponent]),
               preparedEntries[lock.lastPathComponent] == lockID, try MoveRemainder.contents(marker) == markerEntries else {
             throw OldWindowsDataError.destinationInUse
@@ -511,6 +524,16 @@ struct MoveRemainder {
         if directory { return !ok && GetLastError() == ERROR_HANDLE_EOF }
         let unnamedLength = UInt64("::$DATA".utf16.count * MemoryLayout<WCHAR>.stride)
         return ok && DWORD(truncatingIfNeeded: result[0]) == 0 && result[0] >> 32 == unnamedLength
+    }
+
+    fileprivate static func requireEmptyLock(_ file: HANDLE) throws {
+        var info = BY_HANDLE_FILE_INFORMATION()
+        guard GetFileInformationByHandle(file, &info), info.nNumberOfLinks == 1,
+              info.nFileSizeHigh == 0, info.nFileSizeLow == 0,
+              info.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) == 0,
+              try onlyDefaultStream(file, directory: false) else {
+            throw OldWindowsDataError.destinationInUse
+        }
     }
 
     private func remove(_ file: URL, _ entry: Entry, alias: URL? = nil) throws {

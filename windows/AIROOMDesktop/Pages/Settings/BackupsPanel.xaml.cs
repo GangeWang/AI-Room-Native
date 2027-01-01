@@ -75,8 +75,8 @@ public sealed partial class BackupsPanel : UserControl
     {
         if (preview is not { } chosen) return;
         if (await Dialogs.Confirm(XamlRoot, T.Of($"恢復 {chosen.Title} 的備份？", $"Restore the backup from {chosen.Title}?"),
-                T.Of("目前的資料會先自動備份，再換成這份備份的內容。成員登入不受影響；專案資料夾裡的檔案不會回到過去；排程與成員閒聊會先暫停。",
-                    "Current data is backed up first, then replaced. Member sign-ins are untouched; project folders don't go back in time; schedules and member chat are paused."),
+                T.Of("目前的資料會先自動備份，再換成這份備份的內容。本機備份不含附件，無法修復圖片。成員登入不受影響，專案檔案維持現況。排程與成員閒聊會先暫停。",
+                    "Current data is backed up first, then replaced. Local backups do not include attachments and cannot repair pictures. Member sign-ins and project files stay unchanged. Schedules and member chat are paused."),
                 T.Of("先備份目前資料，再恢復", "Back up current data, then restore")))
             await station.Tell(this, "settings.restoreBackup", new { id = chosen.Id });
     }

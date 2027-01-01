@@ -1165,5 +1165,28 @@ final class WindowsDownloadUndoTests: XCTestCase {
         XCTAssertEqual(try stream(old), mark)
         XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
     }
+
+    func testKeptTaskRebasesDownloadedAdditionAndOnlyRemovesTheReducedDraft() throws {
+        let ws = try ProjectWorkspace(root: root, flowID: Foundation.UUID())
+        let round = try ws.roundFolder(id, original: source.path)
+        let draft = try ws.taskFolder(id, round: id)
+        let changes = KeptTaskChanges(ws.tasks.stageDirectory(id), copies: ws.tasks.copies)
+        for url in [round.appendingPathComponent("first"), draft.appendingPathComponent("first"),
+                    draft.appendingPathComponent("second")] {
+            try Data([1]).write(to: url)
+            _ = try stream(url, writing: mark)
+            try set(pinned | unindexed, on: url)
+        }
+        let first = WorkspaceDirectory.Edit(path: "first", before: draft.appendingPathComponent("first"), after: nil)
+        let second = WorkspaceDirectory.Edit(path: "second", before: draft.appendingPathComponent("second"), after: nil)
+        var note = try changes.confirmation([first, second])
+        XCTAssertTrue(try changes.reducing([second], from: &note))
+        try changes.align(note, task: id, tasks: ws.tasks, round: round, expand: { _ in XCTFail("Unexpected extra reduction") }) { _ in }
+        let file = ws.tasks.baselineDirectory(id).appendingPathComponent("first")
+        XCTAssertEqual(try stream(file), mark)
+        XCTAssertEqual(try attributes(file), pinned | unindexed)
+        XCTAssertFalse(fm.fileExists(atPath: draft.appendingPathComponent("second").path))
+        XCTAssertTrue(try ws.tasks.changes(id: id).isEmpty)
+    }
 }
 #endif

@@ -35,6 +35,7 @@ public sealed record CreatedProject(Guid Id);
 public sealed class ProjectState(Workstation station)
 {
     internal RoundReopening Reopening { get; } = new();
+    internal RoundLimit Limit { get; } = new();
     HostView? displayed;
     internal bool HasCurrentView => station.IsOpen && displayed is { IsCurrent: true, IsGone: false };
     internal void Leave() => displayed = null;

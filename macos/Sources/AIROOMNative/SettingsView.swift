@@ -315,8 +315,8 @@ private struct BackupsPanel: View {
                 reload()
             }
         } message: {
-            Text(t("目前的資料會先自動備份，再換成這份備份的內容。成員登入不受影響；專案資料夾裡的檔案不會回到過去；排程與成員閒聊會先暫停。",
-                   "Current data is backed up first, then replaced. Member sign-ins are untouched; project folders don't go back in time; schedules and member chat are paused."))
+            Text(t("目前的資料會先自動備份，再換成這份備份的內容。本機備份不含附件，無法修復圖片。成員登入不受影響，專案檔案維持現況。排程與成員閒聊會先暫停。",
+                   "Current data is backed up first, then replaced. Local backups do not include attachments and cannot repair pictures. Member sign-ins and project files stay unchanged. Schedules and member chat are paused."))
         }
         .confirmationDialog(t("刪除 \(deleting?.createdAt.formatted(date: .abbreviated, time: .shortened) ?? "") 的備份？", "Delete this backup?"),
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {

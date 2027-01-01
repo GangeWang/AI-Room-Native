@@ -78,6 +78,8 @@ public struct FlowTask: Identifiable, Codable, Equatable, Sendable {
     public var failedAt: FlowTaskStatus?
     /// How many of `supplements` the member knew of when they last finished work on this copy; nil before that.
     public var supplementsSent: Int?
+    /// A retried task must keep the owner's reduced round even if it is the only task.
+    var retryOnCurrentRound: Data?
 
     /// IDs are added only to newly submitted requirements. Older documents have the original strings alone.
     var supplementIDs: [Int: UUID]?
@@ -128,6 +130,7 @@ public struct FlowTask: Identifiable, Codable, Equatable, Sendable {
         rulings = (try? box.decodeIfPresent([FlowRuling].self, forKey: .rulings)) ?? []
         waivers = (try? box.decodeIfPresent(Int.self, forKey: .waivers)) ?? 0
         failedAt = try? box.decodeIfPresent(FlowTaskStatus.self, forKey: .failedAt)
+        retryOnCurrentRound = try? box.decodeIfPresent(Data.self, forKey: .retryOnCurrentRound)
         // Without them a requirement is at worst told twice. An error here would lose every project in the file.
         supplementIDs = try? box.decodeIfPresent([Int: UUID].self, forKey: .supplementIDs)
         if let sent = try? box.decode(Int.self, forKey: .supplementsSent) {
@@ -217,6 +220,7 @@ public struct FlowPlan: Codable, Equatable, Sendable {
         for t in tasks.indices where tasks[t].roundKey == round.key {
             tasks[t].status = .pending
             tasks[t].failedAt = nil
+            tasks[t].retryOnCurrentRound = nil
         }
     }
     public func tasks(in round: FlowRound) -> [FlowTask] { tasks.filter { $0.roundKey == round.key } }
@@ -655,7 +659,7 @@ public final class ProjectWorkspace {
 
     /// The round's copy remembers which tasks are in it. The saved state can be older than the merge, and a task
     /// that ran again on top of its own work would do everything twice.
-    private func mergeMark(_ task: UUID, round: UUID) -> URL {
+    func mergeMark(_ task: UUID, round: UUID) -> URL {
         rounds.stageDirectory(round).appendingPathComponent("merged", isDirectory: true).appendingPathComponent(task.uuidString)
     }
 

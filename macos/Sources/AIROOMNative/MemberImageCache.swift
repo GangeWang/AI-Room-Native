@@ -11,20 +11,51 @@ final class MemberImageCache {
         self.state = state
     }
 
-    func removeAll() { images.removeAll() }
+    var onAvailable: (() -> Void)?
+    private var retry: Task<Void, Never>?
+
+    func removeAll() {
+        retry?.cancel()
+        retry = nil
+        images.removeAll()
+    }
+
+    /// A busy store is shared by every member. Coalesce retries, and wake
+    /// the visible cards only when the store stops reporting contention.
+    private func retryAfterUnlock(_ id: UUID) {
+        guard retry == nil else { return }
+        retry = Task { [weak self] in
+            _ = await AttachmentPreviewReader.read {
+                self?.state.persistence?.previewAttachment(id: id) ?? .unavailable
+            }
+            guard !Task.isCancelled else { return }
+            self?.retry = nil
+            self?.onAvailable?()
+        }
+    }
 
     /// A member's uploaded picture, decrypted once.
     private func memberImage(_ attachment: ChatAttachment?) -> NSImage? {
         guard let attachment else { return nil }
         if let cached = images[attachment.id] { return cached }
-        guard let data = try? state.persistence?.loadAttachment(id: attachment.id), let image = NSImage(data: data) else { return nil }
+        let result = state.persistence?.previewAttachment(id: attachment.id)
+        if result == .busy { retryAfterUnlock(attachment.id) }
+        guard let data = result?.data, let image = NSImage(data: data) else { return nil }
         images[attachment.id] = image
         return image
     }
 
     /// The uploaded portrait, else the built-in art.
-    func portraitImage(_ agent: MemberID) -> NSImage? {
-        memberImage(state.card(agent)?.portrait) ?? agent.templateArt.flatMap(StudioAsset.image)
+    func portraitImage(_ agent: MemberID) -> NSImage? { portrait(agent)?.image }
+
+    /// Return the key with the image. An unlock between two reads must not
+    /// store the fallback art under an uploaded image's key.
+    func portrait(_ agent: MemberID) -> (image: NSImage, key: String)? {
+        if let upload = state.card(agent)?.portrait, let image = memberImage(upload) {
+            return (image, "upload:\(upload.id)")
+        }
+        guard let image = agent.templateArt.flatMap(StudioAsset.image) else { return nil }
+        return (image, "art:\(agent.templateArt ?? agent.rawValue)")
     }
 
     func avatarSource(_ agent: MemberID) -> AvatarSource? {
@@ -45,11 +76,5 @@ final class MemberImageCache {
         let face = card?.look?.face ?? MemberTemplate.initialFace
         return AvatarSource(image: image, anchor: card?.avatarCrop ?? face, defaultAnchor: face,
                             zoomRange: 2.5...7, isUploadedAvatar: false)
-    }
-
-    /// Identifies the picture `portraitImage` returns, for caching its cut-out.
-    func portraitKey(_ agent: MemberID) -> String {
-        if let upload = state.card(agent)?.portrait, memberImage(upload) != nil { return "upload:\(upload.id)" }
-        return "art:\(agent.templateArt ?? agent.rawValue)"
     }
 }

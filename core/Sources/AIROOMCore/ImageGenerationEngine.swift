@@ -121,7 +121,12 @@ public final class ImageGenerationEngine: SavedStateBacked {
         return PickedMaterial(attachment: attachment, data: data)
     }
 
+    /// Exporting a stored picture must wait for the committed bytes.
     public func imageData(_ image: RoomImage) -> Data? { try? state.persistence?.loadAttachment(id: image.attachment.id) }
+
+    package func imagePreview(_ image: RoomImage) -> LocalStateStore.AttachmentPreview {
+        state.persistence?.previewAttachment(id: image.attachment.id) ?? .unavailable
+    }
 
     /// Asks a member who runs on Codex for one picture. A failed or stopped request is never re-sent.
     public func generateImage(request: String, references: [RoomImage], in room: TeamRoom?,
@@ -149,10 +154,13 @@ public final class ImageGenerationEngine: SavedStateBacked {
                                                    body: SystemNote.drawing.text(), delivery: .inProgress, isImageRequest: true))
         next.rooms[index].updatedAt = .now
         if next.rooms[index].entries.count == 2 { next.rooms[index].title = TopicNaming.title(from: request) }
+        var rollbackFailed = false
+        defer { if !picks.isEmpty { state.afterMaterialTransaction(rollbackFailed: rollbackFailed) } }
         if !picks.isEmpty {
             guard let store = state.persistence else { return false }
             do { try store.save(next, adding: picks) }
             catch let failure as AttachmentRollbackError {
+                rollbackFailed = true
                 services.report(.imageCleanupFailed(remaining: failure.remaining))
                 return false
             }
