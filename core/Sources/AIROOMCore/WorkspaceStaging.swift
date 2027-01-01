@@ -121,10 +121,11 @@ public final class WorkspaceStaging {
     }
 
     /// Rejects links before copying, so copying cannot dereference a link outside the project.
-    func inventory(_ directory: URL, ignoreSensitive: Bool = false, checkCancellation: () throws -> Void = {}) throws -> [String: URL] {
+    func inventory(_ directory: URL, onFolder: (String) -> Void = { _ in }, ignoreSensitive: Bool = false,
+                   checkCancellation: () throws -> Void = {}) throws -> [String: URL] {
         try requireDirectory(directory)
         var withheld: [WithheldFile] = []
-        return try Self.walk(directory, ignoreSensitive: ignoreSensitive, releases: releases, maximumFiles: maximumFiles,
+        return try Self.walk(directory, onFolder: onFolder, ignoreSensitive: ignoreSensitive, releases: releases, maximumFiles: maximumFiles,
                              maximumBytes: maximumBytes, withheld: &withheld, copies: copies, checkCancellation: checkCancellation)
     }
 
@@ -167,7 +168,7 @@ public final class WorkspaceStaging {
     /// `withheld`, unless the owner released that exact content. Otherwise (checking a copy
     /// a member worked in): a sensitive name, or a file holding a credential by its format,
     /// is a hard error, never silently dropped from a review or a write-back.
-    private static func walk(_ directory: URL, ignoreSensitive: Bool, releases: ReleasedFiles, maximumFiles: Int,
+    private static func walk(_ directory: URL, onFolder: (String) -> Void = { _ in }, ignoreSensitive: Bool, releases: ReleasedFiles, maximumFiles: Int,
                              maximumBytes: Int64, withheld: inout [WithheldFile], copies: WorkspaceCopies,
                              checkCancellation: () throws -> Void = {}, measure: ((String, URL, Int64) throws -> Void)? = nil) throws -> [String: URL] {
         var files: [String: URL] = [:]
@@ -197,7 +198,7 @@ public final class WorkspaceStaging {
                     continue
                 }
                 switch try copies.kind(of: file) {
-                case .directory: queue.append(file); continue
+                case .directory: onFolder(relative); queue.append(file); continue
                 case .regular: break
                 case .other: throw WorkspaceError.unsafeFile(relative)
                 }
@@ -433,8 +434,7 @@ public final class WorkspaceStaging {
         try requireFinished(id)
         let folder = try validatedWriteFolder(original)
         let target = try WorkspaceDirectory(folder, copies: copies)
-        let work = workingDirectory(id), old = baselineDirectory(id)
-        let stage = stageDirectory(id)
+        let work = workingDirectory(id), old = baselineDirectory(id), stage = stageDirectory(id)
         let journal = stage.appendingPathComponent("write-back.json")
         guard !copies.exists(journal) else { throw WorkspaceError.recoveryRequired(journal.path) }
         let next = stage.appendingPathComponent("baseline-next")
@@ -452,8 +452,8 @@ public final class WorkspaceStaging {
             try copies.copy(old, to: previous)
             try copies.copy(work, to: next)
         }
-        let before = try inventory(rebaseline ? previous : old)
-        let after = try inventory(rebaseline ? next : work)
+        let (before, after) = try WorkspaceWriteInputs.read(self, from: rebaseline ? previous : old,
+                                                             to: rebaseline ? next : work)
         let changes = try Self.compare(before, after)
         guard !changes.isEmpty else {
             if let round { _ = try round.inventory(folder) }
@@ -630,10 +630,10 @@ public final class WorkspaceStaging {
         }
     }
 
-    private func comparison(_ id: UUID, with original: URL) throws -> Comparison {
+    private func comparison(_ id: UUID, with original: URL, writing: Bool = false) throws -> Comparison {
         try requireFinished(id)
         let target = try WorkspaceDirectory(validatedWriteFolder(original), copies: copies)
-        let before = try inventory(baselineDirectory(id)), after = try inventory(workingDirectory(id))
+        let (before, after) = try WorkspaceWriteInputs.read(self, from: baselineDirectory(id), to: workingDirectory(id), writing: writing)
         #if os(Windows)
         try Self.requireMatchingSpellings(before, after)
         #endif
@@ -660,7 +660,7 @@ public final class WorkspaceStaging {
                    commit: () throws -> Void = {}) throws {
         try requireNoWriteBack(id)
         let journal = stageDirectory(id).appendingPathComponent("write-back.json")
-        let compared = try comparison(id, with: original), known = try written(id)
+        let compared = try comparison(id, with: original, writing: true), known = try written(id)
         var edits: [WorkspaceDirectory.Edit] = [], delivered = Set<String>()
         for path in Set(compared.before.keys).union(compared.after.keys).union(known.keys).sorted() {
             let old = compared.before[path], new = compared.after[path], sent = known[path]

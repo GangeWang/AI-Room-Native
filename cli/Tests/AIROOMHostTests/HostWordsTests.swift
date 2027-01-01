@@ -13,6 +13,41 @@ final class HostWordsTests: SampleTestCase {
     private static let typed = ["柑橘", "首頁改版", "整理發版清單", "先跑測試", "都過了", "喜歡先看到結論", "喜歡短句", "做事俐落。",
                                 "先弄懂，再動手", "茶歇室", "橘色還是墨綠色？", "泡茶", "老搭檔", "寫到一半", "先看數字"]
 
+    func testFileFolderMessagesPreservePathInBothLanguagesAndSavedErrors() async throws {
+        let path = "這台 Mac/this Mac/to Trash/資料 🍵%@"
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            try HostBench.store(root).save(Self.studio(language))
+            let workstation = try HostBench.workstation(root)
+            try await wait { workstation.isLoaded }
+            let words = HostWords(workstation)
+            for toFolder in [true, false] {
+                let error = toFolder ? WorkspaceTypeChange.fileToFolder(path) : .folderToFile(path)
+                let reports: [WorkstationReport] = [
+                    .desk(.applyFailed(error)), .project(.applyFailed(error)),
+                    .project(.paused(detail: error.localizedDescription)), .legacyProject(.applyFailed(error))
+                ]
+                let messages = try reports.map { report -> String in
+                    let notice = try XCTUnwrap(words.notice(report))
+                    XCTAssertTrue(notice.isProblem)
+                    return notice.text
+                }
+                for text in messages + [words.error(error)] {
+                    XCTAssertTrue(text.contains(path), text)
+                    if language == .english {
+                        XCTAssertTrue(text.contains(toFolder ? "A folder cannot replace the file" : "A file cannot replace the folder"), text)
+                        XCTAssertTrue(text.contains("Nothing was written"), text)
+                        XCTAssertTrue(text.contains(toFolder ? "new folder a different name" : "new file a different name"), text)
+                    } else {
+                        XCTAssertTrue(text.contains(toFolder ? "檔案改成資料夾" : "資料夾改成檔案"), text)
+                        XCTAssertTrue(text.contains("另取名稱"), text)
+                    }
+                }
+            }
+        }
+    }
+
     func testRepairedAttachmentPathIsNeverRewordedAsPlatformText() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("retained-words-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }

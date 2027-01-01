@@ -78,6 +78,8 @@ package enum FailureNote: String, NoteTemplate {
     case imageOutsideStore = "Codex 回報的圖片不在它自己的資料夾裡，沒有讀取。"
 
     // Work copies and private files.
+    case fileToFolder = "「%@」從檔案改成資料夾，目前無法直接互換。這次變更都未寫入，請為新資料夾另取名稱後再試。"
+    case folderToFile = "「%@」從資料夾改成檔案，目前無法直接互換。這次變更都未寫入，請為新檔案另取名稱後再試。"
     case copyUnsafeFile = "不允許符號連結、特殊檔案或不安全路徑：%@"
     case copyInsideProject = "專案與工作副本存放位置不能互相包含"
     case copyExists = "已有同一工作區，拒絕覆寫"
