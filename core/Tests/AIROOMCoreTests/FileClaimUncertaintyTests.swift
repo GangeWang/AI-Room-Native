@@ -47,7 +47,10 @@ final class FileClaimUncertaintyTests: XCTestCase {
     }
 
     /// A claimed docs/x.md while docs was no link.
+    /// Each time in a new worktree: on Windows the links are real and would still be there.
     private func heldByA() -> (FileLockTable, Disk) {
+        root = sandbox.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        XCTAssertNoThrow(try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true))
         let disk = Disk(root: root)
         var table = FileLockTable(root: root, read: disk.read)
         XCTAssertEqual(table.claim(["docs/x.md"], for: a), .granted(["docs/x.md"]))
