@@ -31,7 +31,7 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
 
     /// Real file operations, with something happening before or after one of them.
     private struct Hooked: WorkspaceRecycleIO {
-        enum Event: String { case pin, examined, madeAside, place, placed, check, moveAside, movedAside, erase, erased }
+        enum Event: String { case pin, examined, madeAside, known, place, placed, check, moveAside, movedAside, erase, erased }
         let on: @Sendable (Event, URL) throws -> Void
 
         private func isAside(_ url: URL) -> Bool { url.lastPathComponent.hasPrefix(DeepSeekCopyNames.asidePrefix) }
@@ -41,7 +41,9 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
         }
         func identity(of url: URL) throws -> Stamp {
             try on(isAside(url) ? .madeAside : .examined, url)
-            return try WindowsRecycleFiles.identity(of: url)
+            let found = try WindowsRecycleFiles.identity(of: url)
+            try on(.known, url)
+            return found
         }
         func checkReaders(_ item: URL) throws {
             try on(.check, item)
@@ -166,10 +168,12 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
         fatalError()
     }
 
-    private func child(_ task: String, _ number: Int = 0, exits expected: Int32 = 99, line: UInt = #line) throws {
+    @discardableResult
+    private func child(_ task: String, _ number: Int = 0, exits expected: Int32 = 99, line: UInt = #line) throws -> Bool {
         var output = Data()
         let code = try Orders(task: task, number: number, root: root).start().runReadingOutput(timeout: 60) { output.append($0) }
         XCTAssertEqual(code, expected, "\(task): \(String(decoding: output.suffix(2000), as: UTF8.self))", line: line)
+        return code == expected
     }
 
     private var ready: URL { root.appendingPathComponent("ready") }
@@ -379,16 +383,16 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             let folder = moved ? aside(copy) : place(copy), work = folder.appendingPathComponent("D5/work", isDirectory: true)
             try nest(levels, below: work)
             defer { for folder in [place(copy), aside(copy)] { flatten(levels, below: folder.appendingPathComponent("D5/work", isDirectory: true)) } }
-            try child("reclaim", exits: 0)
-            if levels < 2_048 {
-                XCTAssertEqual(try names(), [], "\(levels) \(moved)")
-                continue
-            }
+            // Go no further after a failure. The same would happen to this process, with all its other tests.
+            guard try child("reclaim", exits: 0) else { return }
+            let left = levels < 2_048 ? [] : [folder.lastPathComponent, lease(copy).lastPathComponent].sorted()
+            guard try names() == left else { return XCTFail("\(levels) \(moved): \(try names())") }
+            if left.isEmpty { continue }
             // Too deep to hold every folder on the way open. Nothing in it is touched, and the request runs.
             XCTAssertEqual(leftovers(), [folder.lastPathComponent: .interrupted])
             XCTAssertEqual(try ask(), other)
             XCTAssertEqual(leftovers(), [folder.lastPathComponent: .tooDeep])
-            XCTAssertEqual(try names(), [folder.lastPathComponent, lease(copy).lastPathComponent].sorted())
+            XCTAssertEqual(try names(), left)
             XCTAssertNotNil(try files.entry(at: nested(work, levels)))
             for file in ["baseline/1.txt", "work/3.txt"] { XCTAssertNotNil(try files.entry(at: folder.appendingPathComponent("D5/" + file))) }
             flatten(levels, below: work)
@@ -556,11 +560,12 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
 
     func testAFolderPutInPlaceAfterTheDecisionStaysAsItIs() throws {
         let copy = name(0), kept = root.appendingPathComponent("kept", isDirectory: true), clock = Clock()
-        for (step, spot) in [(Hooked.Event.moveAside, place(copy)), (.erase, aside(copy))] {
+        // Also right after the decision, when asking for the identity once more would accept the new folder.
+        for (step, spot) in [(Hooked.Event.check, place(copy)), (.moveAside, place(copy)), (.known, aside(copy)), (.erase, aside(copy))] {
             try leave(copy)
             let before = try snapshot(place(copy)), theirs = spot.appendingPathComponent("theirs"), times = Counter()
-            let io = Hooked { event, _ in
-                guard event == step, times.count == 0 else { return }
+            let io = Hooked { event, url in
+                guard event == step, times.count == 0, step != .known || url.lastPathComponent == spot.lastPathComponent else { return }
                 times.add()
                 try FileManager.default.moveItem(at: spot, to: kept)
                 try FileManager.default.createDirectory(at: spot, withIntermediateDirectories: false)
@@ -595,6 +600,13 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             try leave(copy)
             try WindowsFileFixture.setAttributes(lease(copy), readOnly: true, hidden: false)
             XCTAssertEqual(leftovers(), [copy: .interrupted])
+            // Whoever is clearing it has the file with fewer rights, and has it alone all the same.
+            let before = try snapshot(place(copy)), holder = try WindowsFileLease(lease(copy))
+            XCTAssertThrowsError(try WindowsFileLease(lease(copy))) { XCTAssertEqual(WindowsRecycleFiles.failure($0), .busy, "\($0)") }
+            XCTAssertEqual(leftovers(), [copy: .inUse])
+            XCTAssertEqual(try ask(), name(copy == name(0) ? 1 : 0))
+            XCTAssertEqual(try snapshot(place(copy)), before)
+            holder.close()
             XCTAssertEqual(try ask(), name(0))
             XCTAssertEqual(try names(), [])
         }
