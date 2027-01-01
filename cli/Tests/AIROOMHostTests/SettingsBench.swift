@@ -51,7 +51,8 @@ final class SettingsBench {
         let answer = Answer()
         page = SettingsPage(host: host, reports: reports, version: version,
                             updates: .init(fetch: { try await answer.get() }, history: folderUpdates ? nil : MemoryUpdateHistory()),
-                            loginFolder: root.appendingPathComponent("login", isDirectory: true))
+                            loginFolder: root.appendingPathComponent("login", isDirectory: true),
+                            copies: root.appendingPathComponent("copies", isDirectory: true))
         page.add(to: views, commands)
         ShellPage(host: host).add(to: views, commands)
         answer.bench = self

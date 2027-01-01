@@ -83,6 +83,13 @@ public struct TransactionFiles {
         #endif
     }
 
+    #if os(Windows)
+    /// Bounded by the number of matches, also in a folder with many other entries.
+    public func names(in directory: URL, startingWith prefix: String) throws -> [String] {
+        try WindowsTree.names(in: directory, startingWith: prefix)
+    }
+    #endif
+
     public func removeDirectory(_ directory: URL) throws {
         _ = try filePath(directory)
         #if os(Windows)

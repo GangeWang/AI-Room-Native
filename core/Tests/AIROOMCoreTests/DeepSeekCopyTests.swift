@@ -3,13 +3,18 @@ import XCTest
 @testable import AIROOMCore
 #if os(Windows)
 import AIROOMFiles
+import WinSDK
 #endif
 
 /// The real runner launches a local dsh stand-in. Its reply proves which copy,
 /// input and session it actually received, without an account or a network.
 final class DeepSeekCopyTests: XCTestCase {
     private let fm = FileManager.default
-    private let root = FileManager.default.temporaryDirectory.appendingPathComponent("d5-\(UUID().uuidString.prefix(12))", isDirectory: true)
+    /// Set in a second process of this test program that works in the first one's folder until it is killed.
+    private static let shared = "AIROOM_TEST_KILLED_DSH"
+    private let isSecond = ProcessInfo.processInfo.environment[shared] != nil
+    private let root = ProcessInfo.processInfo.environment[shared].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? FileManager.default.temporaryDirectory.appendingPathComponent("d5-\(UUID().uuidString.prefix(12))", isDirectory: true)
     private let member = MemberID(rawValue: "m-fixture")
     private let session = "session-deep-504"
     private var temporary: URL { root.appendingPathComponent("tmp", isDirectory: true) }
@@ -23,6 +28,7 @@ final class DeepSeekCopyTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        if isSecond { return }
         #if os(Windows)
         try WorkspaceCopies().remove(root)
         #else
@@ -287,6 +293,112 @@ final class DeepSeekCopyTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: hint), bytes)
             try fm.removeItem(at: hint)
         }
+    }
+
+    // MARK: Copies that a crash left behind
+
+    private func lease(_ copy: String) -> URL { temporary.appendingPathComponent(DeepSeekCopyNames.lease(copy)) }
+
+    /// The state after a crash during a run in that slot.
+    private func abandon(_ copy: String) throws {
+        let folder = temporary.appendingPathComponent(copy, isDirectory: true)
+        try fm.createDirectory(at: folder.appendingPathComponent("old/work"), withIntermediateDirectories: true)
+        try Data("stale".utf8).write(to: folder.appendingPathComponent("old/work/note.txt"))
+        try DeepSeekCopyLease.encode(WindowsRecycleFiles.identity(of: folder), name: copy).write(to: lease(copy))
+    }
+
+    private func names() throws -> [String] { try fm.contentsOfDirectory(atPath: temporary.path).sorted() }
+
+    /// The whole program is killed while its dsh runs in the copy, as from the Task Manager.
+    func testAKilledProgramTakesItsDshAlongAndTheNextTurnReclaimsTheCopy() async throws {
+        if isSecond {
+            binary = root.appendingPathComponent("slow-dsh.exe")
+            _ = try await ask()
+            return XCTFail("dsh was not killed")
+        }
+        try install()
+        let note = root.appendingPathComponent("running")
+        try TestProgram.install(#"""
+        #!/usr/bin/python3 -I
+        import os, time
+        with open("made-by-dsh", "w") as fp:
+            fp.write("half an answer")
+        with open(r"\#(note.path).new", "w") as fp:
+            fp.write(str(os.getpid()) + "|" + os.getcwd())
+        os.rename(r"\#(note.path).new", r"\#(note.path)")
+        time.sleep(60)
+        """#, at: root.appendingPathComponent("slow-dsh"))
+        let program = Process()
+        program.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        program.arguments = ["AIROOMCoreTests.DeepSeekCopyTests/testAKilledProgramTakesItsDshAlongAndTheNextTurnReclaimsTheCopy"]
+        program.environment = ProcessInfo.processInfo.environment.merging([Self.shared: root.path]) { $1 }
+        program.standardOutput = FileHandle.nullDevice
+        program.standardError = FileHandle.nullDevice
+        try program.run()
+        defer { if program.isRunning { program.terminate() } }
+        let end = Date.now + 60
+        while !fm.fileExists(atPath: note.path), program.isRunning, Date.now < end { try await Task.sleep(for: .milliseconds(20)) }
+        let running = try String(contentsOf: note, encoding: .utf8).components(separatedBy: "|")
+        let dsh = try XCTUnwrap(OpenProcess(DWORD(SYNCHRONIZE), false, XCTUnwrap(DWORD(running[0]))))
+        defer { CloseHandle(dsh) }
+        let copy = "airoom-readonly-dsh-\(key)"
+        XCTAssertTrue(running[1].contains(copy))
+        XCTAssertEqual(try names(), [lease(copy).lastPathComponent, copy])
+        // Another AI Room cannot touch it while dsh works.
+        let meanwhile = try await ask()
+        XCTAssertTrue(meanwhile.folder.contains("/ad1-\(key)/"))
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: running[1]).appendingPathComponent("made-by-dsh")), Data("half an answer".utf8))
+        // TerminateProcess on that one process. Windows has to end dsh.
+        program.terminate()
+        program.waitUntilExit()
+        XCTAssertEqual(WaitForSingleObject(dsh, 10_000), 0)
+        XCTAssertTrue(try names().contains(copy))
+        let next = try await ask()
+        XCTAssertTrue(next.folder.contains("/\(copy)/"), next.folder)
+        XCTAssertEqual(next.payload, "fresh")
+        XCTAssertEqual(try names().filter { !$0.hasPrefix(".airoom-dsh-v2-") }, [])
+    }
+
+    func testASessionStillResumesAtItsAddressAfterACrashInThatVerySlot() async throws {
+        try install()
+        let other = temporary.appendingPathComponent("airoom-readonly-dsh-\(key)", isDirectory: true)
+        try fm.createDirectory(at: other, withIntermediateDirectories: false)
+        let first = try await ask()
+        XCTAssertTrue(first.folder.contains("/ad1-\(key)/"))
+        let pages = try names().filter { $0.hasPrefix(".airoom-dsh-v2-") }
+        let page = temporary.appendingPathComponent(try XCTUnwrap(pages.first)), hint = try Data(contentsOf: page)
+        for _ in 0..<2 {
+            try abandon("ad1-\(key)")
+            let next = try await ask(resume: true)
+            XCTAssertTrue(next.result.resumed)
+            XCTAssertEqual(next.token, session)
+            XCTAssertEqual(next.folder, first.folder)
+            XCTAssertEqual(next.payload, "fresh")
+            XCTAssertEqual(try Data(contentsOf: page), hint)
+            XCTAssertEqual(try names(), (pages + [other.lastPathComponent]).sorted())
+        }
+    }
+
+    func testALegacySessionResumesAfterACrashWithoutRewritingItsHint() async throws {
+        try install()
+        let marker = try XCTUnwrap(routes.hints(for: session).first)
+        let binding = Data((member.rawValue + "\0" + source.standardizedFileURL.path + "\0" + session + "\0" + "16").utf8)
+        let bytes = ContentHash.sha256(Data(session.utf8)).prefix(8) + Data([16]) + ContentHash.sha256(binding)
+        try bytes.write(to: marker, options: .withoutOverwriting)
+        try abandon("ad16-\(key)")
+        let answer = try await ask(resume: true)
+        XCTAssertTrue(answer.result.resumed)
+        XCTAssertTrue(answer.folder.contains("/ad16-\(key)/"))
+        XCTAssertEqual(try Data(contentsOf: marker), bytes)
+        XCTAssertEqual(try names(), [marker.lastPathComponent])
+    }
+
+    func testARequestOfAnotherMemberClearsACopyBeyondTheNumberedSlots() async throws {
+        try install()
+        try abandon("ax-0123456789abcdef")
+        let answer = try await ask(as: MemberID(rawValue: "m-other"))
+        XCTAssertEqual(answer.payload, "fresh")
+        XCTAssertEqual(try names(), [])
     }
     #endif
 }
