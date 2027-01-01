@@ -7,7 +7,7 @@ package enum CommandLogText: CaseIterable, Sendable {
     case taskCancelled, goalReached, upgraded
 
     // What waits for the owner, and what the owner decided.
-    case needsApproval, approvalExpired, committed, commitStopped, commitRejected
+    case needsApproval, approvalExpired, committed, commitStopped, commitUnclear, commitRejected
     case ownerContinued, stillOutOfBudget, budgetUsedUp, keepsBranch
 
     // Handing the branch back: one entry, one line for each step.
@@ -19,7 +19,7 @@ package enum CommandLogText: CaseIterable, Sendable {
     case restoreWorktree
 
     // Why a task did not run. Saved as its result.
-    case pathsRefused, quotaUntil, quotaUnknown, quotaSampleEmpty
+    case pathsRefused, pathsUnclear, quotaUntil, quotaUnknown, quotaSampleEmpty
 
     // A task's report, after its first line.
     case result, commits, unclaimed, uncommitted
@@ -66,6 +66,9 @@ package enum CommandLogText: CaseIterable, Sendable {
         case .approvalExpired: ("「%@」的核准已失效。請重新送出目前的改動。", "Approval for %@ expired. Submit the current change again.")
         case .committed: ("已提交「%@」（%@），已釋放檔案鎖。", "Committed %@ (%@) and released its lock.")
         case .commitStopped: ("這次提交已中止。", "This commit was stopped.")
+        case .commitUnclear:
+            ("現在無法確認「%@」實際通往哪裡，所以還沒有提交。請稍後再試。",
+             "AI Room cannot tell right now where %@ leads, so it was not committed. Try again later.")
         case .commitRejected: ("擁有者拒絕提交 %@，改動留在 WIP 區。", "The owner rejected committing %@; the change stays in the worktree.")
         case .ownerContinued: ("擁有者讓房間繼續。", "The owner let the room continue.")
         case .stillOutOfBudget: ("預算用完，房間維持暫停。", "The budget is used up; the room stays paused.")
@@ -119,6 +122,9 @@ package enum CommandLogText: CaseIterable, Sendable {
             (CommandFailureNote.ignoredFiles.rawValue, "The worktree stays in place. Git ignores %@ local entries.%@")
 
         case .pathsRefused: ("這些路徑不能申請：%@", "These paths cannot be claimed: %@")
+        case .pathsUnclear:
+            ("現在無法確認這些路徑實際通往哪裡，所以一個檔案都沒有申請：%@。請稍後再試。",
+             "AI Room cannot tell right now where these paths lead, so no file was claimed: %@. Try again later.")
         case .quotaUntil: ("額度用完了，預計 %@ 恢復。", "Out of quota until about %@.")
         case .quotaUnknown: ("額度用完了，還不知道何時恢復。", "Out of quota; the reset time is not known yet.")
         case .quotaSampleEmpty: ("最新的官方額度顯示已經用完。", "The latest official quota sample shows none left.")
@@ -167,7 +173,7 @@ package enum CommandLogText: CaseIterable, Sendable {
         }
     }
 
-    package static let whyNotRun: Set<CommandLogText> = [.pathsRefused, .quotaUntil, .quotaUnknown, .quotaSampleEmpty]
+    package static let whyNotRun: Set<CommandLogText> = [.pathsRefused, .pathsUnclear, .quotaUntil, .quotaUnknown, .quotaSampleEmpty]
 
     package static func isRecycleNotice(_ text: String) -> Bool {
         guard let line = read(text)?.line else { return false }

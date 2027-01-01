@@ -78,9 +78,11 @@ final class SavedErrorWordingTests: XCTestCase {
         })
     }
 
-    private func recycleExamples(_ issue: Int) throws -> [String: String] {
+    private func recycleExamples(_ issue: Int) throws -> [String: String] { try logExamples("recycle-log-\(issue)") }
+
+    private func logExamples(_ name: String) throws -> [String: String] {
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
-        let url = directory.appendingPathComponent("recycle-log-\(issue).json")
+        let url = directory.appendingPathComponent("\(name).json")
         return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
     }
 
@@ -183,6 +185,7 @@ final class SavedErrorWordingTests: XCTestCase {
             let notices = try recycleExamples(471)
             XCTAssertTrue(Set(saved.keys).isDisjoint(with: notices.keys))
             saved.merge(notices) { original, _ in original }
+            saved.merge(try logExamples("unclear-log-514")) { original, _ in original }
         }
         #if os(Windows)
         // The original fixtures remain immutable and are replayed above.

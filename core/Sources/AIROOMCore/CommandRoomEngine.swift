@@ -40,7 +40,10 @@ public final class CommandRoomEngine {
     private lazy var commits = CommandRoomCommits(services: services) { [weak self] event in
         self?.handleCommit(event)
     }
-    private lazy var taskRuns: CommandTaskRuns = CommandTaskRuns(services: services, commits: commits) { [weak self] task, executor, outcome in
+    private lazy var taskRuns: CommandTaskRuns = CommandTaskRuns(services: services, commits: commits, claimRetries: CommandClaimRetries { [weak self] in
+        guard let self else { return }
+        self.taskRuns.schedule(in: self.taskContext)
+    }) { [weak self] task, executor, outcome in
         guard let self else { return }
         await self.taskRuns.runEnded(task, executor: executor, outcome: outcome, in: self.taskContext)
     }

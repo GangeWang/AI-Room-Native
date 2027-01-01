@@ -9,7 +9,14 @@ public enum WindowsLandingPath {
     /// that do not exist yet keep their spelling. nil when Windows cannot tell:
     /// a link to something missing, an entry this account cannot open, a device.
     public static func of(_ path: String) -> String? {
-        guard let full = fullPath(path), let (root, names) = PathRules.windows.rooted(full) else { return nil }
+        guard case .at(let place) = landing(of: path, asking: answer) else { return nil }
+        return place
+    }
+
+    /// The same, apart from `unknown`: an entry that could not be opened this time
+    /// may still lead somewhere. `asking` answers in the words of `answer`.
+    public static func landing(of path: String, asking: (PathQuestion) -> PathAnswer) -> PathLanding {
+        guard let full = fullPath(path), let (root, names) = PathRules.windows.rooted(full) else { return .nowhere }
         func entry(_ count: Int) -> String { extended(root, names.prefix(count)) }
         func below(_ landing: String, _ count: Int) -> String? {
             guard let folder = plain(landing) else { return nil }
@@ -18,20 +25,36 @@ public enum WindowsLandingPath {
         }
         // Most paths exist. Otherwise look for the deepest part that does, by
         // halves: a member can send a path with thousands of parts.
-        var found = -1, landing: String?, missing = names.count + 1
+        var found = -1, landing = PathLanding.unknown, missing = names.count + 1
         var next = names.count
         while found + 1 < missing {
-            switch follow(entry(next)) {
-            case .landed(let place): found = next; landing = place
-            case .refused: found = next; landing = nil
+            switch asking(PathQuestion(.target, entry(next))) {
+            case .leads(let place): found = next; landing = .at(place)
+            case .nowhere: found = next; landing = .nowhere
+            case .present, .unknown: found = next; landing = .unknown
             case .absent: missing = next
             }
             next = next == names.count && names.count > 0 && found < 0 ? names.count - 1 : (found + missing) / 2
         }
-        // An entry that is there but leads nowhere is a dangling link. Writing
-        // through it would create the file at its target.
-        guard found >= 0, let landing, missing > names.count || !entryExists(entry(missing)) else { return nil }
-        return below(landing, found)
+        guard case .at(let place) = landing else { return landing }
+        if missing <= names.count {
+            switch asking(PathQuestion(.entry, entry(missing))) {
+            case .absent: break
+            case .unknown: return .unknown
+            // An entry that is there but leads nowhere is a dangling link. Writing
+            // through it would create the file at its target.
+            case .leads, .present, .nowhere: return .nowhere
+            }
+        }
+        return below(place, found).map(PathLanding.at) ?? .nowhere
+    }
+
+    /// Asks Windows about a path in the `extended` spelling.
+    public static func answer(_ question: PathQuestion) -> PathAnswer {
+        switch question.subject {
+        case .target: follow(question.path)
+        case .entry: entry(question.path)
+        }
     }
 
     /// The spelling for Win32 calls that may meet a path longer than 260 characters.
@@ -73,8 +96,6 @@ public enum WindowsLandingPath {
         return fullPath(native)?.utf16.elementsEqual(native.utf16) == true
     }
 
-    private enum Followed { case landed(String), absent, refused }
-
     /// The absolute spelling, with `.` and `..` worked out by Windows.
     private static func fullPath(_ path: String) -> String? {
         guard !path.isEmpty, !path.unicodeScalars.contains("\0") else { return nil }
@@ -105,13 +126,21 @@ public enum WindowsLandingPath {
         }
     }
 
-    private static func follow(_ path: String) -> Followed {
+    private static func follow(_ path: String) -> PathAnswer {
         let (handle, code) = open(path, flags: 0)
-        guard let handle else {
-            return code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND ? .absent : .refused
-        }
+        guard let handle else { return failure(code) }
         defer { CloseHandle(handle) }
-        return finalName(handle).map(Followed.landed) ?? .refused
+        return finalName(handle).map(PathAnswer.leads) ?? .unknown
+    }
+
+    /// Only codes that stay the same however often one asks are an answer. Access
+    /// denied is not: Windows also reports it while an entry is being deleted.
+    private static func failure(_ code: DWORD) -> PathAnswer {
+        if code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND { return .absent }
+        if code == ERROR_CANT_RESOLVE_FILENAME || code == ERROR_INVALID_NAME || code == ERROR_BAD_PATHNAME
+            || code == ERROR_FILENAME_EXCED_RANGE || code == ERROR_DIRECTORY || code == ERROR_INVALID_REPARSE_DATA
+            || code == ERROR_REPARSE_TAG_INVALID { return .nowhere }
+        return .unknown
     }
 
     static func finalName(_ handle: HANDLE, volume: DWORD = DWORD(VOLUME_NAME_DOS)) -> String? {
@@ -121,11 +150,11 @@ public enum WindowsLandingPath {
         return String(decoding: buffer.prefix(Int(count)), as: UTF16.self)
     }
 
-    private static func entryExists(_ path: String) -> Bool {
+    private static func entry(_ path: String) -> PathAnswer {
         let (handle, code) = open(path, flags: DWORD(FILE_FLAG_OPEN_REPARSE_POINT))
-        guard let handle else { return code != ERROR_FILE_NOT_FOUND && code != ERROR_PATH_NOT_FOUND }
+        guard let handle else { return failure(code) }
         CloseHandle(handle)
-        return true
+        return .present
     }
 
     /// `\\?\C:\x` as `C:/x` and `\\?\UNC\server\share\x` as `//server/share/x`.
