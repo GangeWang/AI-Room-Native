@@ -30,6 +30,10 @@ public final class UpdateReminders {
         public enum Phase: Equatable, Sendable {
             case checking
             case unreachable
+            /// GitHub can be reached, but takes no more requests from here for now.
+            case limited(until: Date?)
+            /// GitHub answered without a release this app can use.
+            case unusable
             case available(version: String)
             case current(version: String)
         }
@@ -37,7 +41,8 @@ public final class UpdateReminders {
         public let language: InterfaceLanguage
     }
 
-    public typealias Fetch = @Sendable () async -> ReleaseInfo?
+    /// Throws `UpdateCheckError` when GitHub did answer.
+    public typealias Fetch = @Sendable () async throws -> ReleaseInfo
 
     static let lastCheckKey = "AIROOM.lastUpdateCheck"
     static let skippedKey = "AIROOM.skippedUpdate"
@@ -58,7 +63,7 @@ public final class UpdateReminders {
     public private(set) var status: Status? { willSet { onChange?() } }
 
     public convenience init(currentVersion: String, defaults: UserDefaults = .standard,
-                            fetch: @escaping Fetch = { try? await UpdateCheck.fetchLatest() },
+                            fetch: @escaping Fetch = { try await UpdateCheck.fetchLatest() },
                             language: @escaping @MainActor () -> InterfaceLanguage,
                             report: @escaping @MainActor (Status?) -> Void) {
         self.init(currentVersion: currentVersion, history: defaults, fetch: fetch, language: language, report: report)
@@ -91,11 +96,12 @@ public final class UpdateReminders {
         if manual { setStatus(.checking) }
         let fetch = fetch
         Task { [weak self] in
-            let result = await Task.detached { await fetch() }.value
+            let result = await Task.detached { try await fetch() }.result
             guard let self else { return }
             self.checking = false
-            guard let release = result else {
-                if manual { self.setStatus(.unreachable) }
+            let release: ReleaseInfo
+            do { release = try result.get() } catch {
+                if manual { self.setStatus(Self.phase(for: error)) }
                 if announce { self.report(self.status) }
                 return
             }
@@ -109,6 +115,14 @@ public final class UpdateReminders {
             }
             // A newer version shows as the banner; otherwise say so.
             if announce && !newer { self.report(self.status) }
+        }
+    }
+
+    private static func phase(for error: any Error) -> Status.Phase {
+        switch error as? UpdateCheckError {
+        case .limited(let until): .limited(until: until)
+        case .unusable: .unusable
+        case nil: .unreachable
         }
     }
 
