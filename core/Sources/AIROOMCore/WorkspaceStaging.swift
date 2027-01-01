@@ -343,21 +343,9 @@ public final class WorkspaceStaging {
         }
     }
 
-    #if os(Windows)
-    // NTFS can distinguish two spellings that Swift treats as one key, even
-    // when each snapshot contains just one of them. Check before merging.
-    private static func requireMatchingSpellings(_ before: [String: URL], _ after: [String: URL]) throws {
-        for path in after.keys {
-            if let i = before.index(forKey: path), !before[i].key.utf8.elementsEqual(path.utf8) {
-                throw WorkspaceError.unsafeFile(path)
-            }
-        }
-    }
-    #endif
-
     static func compare(_ before: [String: URL], _ after: [String: URL], checkPermissions: Bool = false) throws -> [FileChange] {
         #if os(Windows)
-        try requireMatchingSpellings(before, after)
+        try WorkspaceWriteInputs.requireMatchingSpellings(before, after)
         #endif
         return try Set(before.keys).union(after.keys).sorted().compactMap { path in
             guard let old = before[path] else { return FileChange(path: path, kind: .added) }
@@ -453,7 +441,7 @@ public final class WorkspaceStaging {
             try copies.copy(work, to: next)
         }
         let (before, after) = try WorkspaceWriteInputs.read(self, from: rebaseline ? previous : old,
-                                                             to: rebaseline ? next : work)
+                                                             to: rebaseline ? next : work, destination: target)
         let changes = try Self.compare(before, after)
         guard !changes.isEmpty else {
             if let round { _ = try round.inventory(folder) }
@@ -603,11 +591,13 @@ public final class WorkspaceStaging {
     private struct Comparison {
         let target: WorkspaceDirectory
         let before: [String: URL], after: [String: URL]
+        let written: [String: WrittenFile]
         private let deleted: [String: [String]]
 
-        init(target: WorkspaceDirectory, before: [String: URL], after: [String: URL], written: Set<String>) {
+        init(target: WorkspaceDirectory, before: [String: URL], after: [String: URL], written: [String: WrittenFile]) {
             self.target = target; self.before = before; self.after = after
-            deleted = Dictionary(grouping: Set(before.keys).union(written).filter { after[$0] == nil }, by: Self.folded)
+            self.written = written
+            deleted = Dictionary(grouping: Set(before.keys).union(written.keys).filter { after[$0] == nil }, by: Self.folded)
         }
 
         private static func folded(_ path: String) -> String { path.precomposedStringWithCanonicalMapping.lowercased() }
@@ -633,17 +623,22 @@ public final class WorkspaceStaging {
     private func comparison(_ id: UUID, with original: URL, writing: Bool = false) throws -> Comparison {
         try requireFinished(id)
         let target = try WorkspaceDirectory(validatedWriteFolder(original), copies: copies)
-        let (before, after) = try WorkspaceWriteInputs.read(self, from: baselineDirectory(id), to: workingDirectory(id), writing: writing)
+        // Only a file actually delivered by us can be deleted on the strength
+        // of a receipt alone. Use the same receipt for preflight and planning.
+        let known = try written(id)
+        let delivered = known.values.compactMap { $0.accepted && $0.file != nil ? $0.path : nil }
+        let (before, after) = try WorkspaceWriteInputs.read(self, from: baselineDirectory(id), to: workingDirectory(id),
+                                                             destination: target, writing: writing, delivered: delivered)
         #if os(Windows)
-        try Self.requireMatchingSpellings(before, after)
+        try WorkspaceWriteInputs.requireMatchingSpellings(before, after)
         #endif
-        return Comparison(target: target, before: before, after: after, written: Set(try written(id).keys))
+        return Comparison(target: target, before: before, after: after, written: known)
     }
 
     /// Remembers the copy's changes as found in `original`, for a round written by a version that did not note it.
     func rememberFound(id: UUID, original: URL) throws {
         let compared = try comparison(id, with: original)
-        var known = try written(id)
+        var known = compared.written
         for change in try Self.compare(compared.before, compared.after) where try known[change.path] == nil && compared.isThere(change.path) {
             known[change.path] = try keep(compared.after[change.path], change.path, in: writtenDirectory(id), accepted: false)
         }
@@ -660,7 +655,8 @@ public final class WorkspaceStaging {
                    commit: () throws -> Void = {}) throws {
         try requireNoWriteBack(id)
         let journal = stageDirectory(id).appendingPathComponent("write-back.json")
-        let compared = try comparison(id, with: original, writing: true), known = try written(id)
+        let compared = try comparison(id, with: original, writing: true)
+        let known = compared.written
         var edits: [WorkspaceDirectory.Edit] = [], delivered = Set<String>()
         for path in Set(compared.before.keys).union(compared.after.keys).union(known.keys).sorted() {
             let old = compared.before[path], new = compared.after[path], sent = known[path]
