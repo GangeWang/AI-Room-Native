@@ -44,6 +44,13 @@ enum WindowsTree {
         }
     }
 
+    /// NTFS answers this from its index without listing the rest of the folder.
+    /// It also compares the short 8.3 names, which are not meant here.
+    static func names(in url: URL, startingWith prefix: String) throws -> [String] {
+        try entries(in: name(url), startingWith: Array(prefix.utf16)).map { String(decoding: $0.name, as: UTF16.self) }
+            .filter { $0.hasPrefix(prefix) }
+    }
+
     /// Inspect the exact names the shell must be able to put back. The
     /// extended prefix used for inspection does not count toward either limit.
     static func checkForRecycle(_ url: URL, checkingReaders: Bool = false) throws {
@@ -134,9 +141,9 @@ enum WindowsTree {
         try entries(in: folder).map(\.name)
     }
 
-    private static func entries(in folder: Name) throws -> [Entry] {
+    private static func entries(in folder: Name, startingWith prefix: Name = []) throws -> [Entry] {
         var data = WIN32_FIND_DATAW()
-        guard let search = call(child(folder, [0x2A]), { FindFirstFileW($0, &data) }), search != INVALID_HANDLE_VALUE else {
+        guard let search = call(child(folder, prefix + [0x2A]), { FindFirstFileW($0, &data) }), search != INVALID_HANDLE_VALUE else {
             let code = GetLastError()
             if code == ERROR_FILE_NOT_FOUND || code == ERROR_NO_MORE_FILES { return [] }
             throw WindowsFileCalls.failure(code)
