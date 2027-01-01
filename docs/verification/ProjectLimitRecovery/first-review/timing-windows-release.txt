@@ -1,0 +1,17 @@
+Windows 11 NTFS, Swift 6.4.4 Release, four physical cores. Test log SHA-256 e33322a4c20f89ce2d65bc3cc977be942f62632904798636ca2a1599c302bae3
+PERF530 normal2000.review1 elapsed_ms=465
+PERF530 normal2000.review2 elapsed_ms=457
+PERF530 normal2000.review3 elapsed_ms=421
+PERF530 normal2000 count=2000 receipt=0 owner=unchanged
+PERF530 keep190.review elapsed_ms=2892
+PERF530 keep190.resolve elapsed_ms=2475
+PERF530 keep190.recheck elapsed_ms=11
+PERF530 keep190 owner=unchanged backup=verified
+PERF530 reduce3000.review elapsed_ms=1801
+PERF530 reduce3000.resolve elapsed_ms=5442
+PERF530 reduce3000.recheck elapsed_ms=436
+PERF530 reduce3000 kept=1990 backup=1010 receipt=0 owner=unchanged
+PERF530 withdraw190.review elapsed_ms=2907
+PERF530 withdraw190.resolve elapsed_ms=2029
+PERF530 withdraw190.recheck elapsed_ms=15
+PERF530 withdraw190 owner=unchanged backup=verified

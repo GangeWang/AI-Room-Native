@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import XCTest
-import AIROOMCore
+@testable import AIROOMCore
 @testable import AIROOMNative
 import AIROOMWording
 
@@ -66,6 +66,109 @@ final class WorkbenchHostBindingTests: XCTestCase {
         model.automation.configureDailyOpening(enabled: true)
         XCTAssertEqual(try store.load().dailyOpening.roomID, new)
         withExtendedLifetime(subscription) {}
+    }
+
+    func testBusyArchivePreviewsRetryWithoutChangingTopicsOrCachingTheFallback() async throws {
+        let (model, store) = try await loaded()
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2UAAAAASUVORK5CYII="))
+        let file = ChatAttachment(fileName: "uploaded.png", kind: .image, mediaType: "image/png", byteCount: png.count)
+        let room = RoomImage(attachment: file)
+        try store.storeAttachment(png, id: file.id)
+        var member = try XCTUnwrap(model.archiveStore.card(.claude))
+        member.avatar = file
+        member.portrait = file
+        model.updateMember(member)
+        let cache = model.archiveStore.memberImages
+        let before = model.desk.inputTarget(for: .claude)
+        let root = store.root
+        let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let writer = Task.detached {
+            try MaterialTransaction(root: root).locked {
+                entered.signal()
+                return release.wait(timeout: .now() + 5) == .success
+            }
+        }
+        defer { release.signal() }
+        XCTAssertEqual(entered.wait(timeout: .now() + 3), .success)
+        var refreshes = 0
+        let refresh = model.archiveStore.objectWillChange.sink { refreshes += 1 }
+        XCTAssertFalse(cache.avatarSource(.claude)?.isUploadedAvatar == true)
+        XCTAssertNotEqual(cache.portrait(.claude)?.key, "upload:\(file.id)")
+        XCTAssertNil(model.desk.attachmentData(file.id))
+        XCTAssertNil(model.lounge.imageGeneration.imageData(room))
+        XCTAssertEqual(model.desk.attachmentPreview(file.id), .busy)
+        var attempts = 0
+        let thumbnail = Task {
+            await AttachmentPreviewReader.read {
+                attempts += 1
+                return model.desk.attachmentPreview(file.id)
+            }
+        }
+        let picture = Task { await model.lounge.imageGeneration.preview(room) }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while attempts < 1, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertGreaterThan(attempts, 0)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(refreshes, 0)
+        release.signal()
+        let releasedByTest = try await writer.value
+        XCTAssertTrue(releasedByTest, "A preview blocked the UI until the writer timed out")
+        let thumb = await thumbnail.value, photo = await picture.value
+        XCTAssertEqual(thumb, png)
+        XCTAssertEqual(photo, png)
+        XCTAssertGreaterThan(attempts, 1)
+        while refreshes == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(refreshes, 1)
+        XCTAssertEqual(model.desk.inputTarget(for: .claude), before)
+        XCTAssertEqual(cache.portrait(.claude)?.key, "upload:\(file.id)")
+        XCTAssertTrue(cache.avatarSource(.claude)?.isUploadedAvatar == true)
+        withExtendedLifetime(refresh) {}
+    }
+
+    func testLoungePictureExportWaitsForTheLockWhileItsMacPreviewDoesNot() async throws {
+        let (model, store) = try await loaded()
+        let png = Data([137, 80, 78, 71])
+        let file = ChatAttachment(fileName: "saved.png", kind: .image, mediaType: "image/png", byteCount: png.count)
+        let image = RoomImage(attachment: file)
+        try store.storeAttachment(png, id: file.id)
+        let root = store.root
+        let locked = DispatchSemaphore(value: 0), reading = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        let owner = Task.detached {
+            try MaterialTransaction(root: root).locked {
+                locked.signal()
+                guard reading.wait(timeout: .now() + 5) == .success else { return false }
+                // Release even if the reader is still correctly waiting.
+                return finished.wait(timeout: .now() + .milliseconds(150)) == .timedOut
+            }
+        }
+        XCTAssertEqual(locked.wait(timeout: .now() + 3), .success)
+        XCTAssertNil(model.lounge.imageGeneration.imageData(image))
+        reading.signal()
+        // This is the public read used by the host's lounge.savePicture.
+        let exported = model.lounge.session.images.imageData(image)
+        finished.signal()
+        let waited = try await owner.value
+        XCTAssertTrue(waited)
+        XCTAssertEqual(exported, png)
+        XCTAssertEqual(model.lounge.imageGeneration.imageData(image), png)
+    }
+
+    func testARealPreviewFailureDoesNotPollAndCancelledViewsStopRetrying() async throws {
+        var reads = 0
+        let missing = await AttachmentPreviewReader.read { reads += 1; return .unavailable }
+        XCTAssertNil(missing)
+        XCTAssertEqual(reads, 1)
+        let retry = Task { await AttachmentPreviewReader.read { reads += 1; return .busy } }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while reads < 2, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertGreaterThanOrEqual(reads, 2)
+        retry.cancel()
+        let cancelled = await retry.value
+        XCTAssertNil(cancelled)
+        let count = reads
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(reads, count)
     }
 
     func testRestoreDropsCachedMemberImageEvenWhenAttachmentIDIsUnchanged() async throws {

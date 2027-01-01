@@ -42,6 +42,27 @@ public struct TransactionFiles {
         self.manager = manager
     }
 
+    public enum AccessError: Error {
+        case busy
+        case reentrant
+    }
+
+    public func withExclusiveAccess<T>(to root: URL, _ body: () throws -> T) throws -> T {
+        try withExclusiveAccess(to: root, waiting: true, body)
+    }
+
+    // The kernel lock still orders all threads and processes. A synchronous
+    // callback on this thread must not wait for its own descriptor, even
+    // through a second store or a different spelling of the same path.
+    private func withOwner<T>(_ identity: Entry, _ body: () throws -> T) throws -> T {
+        let key = "AIROOMFiles.material.\(identity.volume).\(identity.number).\(identity.upperNumber)"
+        let held = Thread.current.threadDictionary
+        guard held[key] == nil else { throw AccessError.reentrant }
+        held[key] = true
+        defer { held.removeObject(forKey: key) }
+        return try body()
+    }
+
     public func createPrivateDirectory(_ directory: URL) throws {
         _ = try filePath(directory)
         #if os(Windows)
@@ -199,7 +220,7 @@ public struct TransactionFiles {
 
     /// Windows cannot byte-lock a directory. Keep a stable lock file per root.
     /// Never delete it on release: waiting writers must lock the same file.
-    public func withExclusiveAccess<T>(to root: URL, _ body: () throws -> T) throws -> T {
+    public func withExclusiveAccess<T>(to root: URL, waiting: Bool, _ body: () throws -> T) throws -> T {
         _ = try filePath(root)
         let path = root.appendingPathComponent(".airoom-material.lock")
         let handle = try native(path).withCString(encodedAs: UTF16.self) { name -> HANDLE in
@@ -214,12 +235,18 @@ public struct TransactionFiles {
         let metadata = try info(handle)
         guard metadata.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) == 0,
               metadata.nNumberOfLinks == 1 else { throw CocoaError(.fileWriteNoPermission) }
-        var offset = OVERLAPPED()
-        guard LockFileEx(handle, DWORD(LOCKFILE_EXCLUSIVE_LOCK), 0, 1, 0, &offset) else {
-            throw failure(GetLastError())
+        let identity = try WindowsFileID(handle: handle).entry(kind: .regular, fileSystem: nil, legacyIndex: nil)
+        return try withOwner(identity) {
+            var offset = OVERLAPPED()
+            let flags = DWORD(LOCKFILE_EXCLUSIVE_LOCK) | (waiting ? 0 : DWORD(LOCKFILE_FAIL_IMMEDIATELY))
+            guard LockFileEx(handle, flags, 0, 1, 0, &offset) else {
+                let code = GetLastError()
+                if !waiting, code == ERROR_LOCK_VIOLATION { throw AccessError.busy }
+                throw failure(code)
+            }
+            defer { UnlockFileEx(handle, 0, 1, 0, &offset) }
+            return try body()
         }
-        defer { UnlockFileEx(handle, 0, 1, 0, &offset) }
-        return try body()
     }
     #else
     private func failure(_ code: Int32) -> POSIXError { POSIXError(.init(rawValue: code) ?? .EIO) }
@@ -243,12 +270,21 @@ public struct TransactionFiles {
         if unlink(try filePath(url)) != 0 && errno != ENOENT { throw failure(errno) }
     }
 
-    public func withExclusiveAccess<T>(to root: URL, _ body: () throws -> T) throws -> T {
+    public func withExclusiveAccess<T>(to root: URL, waiting: Bool, _ body: () throws -> T) throws -> T {
         let fd = open(try filePath(root), O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { throw failure(errno) }
         defer { close(fd) }
-        guard flock(fd, LOCK_EX) == 0 else { throw failure(errno) }
-        return try body()
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw failure(errno) }
+        let identity = Entry(kind: .directory, volume: UInt64(truncatingIfNeeded: info.st_dev), number: UInt64(info.st_ino))
+        return try withOwner(identity) {
+            guard flock(fd, waiting ? LOCK_EX : LOCK_EX | LOCK_NB) == 0 else {
+                let code = errno
+                if !waiting, code == EWOULDBLOCK { throw AccessError.busy }
+                throw failure(code)
+            }
+            return try body()
+        }
     }
     #endif
 }

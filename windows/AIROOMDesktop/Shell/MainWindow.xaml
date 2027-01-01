@@ -54,6 +54,7 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <StackPanel>
+                    <InfoBar x:Name="AttachmentRepair" IsOpen="False" IsClosable="False" Severity="Warning" />
                     <shell:UpdateBanner x:Name="NewVersion" />
                     <InfoBar x:Name="Banner" IsOpen="False" IsClosable="True" Severity="Warning" />
                 </StackPanel>

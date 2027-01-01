@@ -6,6 +6,7 @@ namespace AIROOM.Desktop.Pages.Projects;
 internal static class RoundReopeningDialog
 {
     public static Task<bool> Resume(ProjectState state, XamlRoot root) =>
+        state.Project is { Step: "executing" } flow ? RoundLimitDialog.Run(state, flow.Id, root) :
         Run(state, root, "finishTasks", null, answer => state.Do("resume", project => new { project, reopening = answer }));
 
     public static Task<bool> Return(ProjectState state, XamlRoot root, string note) =>

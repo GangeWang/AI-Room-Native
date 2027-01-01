@@ -36,10 +36,13 @@ final class SettingsBench {
     /// Everything the client was ever sent.
     private(set) var sent = ""
 
-    init(_ state: SavedState, version: String = "0.7.0", folderUpdates: Bool = false, probe: @escaping OfficialCLIAccountChecks.Probe = { _, _ in .authenticated }) async throws {
+    init(_ state: SavedState, version: String = "0.7.0", folderUpdates: Bool = false,
+         beforeOpen: (LocalStateStore) throws -> Void = { _ in },
+         probe: @escaping OfficialCLIAccountChecks.Probe = { _, _ in .authenticated }) async throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-settings-\(UUID())", isDirectory: true)
         let store = try LocalStateStore(root: root, protector: PlainProtector(), exportCrypto: PlainExportCrypto())
         try store.save(state)
+        try beforeOpen(store)
         var services = WorkstationServices(stage: { QuietStage() }, broadcast: QuietStage(), home: root, environment: [:])
         services.accountProbe = probe
         host = WorkstationHost(store: store, runner: IdleRunner(), services: services, startsBackgroundWork: false, outlets: reports.outlets)

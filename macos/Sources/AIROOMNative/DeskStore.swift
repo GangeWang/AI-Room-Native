@@ -96,7 +96,10 @@ final class DeskStore: ObservableObject {
     // MARK: Attachments
     func addAttachments(_ urls: [URL], to agent: MemberID) { editing.addAttachments(urls, to: agent) }
     func removeDraftAttachment(_ id: UUID, from agent: MemberID) { editing.removeDraftAttachment(id, from: agent) }
-    func attachmentData(_ id: UUID) -> Data? { try? archiveStore.persistence?.loadAttachment(id: id) }
+    func attachmentData(_ id: UUID) -> Data? { attachmentPreview(id).data }
+    func attachmentPreview(_ id: UUID) -> LocalStateStore.AttachmentPreview {
+        archiveStore.persistence?.previewAttachment(id: id) ?? .unavailable
+    }
     func submit(to agent: MemberID) { editing.submit(to: agent) }
 
     // MARK: Member desk folders

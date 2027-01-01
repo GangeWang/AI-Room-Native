@@ -7,6 +7,18 @@ struct AttachmentRollbackError: Error {
     let remaining: [String]
 }
 
+/// Local publication and a transferred repair need different instructions.
+/// Both can be present in one store, independent of the current save state.
+package struct AttachmentRepairs: Equatable, Sendable {
+    package let transferred: Bool
+    package let local: Bool
+
+    package init(transferred: Bool = false, local: Bool = false) {
+        self.transferred = transferred
+        self.local = local
+    }
+}
+
 /// New material is hard-linked into place until state is atomically published.
 /// The source state disappears at commit, so restart never has to infer ownership
 /// from the current topic list (which omits attachments held only by backups).
@@ -165,8 +177,8 @@ struct MaterialTransaction {
     }
 
     /// Serialize recovery, publication and export, including across app processes.
-    func locked<T>(_ body: () throws -> T) throws -> T {
-        try files.withExclusiveAccess(to: root, body)
+    func locked<T>(waiting: Bool = true, _ body: () throws -> T) throws -> T {
+        try files.withExclusiveAccess(to: root, waiting: waiting, body)
     }
 
     // An older reader must not run its new-file-only rollback on a repair.
@@ -337,12 +349,38 @@ struct MaterialTransaction {
         try files.children(of: root).filter { $0.lastPathComponent.hasPrefix(".material-") }
     }
 
+    struct Unpublished: Error {}
+
+    func pendingRepairs() throws -> AttachmentRepairs {
+        var local = false, transferred = false
+        let items = try stages()
+        for folder in items {
+            do {
+                guard let manifest = try receipt(folder), !manifest.attachments.isEmpty else { continue }
+                if try unpublished(manifest, in: folder) { local = true }
+            } catch let moved as Transferred {
+                if try !approved(moved, in: items) { transferred = true }
+            }
+        }
+        return AttachmentRepairs(transferred: transferred, local: local)
+    }
+
+    private func unpublished(_ manifest: Manifest, in folder: URL) throws -> Bool {
+        let state = folder.appendingPathComponent(manifest.encrypted ? "state.aesgcm" : "state.json")
+        return try inspect(state) != nil
+    }
+
     /// An account can open without serving uncommitted replacement bytes.
     /// This also covers callers which open the store just to fetch a picture.
     func checkAccess(to id: UUID) throws {
         let items = try stages()
         for folder in items {
-            do { _ = try receipt(folder) }
+            do {
+                guard let manifest = try receipt(folder), manifest.attachments.contains(id) else { continue }
+                // A crashed writer may leave installed bytes before publication.
+                // Only recovery or publication may make that ID available again.
+                if try unpublished(manifest, in: folder) { throw Unpublished() }
+            }
             catch let moved as Transferred {
                 if moved.ids.contains(id), try !approved(moved, in: items) { throw moved }
             }

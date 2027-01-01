@@ -22,9 +22,12 @@
     <Compile Include="..\AIROOMDesktop\Backend\PickerSelection.cs" Link="PickerSelection.cs" />
     <Compile Include="..\AIROOMDesktop\Backend\ExplorerSelection.cs" Link="ExplorerSelection.cs" />
     <Compile Include="..\AIROOMDesktop\Log.cs" Link="Log.cs" />
+    <Compile Include="..\AIROOMDesktop\Backend\ArtStore.cs" Link="ArtStore.cs" />
+    <Compile Include="..\AIROOMDesktop\Shell\SidebarAvatars.cs" Link="SidebarAvatars.cs" />
     <Compile Include="..\AIROOMDesktop\Controls\RoundtableDrafts.cs" Link="RoundtableDrafts.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectDraftBook.cs" Link="ProjectDraftBook.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\RoundReopening.cs" Link="RoundReopening.cs" />
+    <Compile Include="..\AIROOMDesktop\Pages\Projects\RoundLimit.cs" Link="RoundLimit.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\PlanRequest.cs" Link="PlanRequest.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectWritePrompt.cs" Link="ProjectWritePrompt.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectWriteText.cs" Link="ProjectWriteText.cs" />

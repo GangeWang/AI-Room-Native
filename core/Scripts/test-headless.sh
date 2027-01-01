@@ -22,14 +22,16 @@ cp -R Sources/{AIROOMCore,AIROOMIdentity,AIROOMStage,AIROOMProcesses,AIROOMTrans
 for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostTests ModelCatalogLoaderTests \
              FakeCLIRunner TestProgram CLIPlatformTests AccountProbeTests \
              CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests DeskFolderSwitchTests StreamOutputCompatibilityTests ChatDraftBookTests \
+             InterruptedRepairTests ConcurrentMaterialAccessTests StateOnlyRecoveryTests TransferredRepairTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandLockPublicationTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests ManualBackupDraftTests MemberRosterActionsTests UpdateRemindersTests \
-             ProjectMergeLimitTests ProjectReportCompatibilityTests ProjectModifiedRoundTests \
+             ProjectMergeLimitTests ProjectLimitRecoveryTests ProjectLimitOverlapTests ProjectLimitGuardTests ProjectReportCompatibilityTests ProjectModifiedRoundTests \
              ProjectFlowTests RoundReportTests PlanChangeRetryTests ProjectWritingHandoffTests ProjectFlowCoordinatorTests \
              ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests \
              ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
              LiveStageTests \
+             OBSTestClock OBSOpeningSafetyTests OBSStopNoticeTests OBSAudioRefreshTests \
              OBSShowDirectorTests LiveStageDirectorTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
 done
@@ -175,6 +177,18 @@ for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
             CommandRoomEngineTests/testAWorkerClaimsCommitsAndTheCommanderHearsTheResult \
             OBSShowDirectorTests/testMissingSourcesKeepHostAndStreamInParticipantOrder \
             OBSShowDirectorTests/testSceneFailureRetainsProtocolCodeAndInput \
+            OBSOpeningSafetyTests/testRecheckStopsBeforeAnotherLookupIfStoppedOrReconnected \
+            OBSOpeningSafetyTests/testRepeatedStaleAnswersShareOneDeadline \
+            OBSOpeningSafetyTests/testFirstStaleReplyStartsTheGracePeriodAfterASlowLookup \
+            OBSOpeningSafetyTests/testNoLookupIfTheRetryWakesAtOrAfterTheDeadline \
+            OBSOpeningSafetyTests/testAStaleReplySpendsTheBudgetBeforeSchedulingAnotherRetry \
+            OBSOpeningSafetyTests/testCorrectAnswerAfterDeadlineIsNotTrusted \
+            OBSStopNoticeTests/testAStopOBSNeverConfirmsAsksTheOwner \
+            OBSStopNoticeTests/testStopLimitBeginsOnlyAfterOBSAcceptsTheRequest \
+            OBSStopNoticeTests/testARetryOBSAcceptsNoLongerAsksTheOwner \
+            OBSAudioRefreshTests/testOpeningFinishesBeforeBodySessionSpeaks \
+            OBSAudioRefreshTests/testOnlyAWaiterOfARunningShowReportsTheDelay \
+            OBSAudioRefreshTests/testTheDelayNeverReplacesAMoreSpecificWarning \
             LiveStageDirectorTests/testLinesPlayInOrderAndTheStageClearsTheSpeakerAfterwards \
             LiveShowEngineTests/testRejectedInputStaysOutOfNotesTranscriptAndNextPrompt \
             LiveShowEngineTests/testBodyTurnTimeoutMatchesTheSessionDeadlineAndSpeaker \

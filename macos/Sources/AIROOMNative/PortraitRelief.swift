@@ -161,8 +161,8 @@ struct StudioReliefPortrait: View {
 
     var body: some View {
         let color = agent.studioColor
-        let source = archiveStore.memberImages.portraitImage(agent)
-        let cut = source.flatMap { cutouts.image(for: archiveStore.memberImages.portraitKey(agent), source: $0, stateRoot: archiveStore.persistence?.root) }
+        let source = archiveStore.memberImages.portrait(agent)
+        let cut = source.flatMap { cutouts.image(for: $0.key, source: $0.image, stateRoot: archiveStore.persistence?.root) }
         ZStack {
             stock(color)
             if let cut {

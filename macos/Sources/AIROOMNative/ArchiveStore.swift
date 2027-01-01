@@ -18,6 +18,7 @@ final class ArchiveStore: ObservableObject {
             status.message = BackupPresentation(language: language).saveFailure(error)
         })
         memberImages = MemberImageCache(state: state)
+        memberImages.onAvailable = { [weak self] in self?.objectWillChange.send() }
         stateSubscription = state.observeWillChange { [weak self] in self?.objectWillChange.send() }
         // Chosen colors and names reach every view.
         state.onMembersChange = { saved in
@@ -29,6 +30,9 @@ final class ArchiveStore: ObservableObject {
     var archive: SavedState { state.archive }
     var storageAvailable: Bool { state.storageAvailable }
     var storage: StorageStatus { state.storage }
+    var attachmentRepairNotice: String? {
+        BackupPresentation(language: archive.settings.language).attachmentRepairNotice(state.pendingAttachmentRepair)
+    }
     var canEdit: Bool { state.canEdit }
     var persistence: LocalStateStore? { state.persistence }
 

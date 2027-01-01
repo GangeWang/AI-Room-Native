@@ -69,6 +69,7 @@ final class FilePublicationTests: XCTestCase {
             XCTAssertEqual(($0 as? CocoaError)?.code, .fileWriteNoPermission)
         }
         XCTAssertEqual(try Data(contentsOf: main), original)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["state.aesgcm"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted(),
+                       expectedAfterMaterialLock(["state.aesgcm"]))
     }
 }
