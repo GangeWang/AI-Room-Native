@@ -31,6 +31,7 @@ for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostT
              ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests \
              ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
              LiveStageTests \
+             OBSTestClock OBSOpeningSafetyTests OBSStopNoticeTests OBSAudioRefreshTests \
              OBSShowDirectorTests LiveStageDirectorTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
 done
@@ -176,6 +177,18 @@ for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
             CommandRoomEngineTests/testAWorkerClaimsCommitsAndTheCommanderHearsTheResult \
             OBSShowDirectorTests/testMissingSourcesKeepHostAndStreamInParticipantOrder \
             OBSShowDirectorTests/testSceneFailureRetainsProtocolCodeAndInput \
+            OBSOpeningSafetyTests/testRecheckStopsBeforeAnotherLookupIfStoppedOrReconnected \
+            OBSOpeningSafetyTests/testRepeatedStaleAnswersShareOneDeadline \
+            OBSOpeningSafetyTests/testFirstStaleReplyStartsTheGracePeriodAfterASlowLookup \
+            OBSOpeningSafetyTests/testNoLookupIfTheRetryWakesAtOrAfterTheDeadline \
+            OBSOpeningSafetyTests/testAStaleReplySpendsTheBudgetBeforeSchedulingAnotherRetry \
+            OBSOpeningSafetyTests/testCorrectAnswerAfterDeadlineIsNotTrusted \
+            OBSStopNoticeTests/testAStopOBSNeverConfirmsAsksTheOwner \
+            OBSStopNoticeTests/testStopLimitBeginsOnlyAfterOBSAcceptsTheRequest \
+            OBSStopNoticeTests/testARetryOBSAcceptsNoLongerAsksTheOwner \
+            OBSAudioRefreshTests/testOpeningFinishesBeforeBodySessionSpeaks \
+            OBSAudioRefreshTests/testOnlyAWaiterOfARunningShowReportsTheDelay \
+            OBSAudioRefreshTests/testTheDelayNeverReplacesAMoreSpecificWarning \
             LiveStageDirectorTests/testLinesPlayInOrderAndTheStageClearsTheSpeakerAfterwards \
             LiveShowEngineTests/testRejectedInputStaysOutOfNotesTranscriptAndNextPrompt \
             LiveShowEngineTests/testBodyTurnTimeoutMatchesTheSessionDeadlineAndSpeaker \

@@ -95,6 +95,7 @@ public final class OBSShowDirector: LiveBroadcasting {
     /// How long the first line may wait for OBS. Normally the opening takes a fraction of a
     /// second; each request of an unresponsive OBS would otherwise add its own timeout.
     private let openingLimit: Duration
+    private let clock: OBSClock
     private let stopWait: OBSStopWait
 
     public convenience init(client: any OBSControlClient,
@@ -104,14 +105,16 @@ public final class OBSShowDirector: LiveBroadcasting {
 
     package init(client: any OBSControlClient, applicationAudioID: String?, openingLimit: Duration = .seconds(10),
                  stopLimit: Duration = .seconds(3), sceneInputs: OBSSceneInputs = .standard,
+                 clock: OBSClock = .continuous,
                  writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
         self.openingLimit = openingLimit
-        stopWait = OBSStopWait(limit: stopLimit)
+        self.clock = clock
+        stopWait = OBSStopWait(limit: stopLimit, clock: clock)
         self.client = client
         panels = OBSTextPanels()
         scene = OBSSceneBuilder(client: client, panels: panels, writeBackground: writeBackground, inputs: sceneInputs)
         audio = OBSApplicationAudio(client: client, applicationID: applicationAudioID)
-        program = OBSProgramScene(client: client)
+        program = OBSProgramScene(client: client, clock: clock)
     }
     deinit { eventReader?.cancel() }
 
@@ -252,8 +255,8 @@ public final class OBSShowDirector: LiveBroadcasting {
             completion.yield()
             completion.finish()
         }
-        let limit = Task { [openingLimit] in
-            try? await Task.sleep(for: openingLimit)
+        let limit = Task { [openingLimit, clock] in
+            try? await clock.sleep(openingLimit)
             completion.finish()
         }
         defer { limit.cancel() }
