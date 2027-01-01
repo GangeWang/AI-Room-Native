@@ -30,17 +30,39 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
     // MARK: Fixture
 
     /// Real file operations, with something happening before or after one of them.
-    private struct Hooked: WorkspaceRecycleIO {
-        enum Event: String { case pin, examined, madeAside, known, place, placed, check, moveAside, movedAside, erase, erased }
+    private struct Hooked: DeepSeekLeaseIO {
+        enum Event: String { case pin, lease, look, names, examined, known, make, madeAside, place, placed, check, moveAside, movedAside, erase, erased }
         let on: @Sendable (Event, URL) throws -> Void
 
-        private func isAside(_ url: URL) -> Bool { url.lastPathComponent.hasPrefix(DeepSeekCopyNames.asidePrefix) }
+        func lease(_ file: URL) throws -> WindowsFileLease {
+            try on(.lease, file)
+            return try WindowsFileLease(file)
+        }
+        func look(at lease: URL, limit: Int) throws -> WindowsFileLease.Look {
+            try on(.look, lease)
+            return try WindowsFileLease.look(lease, limit: limit)
+        }
+        func names(in directory: URL, startingWith prefix: String) throws -> [String] {
+            try on(.names, directory)
+            return try TransactionFiles().names(in: directory, startingWith: prefix)
+        }
+        func makeDirectory(_ directory: URL) throws -> WindowsNewDirectory {
+            try on(.make, directory)
+            let folder = try WindowsNewDirectory(directory)
+            try on(.madeAside, directory)
+            return folder
+        }
+        func place(_ folder: WindowsNewDirectory, at slot: URL) throws {
+            try on(.place, slot)
+            try folder.move(to: slot)
+            try on(.placed, slot)
+        }
         func withDirectory<T>(_ directory: URL, under root: URL, _ body: (Stamp) throws -> T) throws -> T {
             try on(.pin, directory)
             return try WindowsRecycleFiles.withDirectory(directory, under: root, body)
         }
         func identity(of url: URL) throws -> Stamp {
-            try on(isAside(url) ? .madeAside : .examined, url)
+            try on(.examined, url)
             let found = try WindowsRecycleFiles.identity(of: url)
             try on(.known, url)
             return found
@@ -50,13 +72,13 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             try WindowsRecycleFiles.checkReaders(item)
         }
         func move(_ item: URL, to target: URL, matching stamp: Stamp) throws {
-            try on(isAside(target) ? .moveAside : .place, target)
+            try on(.moveAside, target)
             try WindowsRecycleFiles.move(item, to: target, matching: stamp)
-            try on(isAside(target) ? .movedAside : .placed, target)
+            try on(.movedAside, target)
         }
-        func erase(_ item: URL, matching stamp: Stamp) throws {
+        func eraseUnread(_ item: URL, matching stamp: Stamp) throws {
             try on(.erase, item)
-            try WindowsRecycleFiles.erase(item, matching: stamp)
+            try WindowsRecycleFiles.erase(item, matching: stamp, unread: true)
             try on(.erased, item)
         }
     }
@@ -70,14 +92,14 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
 
     private final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
 
-    private func copies(_ io: any WorkspaceRecycleIO = NativeWorkspaceRecycleIO(), clock: Clock = Clock()) -> WindowsDeepSeekCopies {
+    private func copies(_ io: any DeepSeekLeaseIO = NativeDeepSeekLeaseIO(), clock: Clock = Clock()) -> WindowsDeepSeekCopies {
         WindowsDeepSeekCopies(temporary: temporary, clock: { clock.now }, recycling: io)
     }
 
-    private func attempt(resume: Bool = false) -> CLIAttempt {
+    private func attempt(resume: Bool = false, in folder: URL? = nil) -> CLIAttempt {
         var options = CLIRunOptions()
         if resume { options.session = SessionPlan(resumeID: "s-1", fallbackPrompt: "all") }
-        return CLIAttempt(member: .claude, binary: root, cwd: source, prompt: "", language: .english, access: .readFiles,
+        return CLIAttempt(member: .claude, binary: root, cwd: folder ?? source, prompt: "", language: .english, access: .readFiles,
                           options: options, cancellation: CLIRunCancellation(), delivered: {}, onUpdate: { _ in })
     }
 
@@ -112,6 +134,8 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             for number in 1...3 { try Data("file \(number)".utf8).write(to: part.appendingPathComponent("\(number).txt")) }
         }
     }
+
+    private func sweep() { WindowsDeepSeekLeases(temporary: temporary).sweep(sparing: source) }
 
     /// The disk after a crash during a run, without the crash. The real ones are tested below.
     private func leave(_ name: String, aside moved: Bool = false) throws {
@@ -208,10 +232,10 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
         }
         if task == "leased" || task == "wait leased" {
             var removals = 1
-            let claim = try XCTUnwrap(WindowsDeepSeekLeases(temporary: temporary).claim(name(0), removals: &removals, insists: false))
+            let claim = try XCTUnwrap(WindowsDeepSeekLeases(temporary: temporary).claim(name(0), for: source, removals: &removals, insists: false))
             if task == "leased" { Self.die() }
             try pause()
-            XCTAssertTrue(claim.place())
+            XCTAssertNotNil(claim.place())
             return try files.removeEmptyDirectory(place(name(0)))
         }
         let hooked = Hooked { event, url in
@@ -249,10 +273,10 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
     func testEveryInterruptedStepOfARunIsFinishedByTheNextRequest() throws {
         if let orders = Orders.current { return try perform(orders) }
         let copy = name(0)
-        let hidden = aside(copy).lastPathComponent
         // The folder that is left, whether it is recorded already, and the files and bytes in it.
         let steps: [(String, String?, Bool, [Int])] = [
-            ("leased", nil, false, []), ("madeAside", hidden, false, [0, 0]), ("place", hidden, true, [0, 0]), ("placed", copy, true, [0, 0]),
+            // A folder that is not recorded and in its place yet goes with the process.
+            ("leased", nil, false, []), ("madeAside", nil, false, []), ("place", nil, true, []), ("placed", nil, true, []),
             ("in use", copy, true, [6, 36]), ("half removed", copy, true, [5, 30]), ("removed", nil, true, [])
         ]
         for (step, folder, recorded, content) in steps {
@@ -263,6 +287,14 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             XCTAssertEqual(leftovers(), recorded ? folder.map { [$0: .interrupted] } ?? [:] : [:], step)
             XCTAssertEqual(try ask(), copy, step)
             XCTAssertEqual(try names(), [], step)
+        }
+        // If the power fails, Windows cannot take it along. The record is enough.
+        for folder in [place(copy), aside(copy)] {
+            try files.createPrivateDirectory(folder)
+            try Rules.encode(WindowsRecycleFiles.identity(of: folder), name: copy).write(to: lease(copy))
+            XCTAssertEqual(leftovers(), [folder.lastPathComponent: .interrupted])
+            XCTAssertEqual(try ask(), copy)
+            XCTAssertEqual(try names(), [])
         }
     }
 
@@ -307,7 +339,7 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             defer { other.endJob() }
             try wait(for: ready)
             let folder = place(name(0)), before = fm.fileExists(atPath: folder.path) ? try snapshot(folder) : nil
-            WindowsDeepSeekLeases(temporary: temporary).sweep()
+            sweep()
             XCTAssertEqual(try ask(), name(1))
             XCTAssertEqual(leftovers(), [name(0): .inUse])
             XCTAssertEqual(fm.fileExists(atPath: folder.path) ? try snapshot(folder) : nil, before)
@@ -428,20 +460,79 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             ("attributes only", { try attributesOnly($0.appendingPathComponent("1.txt")) }),
             ("watcher", { try WindowsFileFixture.watchFolder($0) }), ("working directory", workingDirectory)
         ]
-        for (reader, hold) in holders {
-            let clock = Clock()
-            try leave(copy)
+        // Also one that came while the copy was aside after an interruption.
+        for (holder, moved) in holders.flatMap({ [($0, false), ($0, true)] }) {
+            let clock = Clock(), reader = "\(holder.0), aside: \(moved)", folder = moved ? aside(copy) : place(copy)
+            try leave(copy, aside: moved)
             let before = try snapshot(temporary)
-            let release = try hold(place(copy).appendingPathComponent("D5/work", isDirectory: true))
+            let release = try holder.1(folder.appendingPathComponent("D5/work", isDirectory: true))
             do {
                 defer { release() }
                 XCTAssertEqual(try ask(copies(clock: clock)), name(1), reader)
                 XCTAssertEqual(try snapshot(temporary), before, reader)
-                XCTAssertEqual(leftovers(), [copy: .busy], reader)
+                XCTAssertEqual(leftovers(), [folder.lastPathComponent: .busy], reader)
+                // The next slot went first before. Tidying alone finds the same.
+                clock.now += 600
+                WindowsDeepSeekLeases(temporary: temporary, files: NativeDeepSeekLeaseIO(), clock: { clock.now }).sweep(sparing: source)
+                XCTAssertEqual(try snapshot(temporary), before, reader)
             }
+            if reader.hasPrefix("working directory") { try fm.removeItem(at: ready) }
             clock.now += 600
             XCTAssertEqual(try ask(copies(clock: clock)), copy, reader)
             XCTAssertEqual(try names(), [], reader)
+        }
+    }
+
+    /// Between the last look and the removal. Not one file may be gone then.
+    func testAReaderThatComesAtTheLastMomentKeepsEverything() throws {
+        let clock = Clock(), copy = name(0)
+        for part in ["baseline/1.txt", "work/3.txt"] {
+            try leave(copy)
+            let before = try snapshot(place(copy))
+            nonisolated(unsafe) var release: (() -> Void)?
+            let io = Hooked { event, url in
+                if event == .erase { release = try WindowsFileFixture.sharingReader(of: url.appendingPathComponent("D5/" + part)) }
+            }
+            XCTAssertEqual(try ask(copies(io, clock: clock)), name(1), part)
+            XCTAssertNotNil(release)
+            XCTAssertEqual(try snapshot(aside(copy)), before, part)
+            XCTAssertEqual(leftovers(), [aside(copy).lastPathComponent: .busy], part)
+            release?()
+            clock.now += 600
+            XCTAssertEqual(try ask(copies(clock: clock)), copy, part)
+            XCTAssertEqual(try names(), [], part)
+        }
+    }
+
+    /// The first files are gone already when somebody begins to read the others. Those stay until they are let go.
+    func testAFileThatIsBeingReadIsNotRemovedFromUnderItsReader() throws {
+        let folder = temporary.appendingPathComponent("many", isDirectory: true)
+        for turn in 1...10 {
+            try files.createPrivateDirectory(folder)
+            let all = (0..<400).map { folder.appendingPathComponent("\($0)") }
+            for file in all { try Data("text".utf8).write(to: file) }
+            let stamp = try WindowsRecycleFiles.identity(of: folder), ready = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
+            nonisolated(unsafe) var readers: [(URL, () -> Void)] = []
+            DispatchQueue.global().async {
+                ready.signal()
+                let end = Date.now + 20
+                // Gone for certain. A file that is only held for a moment cannot be opened either.
+                func isThere(_ file: URL) -> Bool { do { return try TransactionFiles().entry(at: file) != nil } catch { return true } }
+                while isThere(all[0]), isThere(all[399]), Date.now < end {}
+                for file in all { if let release = try? WindowsFileFixture.sharingReader(of: file) { readers.append((file, release)) } }
+                finished.signal()
+            }
+            ready.wait()
+            let result = Result { try WindowsRecycleFiles.erase(folder, matching: stamp, unread: true) }
+            finished.wait()
+            defer { for (_, release) in readers { release() } }
+            // It was faster than the reader: nothing was shown.
+            if readers.isEmpty, turn < 10 { continue }
+            XCTAssertThrowsError(try result.get()) { XCTAssertEqual(WindowsRecycleFiles.failure($0), .busy) }
+            XCTAssertGreaterThan(readers.count, 0)
+            XCTAssertLessThan(readers.count, 400)
+            for (file, _) in readers { XCTAssertNotNil(try files.entry(at: file), file.lastPathComponent) }
+            return
         }
     }
 
@@ -532,7 +623,15 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             ("second name of the lease", .damagedRecord, lease(copy).lastPathComponent, {
                 try self.files.linkExclusive(from: self.lease(copy), to: self.root.appendingPathComponent("second"))
             }),
-            ("something else aside", .noRecord, aside(copy).lastPathComponent, { try self.fill(self.aside(copy)) }),
+            ("something else aside", .replaced, aside(copy).lastPathComponent, { try self.fill(self.aside(copy)) }),
+            ("empty folder aside", .replaced, aside(copy).lastPathComponent, { try self.files.createPrivateDirectory(self.aside(copy)) }),
+            ("file aside", .notAFolder, aside(copy).lastPathComponent, { try Data([1]).write(to: self.aside(copy)) }),
+            ("empty folder aside without a lease", .noRecord, aside(copy).lastPathComponent, {
+                try WorkspaceCopies().remove(self.place(copy)); try self.fm.removeItem(at: self.lease(copy)); try self.files.createPrivateDirectory(self.aside(copy))
+            }),
+            ("empty folder aside with an empty lease", .noRecord, aside(copy).lastPathComponent, {
+                try WorkspaceCopies().remove(self.place(copy)); try record { $0 = Data() }; try self.files.createPrivateDirectory(self.aside(copy))
+            }),
             ("something else aside without a lease", .noRecord, aside(copy).lastPathComponent, {
                 try WorkspaceCopies().remove(self.place(copy)); try self.fm.removeItem(at: self.lease(copy)); try self.fill(self.aside(copy))
             })
@@ -540,16 +639,16 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
         for (label, issue, spot, arrange) in cases {
             try leave(copy)
             try arrange()
-            let before = try snapshot(temporary), target = fm.fileExists(atPath: kept.path) ? try snapshot(kept) : nil
+            var before = try snapshot(temporary)
+            let target = fm.fileExists(atPath: kept.path) ? try snapshot(kept) : nil
             XCTAssertEqual(leftovers(), [spot: issue], label)
             for _ in 0..<2 {
                 XCTAssertEqual(try ask(), name(1), label)
-                WindowsDeepSeekLeases(temporary: temporary).sweep()
+                sweep()
             }
-            var after = try snapshot(temporary)
-            // A request may have taken an empty lease before it met what is aside.
-            if label.hasSuffix("aside without a lease") { XCTAssertEqual(after.removeValue(forKey: lease(copy).lastPathComponent)?.bytes, Data()) }
-            XCTAssertEqual(after, before, label)
+            // The empty file said nothing, as below.
+            if label.hasSuffix("an empty lease") { XCTAssertEqual(before.removeValue(forKey: lease(copy).lastPathComponent)?.bytes, Data()) }
+            XCTAssertEqual(try snapshot(temporary), before, label)
             XCTAssertEqual(leftovers(), [spot: issue], label)
             if let target { XCTAssertEqual(try snapshot(kept), target, label) }
             try WorkspaceCopies().remove(temporary)
@@ -583,6 +682,100 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
         }
     }
 
+    /// Somebody tries to put another folder in the place of the new one, at every moment there is.
+    func testOnlyTheFolderThatWasMadeIsEverUsedOrRemoved() throws {
+        let kept = root.appendingPathComponent("kept", isDirectory: true)
+        for step in [Hooked.Event.madeAside, .place, .placed] {
+            nonisolated(unsafe) var made: TransactionFiles.Entry?
+            let tries = Counter()
+            let io = Hooked { [aside = aside(name(0))] event, url in
+                if event == .madeAside { made = try TransactionFiles().entry(at: url) }
+                guard event == step else { return }
+                tries.add()
+                let folder = step == .place ? aside : url
+                XCTAssertThrowsError(try FileManager.default.moveItem(at: folder, to: kept), step.rawValue)
+                XCTAssertThrowsError(try FileManager.default.removeItem(at: folder), step.rawValue)
+            }
+            XCTAssertEqual(try ask(copies(io)) { copy in
+                XCTAssertNotNil(made)
+                XCTAssertEqual(try files.entry(at: copy.storage), made, step.rawValue)
+            }, name(0))
+            XCTAssertEqual(tries.count, 1, step.rawValue)
+            XCTAssertEqual(try names(), [], step.rawValue)
+        }
+        // While it is used it is not held. Whatever has its place at the end is not ours to remove.
+        let theirs = place(name(0)).appendingPathComponent("theirs")
+        try ask { copy in
+            try fm.moveItem(at: copy.storage, to: kept)
+            try fm.createDirectory(at: copy.storage, withIntermediateDirectories: false)
+            try Data("theirs".utf8).write(to: theirs)
+        }
+        XCTAssertEqual(try Data(contentsOf: theirs), Data("theirs".utf8))
+        XCTAssertEqual(try snapshot(kept).values.filter { $0.bytes != nil }.count, 6)
+        XCTAssertEqual(leftovers(), [name(0): .noRecord])
+    }
+
+    func testANewFolderStaysOnlyOnceItIsKept() throws {
+        let first = temporary.appendingPathComponent("first", isDirectory: true), second = temporary.appendingPathComponent("second", isDirectory: true)
+        do {
+            let folder = try WindowsNewDirectory(first)
+            XCTAssertThrowsError(try WindowsNewDirectory(first)) { XCTAssertEqual(WindowsRecycleFiles.failure($0), .occupied) }
+            try folder.move(to: second)
+            XCTAssertTrue(folder.stamp.matches(try XCTUnwrap(files.entry(at: second))))
+        }
+        XCTAssertEqual(try names(), [], "Nobody kept it.")
+        let folder = try WindowsNewDirectory(first)
+        try files.createPrivateDirectory(second)
+        XCTAssertThrowsError(try folder.move(to: second), "It never replaces a folder.")
+        XCTAssertEqual(try WindowsFileFixture.rules(of: first), try WindowsFileFixture.rules(of: second), "The same rights as any other.")
+        try folder.keep()
+        folder.close()
+        XCTAssertEqual(try names(), ["first", "second"])
+        XCTAssertThrowsError(try folder.move(to: first))
+        // A file in the way is not taken for a folder either.
+        let file = temporary.appendingPathComponent("file", isDirectory: false)
+        try Data([1]).write(to: file)
+        XCTAssertThrowsError(try WindowsNewDirectory(file))
+        XCTAssertEqual(try Data(contentsOf: file), Data([1]))
+    }
+
+    /// The owner may work in a folder that is itself, or is in, what an interruption left.
+    func testWhatTheRequestReadsIsNeverMovedOrRemoved() throws {
+        let used = "ax-00000000000000aa", other = "ax-00000000000000bb", link = root.appendingPathComponent("link", isDirectory: true)
+        for moved in [false, true] {
+            let folder = moved ? aside(used) : place(used)
+            try leave(used, aside: moved)
+            try WindowsFileFixture.junction(at: link, to: folder)
+            var sources = [folder, folder.appendingPathComponent("D5/work", isDirectory: true), link.appendingPathComponent("D5", isDirectory: true),
+                           URL(fileURLWithPath: folder.path.uppercased(), isDirectory: true)]
+            if let short = WindowsFileFixture.shortName(of: folder) { sources.append(place(short)) }
+            let before = try snapshot(folder)
+            for source in sources {
+                let touched = Counter()
+                let io = Hooked { event, url in
+                    if [.check, .moveAside, .erase].contains(event), url.lastPathComponent.contains(used) { touched.add() }
+                }
+                try leave(other)
+                try copies(io).reserve(for: attempt(in: source)).remove()
+                XCTAssertEqual(touched.count, 0, source.path)
+                XCTAssertEqual(try snapshot(folder), before, source.path)
+                XCTAssertEqual(leftovers(), [folder.lastPathComponent: .interrupted], "Only the other one is gone.")
+                // The slot of the request itself, and everything around the copy.
+                for source in [source, temporary] {
+                    var removals = 1
+                    let leases = WindowsDeepSeekLeases(temporary: temporary, files: io, clock: Date.init)
+                    XCTAssertNil(leases.claim(used, for: source, removals: &removals, insists: true), source.path)
+                    leases.sweep(sparing: source)
+                }
+                XCTAssertEqual(touched.count, 0, source.path)
+                XCTAssertEqual(try snapshot(folder), before, source.path)
+            }
+            try ask()
+            XCTAssertEqual(try names(), [], "Not in the way of anybody else.")
+            try fm.removeItem(at: link)
+        }
+    }
+
     func testARecordMarkedReadOnlyStillProvesTheCopy() throws {
         // Not while the copy is in use, by whatever rights the file is opened.
         try ask { copy in
@@ -590,7 +783,7 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             try WindowsFileFixture.setAttributes(lease(name), readOnly: true, hidden: false)
             XCTAssertThrowsError(try WindowsFileLease(lease(name))) { XCTAssertEqual(WindowsRecycleFiles.failure($0), .busy, "\($0)") }
             XCTAssertEqual(leftovers(), [name: .inUse])
-            WindowsDeepSeekLeases(temporary: temporary).sweep()
+            sweep()
             XCTAssertThrowsError(try ask(resume: true)) { XCTAssertTrue($0 is SessionUnavailable) }
             XCTAssertEqual(try snapshot(copy.storage), before)
         }
@@ -667,9 +860,9 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             if event == .placed, url.lastPathComponent == first { throw CocoaError(.fileWriteUnknown) }
         }
         XCTAssertEqual(try ask(copies(io)) { _ in
-            // The next slot has the request, and the same request already swept the first one.
-            XCTAssertEqual(try names(), [lease(name(1)).lastPathComponent, name(1)])
-        }, name(1))
+            // The folder that was not handed over went by itself, so its slot is free for a new one without a lease.
+            XCTAssertEqual(try names(), [first])
+        }, first)
         XCTAssertEqual(try names(), [])
     }
 
@@ -690,17 +883,48 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: lease(name(0))), Data("theirs".utf8))
     }
 
+    func testEachFailureOfTheDiskLeavesTheRequestAndTheCopies() throws {
+        struct Refused: Error {}
+        let left = name(3), clock = Clock()
+        try leave(left)
+        var before = try snapshot(temporary)
+        for step in [Hooked.Event.lease, .names, .examined, .check, .moveAside] {
+            let times = Counter()
+            let io = Hooked { event, _ in if event == step { times.add(); throw Refused() } }
+            XCTAssertEqual(try ask(copies(io, clock: clock)), name(0), step.rawValue)
+            XCTAssertGreaterThan(times.count, 0, step.rawValue)
+            XCTAssertEqual(try snapshot(temporary), before, step.rawValue)
+            clock.now += 600
+        }
+        // Only the folder of the request itself cannot be made with a lease. Tidying up goes on.
+        XCTAssertEqual(try ask(copies(Hooked { event, _ in if event == .make { throw Refused() } }, clock: clock)) { _ in
+            XCTAssertEqual(try names(), [name(0)])
+        }, name(0))
+        XCTAssertEqual(try names(), [])
+        try leave(left)
+        before = try snapshot(temporary)
+        func reported(_ step: Hooked.Event, _ error: any Error) -> [String: Issue] {
+            let leases = WindowsDeepSeekLeases(temporary: temporary, files: Hooked { event, _ in if event == step { throw error } }, clock: Date.init)
+            return Dictionary(uniqueKeysWithValues: leases.leftovers().map { ($0.location.lastPathComponent, $0.issue) })
+        }
+        // Not knowing is not the same as having found nothing.
+        for step in [Hooked.Event.names, .pin] { XCTAssertEqual(reported(step, Refused()), ["t": .unsearchable], step.rawValue) }
+        XCTAssertEqual(reported(.look, Refused()), [lease(left).lastPathComponent: .unavailable])
+        XCTAssertEqual(reported(.names, WindowsRecycleFiles.Failure.missing), [:])
+        XCTAssertEqual(try snapshot(temporary), before)
+    }
+
     func testAMomentaryLookDoesNotCostASession() throws {
         try Data().write(to: lease(name(0)))
         var release = try WindowsFileFixture.denyDeletion(of: lease(name(0)))
         var pauses = 0, removals = 1
-        let leases = WindowsDeepSeekLeases(temporary: temporary, files: NativeWorkspaceRecycleIO(), clock: Date.init) {
+        let leases = WindowsDeepSeekLeases(temporary: temporary, files: NativeDeepSeekLeaseIO(), clock: Date.init) {
             pauses += 1
             if pauses == 4 { release() }
         }
-        XCTAssertNil(leases.claim(name(0), removals: &removals, insists: false))
+        XCTAssertNil(leases.claim(name(0), for: source, removals: &removals, insists: false))
         XCTAssertEqual(pauses, 0)
-        let claim = try XCTUnwrap(leases.claim(name(0), removals: &removals, insists: true))
+        let claim = try XCTUnwrap(leases.claim(name(0), for: source, removals: &removals, insists: true))
         XCTAssertEqual(pauses, 4)
         claim.end()
         XCTAssertEqual(try names(), [])
@@ -708,7 +932,7 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
         try Data().write(to: lease(name(0)))
         release = try WindowsFileFixture.denyDeletion(of: lease(name(0)))
         defer { release() }
-        XCTAssertNil(leases.claim(name(0), removals: &removals, insists: true))
+        XCTAssertNil(leases.claim(name(0), for: source, removals: &removals, insists: true))
         XCTAssertEqual(pauses, 8)
     }
 
@@ -727,7 +951,7 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             XCTAssertEqual(WindowsRecycleFiles.failure($0), .denied)
         }
         var pauses = 0
-        let leases = WindowsDeepSeekLeases(temporary: temporary, files: NativeWorkspaceRecycleIO(), clock: Date.init) {
+        let leases = WindowsDeepSeekLeases(temporary: temporary, files: NativeDeepSeekLeaseIO(), clock: Date.init) {
             pauses += 1
             if pauses == 2 { CloseHandle(handle) }
         }

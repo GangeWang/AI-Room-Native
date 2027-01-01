@@ -16,7 +16,7 @@ public enum WindowsRecycleFiles {
         private let created: Int64
         public let directory: Bool
 
-        fileprivate init(_ handle: HANDLE, attributes: DWORD) throws {
+        init(_ handle: HANDLE, attributes: DWORD) throws {
             let id = try WindowsFileID(handle: handle)
             volume = id.volume
             low = id.low
@@ -462,16 +462,23 @@ public enum WindowsRecycleFiles {
     /// Permanent removal applies only after the owner's explicit confirmation.
     /// Check the full tree before unlinking anything, then verify every child on
     /// its own handle. Never reopen a reparse point as a directory or change
-    /// file attributes shared by a hard link outside this tree.
-    public static func erase(_ item: URL, matching expected: Stamp) throws {
+    /// file attributes shared by a hard link outside this tree. With `unread` an
+    /// open reader, even one that shares everything, refuses it like any other.
+    public static func erase(_ item: URL, matching expected: Stamp, unread: Bool = false) throws {
         let top = try name(item)
         let access = DWORD(FILE_READ_ATTRIBUTES) | DWORD(DELETE)
+        // Alone for a moment. A folder cannot be held like this while it is listed.
+        func probe(_ path: Name) throws { if unread { _ = try Pin(path, access: access, share: 0, linkUse: .unlinkLeaf) } }
+        try probe(top)
         let owner = try Pin(top, access: access, share: DWORD(FILE_SHARE_READ))
         guard owner.stamp == expected, expected.directory || owner.info.nNumberOfLinks == 1 else { throw Failure.unsafe }
         var checked: [Name: Stamp] = [:]
         func visit(unlink: Bool) throws {
             try WindowsFolderWalk.visit(top, enter: { child, _ in
-                let entry = try Pin(child, access: access, share: DWORD(FILE_SHARE_READ), linkUse: .unlinkLeaf)
+                if !unlink { try probe(child) }
+                // A file is held alone until it is gone, so nobody can have begun to read it since.
+                let alone = unread && unlink && checked[child]?.directory == false
+                let entry = try Pin(child, access: access, share: alone ? 0 : DWORD(FILE_SHARE_READ), linkUse: .unlinkLeaf)
                 if unlink {
                     guard checked[child] == entry.stamp else { throw Failure.unsafe }
                 } else {

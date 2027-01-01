@@ -7,6 +7,8 @@ package enum DeepSeekCopyIssue: Equatable, Sendable {
     /// A copy that a running AI Room has.
     case inUse
     case noRecord, damagedRecord, replaced, notAFolder, busy, denied, tooDeep, unavailable
+    /// Not about one copy: the temporary folder could not be searched for them.
+    case unsearchable
 }
 
 /// The two names beside a copy. They hold neither the project nor the session:
@@ -56,8 +58,6 @@ struct DeepSeekCopyLease<Identity: Codable & Equatable> {
         case free
         case moveAside(Identity)
         case erase(Identity)
-        /// Something else has the private name. Only an empty folder may go.
-        case clearAside
         case keep(DeepSeekCopyIssue, Spot)
     }
 
@@ -88,8 +88,8 @@ struct DeepSeekCopyLease<Identity: Codable & Equatable> {
         return .made(envelope.body.folder)
     }
 
-    /// The next step for whoever holds the lease. Nothing with content is moved
-    /// or deleted unless its identity equals the one that was recorded.
+    /// The next step for whoever holds the lease. Nothing is moved or deleted, not
+    /// even an empty folder, unless its identity equals the one that was recorded.
     static func next(_ record: Record, slot: Place, aside: Place) -> Step {
         let own: Identity?
         switch record {
@@ -100,7 +100,8 @@ struct DeepSeekCopyLease<Identity: Codable & Equatable> {
         switch aside {
         case .vacant: break
         case .folder(let found) where found == own: return .erase(found)
-        case .folder, .other: return .clearAside
+        case .folder: return .keep(own == nil ? .noRecord : .replaced, .aside)
+        case .other: return .keep(.notAFolder, .aside)
         case .unreadable(let issue): return .keep(issue, .aside)
         }
         switch slot {

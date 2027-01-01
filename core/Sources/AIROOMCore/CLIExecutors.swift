@@ -116,14 +116,21 @@ final class CLICopy {
         try WindowsCopyBudget.check(directory: staging.workingDirectory(id))
         guard !copies.overlaps(source, storage) else { throw WorkspaceError.unsafeFile(FailureNote.copyInsideProject.text()) }
         do {
-            if let lease, lease.place() { self.lease = lease }
-            else { try files.createPrivateDirectory(storage) }
+            if let lease, let entry = lease.place() {
+                owned = entry
+                self.lease = lease
+            } else {
+                // Held until its identity is known, so this can only be the folder made here.
+                let folder = try WindowsNewDirectory(storage)
+                defer { folder.close() }
+                guard let entry = try files.entry(at: storage), folder.stamp.matches(entry) else { throw WorkspaceError.unsafeFile(storage.path) }
+                try folder.keep()
+                owned = entry
+            }
         } catch {
             if try files.entry(at: storage) != nil { return false }
             throw error
         }
-        guard let entry = try files.entry(at: storage), entry.kind == .directory else { throw WorkspaceError.unsafeFile(storage.path) }
-        owned = entry
         return true
     }
     #endif
@@ -147,10 +154,9 @@ final class CLICopy {
     func remove() {
         #if os(Windows)
         // Only release a root that this request created, including on cancellation.
-        if let owned, (try? TransactionFiles().entry(at: storage)) == owned {
-            try? WorkspaceCopies().remove(storage)
-            self.owned = nil
-        }
+        if let lease { lease.removeFolder() }
+        else if let owned, (try? TransactionFiles().entry(at: storage)) == owned { try? WorkspaceCopies().remove(storage) }
+        owned = nil
         // Keeps the record of a copy that could not be removed completely.
         lease?.end()
         lease = nil

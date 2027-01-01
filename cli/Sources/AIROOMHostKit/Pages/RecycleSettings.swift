@@ -257,6 +257,9 @@ extension HostWords {
         case .tooDeep:
             pick("這份 DeepSeek 唯讀暫存副本裡的資料夾層數太多，AI Room 無法自動清除，內容已保留。",
                  "The folders in this temporary read-only DeepSeek copy are nested too deeply for AI Room to remove it automatically, so it was kept.")
+        case .unsearchable:
+            pick("目前無法檢查這個暫存資料夾，所以不知道裡面還有沒有 DeepSeek 唯讀暫存副本。沒有變更任何內容。",
+                 "This temporary folder cannot be searched right now, so temporary read-only DeepSeek copies in it may be missing here. Nothing was changed.")
         case .unavailable:
             pick("目前無法清除這份 DeepSeek 唯讀暫存副本，內容已保留。之後使用 DeepSeek 時會再試一次。",
                  "This temporary read-only DeepSeek copy could not be removed and was kept. AI Room tries again when DeepSeek is used later.")

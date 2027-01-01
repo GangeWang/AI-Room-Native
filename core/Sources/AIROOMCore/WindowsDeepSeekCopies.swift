@@ -18,7 +18,7 @@ struct WindowsDeepSeekCopies {
 
     init(temporary: URL, files: TransactionFiles = TransactionFiles(), clock: @escaping () -> Date = Date.init,
          extra: @escaping () -> UInt32 = { UInt32.random(in: 17...UInt32.max) },
-         recycling: any WorkspaceRecycleIO = NativeWorkspaceRecycleIO()) {
+         recycling: any DeepSeekLeaseIO = NativeDeepSeekLeaseIO()) {
         self.temporary = temporary
         self.files = files
         self.clock = clock
@@ -51,7 +51,7 @@ struct WindowsDeepSeekCopies {
                 })
                 var lease: WindowsDeepSeekLeases.Claim?
                 if leased {
-                    lease = leases.claim(copy.storage.lastPathComponent, removals: &removals, insists: resume != nil)
+                    lease = leases.claim(copy.storage.lastPathComponent, for: attempt.cwd, removals: &removals, insists: resume != nil)
                     if lease == nil { continue }
                 }
                 do {
@@ -66,7 +66,7 @@ struct WindowsDeepSeekCopies {
         }
         let found = try Self.reservations.withLock { () throws -> CLICopy? in
             if let copy = try find(leased: true) {
-                if removals > 0 { leases.sweep() }
+                if removals > 0 { leases.sweep(sparing: attempt.cwd) }
                 return copy
             }
             // Without a lease the copy may be left behind, but the request still runs.

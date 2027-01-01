@@ -16,14 +16,14 @@ package struct WindowsDeepSeekLeases {
     }
 
     fileprivate let temporary: URL
-    fileprivate let files: any WorkspaceRecycleIO
+    fileprivate let files: any DeepSeekLeaseIO
     private let clock: () -> Date
     private let pause: () -> Void
     private static let refusals = Refusals()
 
-    package init(temporary: URL) { self.init(temporary: temporary, files: NativeWorkspaceRecycleIO(), clock: Date.init) }
+    package init(temporary: URL) { self.init(temporary: temporary, files: NativeDeepSeekLeaseIO(), clock: Date.init) }
 
-    init(temporary: URL, files: any WorkspaceRecycleIO, clock: @escaping () -> Date,
+    init(temporary: URL, files: any DeepSeekLeaseIO, clock: @escaping () -> Date,
          pause: @escaping () -> Void = { Thread.sleep(forTimeInterval: 0.01) }) {
         self.temporary = temporary
         self.files = files
@@ -62,16 +62,26 @@ package struct WindowsDeepSeekLeases {
 
     /// The lease of a free slot, or nil. A left-over in the slot is removed
     /// first when `removals` still allows one. Somebody who `insists` has only
-    /// this slot and does not wait out an earlier refusal.
-    func claim(_ copy: String, removals: inout Int, insists: Bool) -> Claim? {
-        try? pinned { () throws -> Claim? in
-            // A lease exists before its folder, so look at the folder first.
+    /// this slot and does not wait out an earlier refusal. The request still has
+    /// to read `source`, so a copy that has anything to do with it stays.
+    func claim(_ copy: String, for source: URL, removals: inout Int, insists: Bool) -> Claim? {
+        guard !concerns(copy, source) else { return nil }
+        return try? pinned { () throws -> Claim? in
+            // A lease exists before its folder, so look at the folders first.
             // Nothing is written beside a folder that never had one.
-            if try files.entry(at: slot(copy)) != nil, try files.entry(at: record(copy)) == nil { return nil }
+            if try files.entry(at: slot(copy)) != nil || files.entry(at: aside(copy)) != nil,
+               try files.entry(at: record(copy)) == nil { return nil }
             guard let lease = take(copy, insists: insists),
                   settle(copy, lease, removals: &removals, insists: insists) else { return nil }
             return Claim(self, copy, lease)
         }
+    }
+
+    /// Whether the source is one of the two folders of this copy, in one or around
+    /// one, by any name. One that cannot be followed counts.
+    private func concerns(_ copy: String, _ source: URL) -> Bool {
+        let copies = WorkspaceCopies()
+        return copies.overlaps(source, slot(copy)) || copies.overlaps(source, aside(copy))
     }
 
     /// The settings page holds a lease for an instant when it asks whether it
@@ -79,7 +89,7 @@ package struct WindowsDeepSeekLeases {
     private func take(_ copy: String, insists: Bool) -> WindowsFileLease? {
         for attempt in 0..<(insists ? 5 : 1) {
             if attempt > 0 { pause() }
-            do { return try WindowsFileLease(record(copy)) }
+            do { return try files.lease(record(copy)) }
             catch where WindowsRecycleFiles.failure(error) == .busy { continue }
             catch { return nil }
         }
@@ -88,12 +98,12 @@ package struct WindowsDeepSeekLeases {
 
     /// Removes the first other left-over that has not just been refused. The
     /// number of leases, not the size of the temporary folder, bounds the work.
-    func sweep() {
-        let names = (try? TransactionFiles().names(in: temporary, startingWith: DeepSeekCopyNames.leasePrefix)) ?? []
+    func sweep(sparing source: URL) {
+        let names = (try? files.names(in: temporary, startingWith: DeepSeekCopyNames.leasePrefix)) ?? []
         var removals = 1
         for copy in names.compactMap(DeepSeekCopyNames.copy(ofLease:)).sorted() {
             if removals == 0 { return }
-            if Self.refusals.isRecent(record(copy), at: clock()) { continue }
+            if Self.refusals.isRecent(record(copy), at: clock()) || concerns(copy, source) { continue }
             try? pinned {
                 guard let lease = take(copy, insists: false),
                       settle(copy, lease, removals: &removals, insists: false) else { return }
@@ -106,7 +116,7 @@ package struct WindowsDeepSeekLeases {
     /// and is decided again from the disk, so the next holder just goes on.
     private func settle(_ copy: String, _ lease: WindowsFileLease, removals: inout Int, insists: Bool) -> Bool {
         let slot = slot(copy), aside = aside(copy)
-        var working = false
+        var working = false, isReleased = false
         func mayWork() -> Bool {
             if working { return true }
             guard removals > 0, insists || !Self.refusals.isRecent(record(copy), at: clock()) else { return false }
@@ -114,9 +124,21 @@ package struct WindowsDeepSeekLeases {
             working = true
             return true
         }
+        /// NTFS renames a folder only while nobody has anything in it open, however
+        /// little. Its own name will do. A refused rename always reports missing
+        /// rights, so look for the cause while everything is still in its place.
+        func release(_ folder: URL, _ own: WindowsRecycleFiles.Stamp) throws {
+            try files.checkReaders(folder)
+            do { try files.move(folder, to: aside, matching: own) }
+            catch where WindowsRecycleFiles.failure(error) == .denied {
+                // The rights have just been checked. Some open handles share everything.
+                throw WindowsRecycleFiles.Failure.busy
+            }
+            isReleased = true
+        }
         do {
-            // An empty folder in the way, moving and erasing: four looks are enough.
-            for _ in 0..<4 {
+            // Moving, erasing and seeing that it is gone.
+            for _ in 0..<3 {
                 let known = Rules.decode(try lease.read(limit: Rules.limit), name: copy)
                 switch Rules.next(known, slot: place(slot), aside: place(aside)) {
                 case .free:
@@ -124,22 +146,15 @@ package struct WindowsDeepSeekLeases {
                     return true
                 case .moveAside(let own):
                     guard mayWork() else { return false }
-                    // A refused rename always reports missing rights. Look for the cause
-                    // while everything is still in its place.
-                    try files.checkReaders(slot)
-                    do { try files.move(slot, to: aside, matching: own) }
-                    catch where WindowsRecycleFiles.failure(error) == .denied {
-                        // The rights have just been checked. Some open handles share everything.
-                        throw WindowsRecycleFiles.Failure.busy
-                    }
+                    try release(slot, own)
                 case .erase(let own):
                     guard mayWork() else { return false }
-                    try files.erase(aside, matching: own)
-                case .clearAside:
-                    try files.removeEmptyDirectory(aside, matching: files.identity(of: aside))
-                case .keep(_, let spot):
+                    // After an interruption somebody may have opened it there.
+                    if !isReleased { try release(aside, own) }
+                    try files.eraseUnread(aside, matching: own)
+                case .keep:
                     // A lease that never got a folder says nothing about this one.
-                    if known == .unused, spot == .slot { try? lease.remove() }
+                    if known == .unused { try? lease.remove() }
                     return false
                 }
             }
@@ -154,6 +169,7 @@ package struct WindowsDeepSeekLeases {
         private let leases: WindowsDeepSeekLeases
         private let copy: String
         private var lease: WindowsFileLease?
+        private var own: WindowsRecycleFiles.Stamp?
 
         fileprivate init(_ leases: WindowsDeepSeekLeases, _ copy: String, _ lease: WindowsFileLease) {
             self.leases = leases
@@ -165,23 +181,36 @@ package struct WindowsDeepSeekLeases {
 
         /// Makes the folder under its private name and records it before it gets
         /// the public one, so there is no moment at which it could be anybody's.
-        /// After a failure the lease has ended and the caller goes on without it.
-        func place() -> Bool {
-            guard let lease else { return false }
-            let files = leases.files, aside = leases.aside(copy)
-            let placed: Void? = try? leases.pinned {
-                try TransactionFiles().createPrivateDirectory(aside)
-                let own = try files.identity(of: aside)
-                do {
-                    try lease.write(Rules.encode(own, name: copy))
-                    try files.move(aside, to: leases.slot(copy), matching: own)
-                } catch {
-                    try? files.removeEmptyDirectory(aside, matching: own)
-                    throw error
-                }
+        /// The one that was made is held until the caller has its identity. Before
+        /// that any end, also of the process, takes the folder along. After a
+        /// failure the lease has ended and the caller goes on without it.
+        func place() -> TransactionFiles.Entry? {
+            guard let lease else { return nil }
+            let files = leases.files, slot = leases.slot(copy)
+            let placed = try? leases.pinned {
+                let folder = try files.makeDirectory(leases.aside(copy))
+                defer { folder.close() }
+                try lease.write(Rules.encode(folder.stamp, name: copy))
+                try files.place(folder, at: slot)
+                guard let entry = try files.entry(at: slot), folder.stamp.matches(entry) else { throw WindowsRecycleFiles.Failure.unsafe }
+                try folder.keep()
+                own = folder.stamp
+                return entry
             }
             if placed == nil { end() }
-            return placed != nil
+            return placed
+        }
+
+        /// The folder is held by its identity until it is empty, and compared once
+        /// more on the handle that removes it. What cannot go stays recorded.
+        func removeFolder() {
+            guard let own else { return }
+            let files = leases.files, slot = leases.slot(copy)
+            try? files.withDirectory(slot, under: leases.temporary) { found in
+                guard found == own else { throw WindowsRecycleFiles.Failure.unsafe }
+                for child in try files.children(of: slot) { try WorkspaceCopies().remove(child) }
+            }
+            try? leases.pinned { try files.erase(slot, matching: own) }
         }
 
         /// Drops the lease unless the recorded folder is still there. The disk
@@ -217,31 +246,34 @@ package struct WindowsDeepSeekLeases {
     }
 
     private func look() -> [Leftover] {
-        let found = try? pinned {
-            let all = TransactionFiles()
-            let leased = Set(try all.names(in: temporary, startingWith: DeepSeekCopyNames.leasePrefix)
-                .compactMap(DeepSeekCopyNames.copy(ofLease:)))
-            var found = leased.compactMap(leftover)
-            for prefix in DeepSeekCopyNames.copyPrefixes + [DeepSeekCopyNames.asidePrefix] {
-                for name in try all.names(in: temporary, startingWith: prefix) {
-                    let copy = DeepSeekCopyNames.isCopy(name) ? name : DeepSeekCopyNames.copy(ofAside: name)
-                    guard let copy, !leased.contains(copy), let item = try? unrecorded(name, of: copy) else { continue }
-                    found.append(item)
-                }
+        do {
+            return try pinned { try search() }
+        } catch where WindowsRecycleFiles.failure(error) == .missing {
+            return [] // Without a temporary folder there are no copies.
+        } catch { return [Leftover(location: temporary, issue: .unsearchable)] }
+    }
+
+    private func search() throws -> [Leftover] {
+        let leased = Set(try files.names(in: temporary, startingWith: DeepSeekCopyNames.leasePrefix)
+            .compactMap(DeepSeekCopyNames.copy(ofLease:)))
+        var found = leased.compactMap(leftover)
+        for prefix in DeepSeekCopyNames.copyPrefixes + [DeepSeekCopyNames.asidePrefix] {
+            for name in try files.names(in: temporary, startingWith: prefix) {
+                let copy = DeepSeekCopyNames.isCopy(name) ? name : DeepSeekCopyNames.copy(ofAside: name)
+                guard let copy, !leased.contains(copy), let item = unrecorded(name, of: copy) else { continue }
+                found.append(item)
             }
-            return found.sorted { $0.location.path < $1.location.path }
         }
-        return found ?? []
+        return found.sorted { $0.location.path < $1.location.path }
     }
 
     private func leftover(_ copy: String) -> Leftover? {
         let slot = slot(copy), aside = aside(copy), file = record(copy)
         // The folders first. If the lease is free after that, whoever made them is gone.
-        let inSlot = place(slot)
-        var inAside = place(aside)
+        let inSlot = place(slot), inAside = place(aside)
         let known: Rules.Record
         do {
-            switch try WindowsFileLease.look(file, limit: Rules.limit) {
+            switch try files.look(at: file, limit: Rules.limit) {
             case .none: return nil
             case .held: return Leftover(location: slot, issue: .inUse)
             case .free(let bytes): known = Rules.decode(bytes, name: copy)
@@ -252,12 +284,8 @@ package struct WindowsDeepSeekLeases {
             let isRecord = kind == .regular && WindowsRecycleFiles.failure(error) != .unsafe
             return Leftover(location: file, issue: isRecord ? issue(error) : .damagedRecord)
         }
-        if Rules.next(known, slot: inSlot, aside: inAside) == .clearAside {
-            guard isEmptyFolder(aside) else { return Leftover(location: aside, issue: .noRecord) }
-            inAside = .vacant
-        }
         switch Rules.next(known, slot: inSlot, aside: inAside) {
-        case .free, .clearAside: return nil
+        case .free: return nil
         case .moveAside: return Leftover(location: slot, issue: Self.refusals.issue(file) ?? .interrupted)
         case .erase: return Leftover(location: aside, issue: Self.refusals.issue(file) ?? .interrupted)
         case .keep(let issue, let spot):
@@ -267,16 +295,15 @@ package struct WindowsDeepSeekLeases {
 
     /// A folder that is the same before and after its lease was found missing
     /// never had one. Otherwise a run may just have begun or ended.
-    private func unrecorded(_ name: String, of copy: String) throws -> Leftover? {
+    private func unrecorded(_ name: String, of copy: String) -> Leftover? {
         let folder = temporary.appendingPathComponent(name, isDirectory: true)
-        guard let before = try files.entry(at: folder), before.kind == .directory,
-              try files.entry(at: record(copy)) == nil, try files.entry(at: folder) == before,
-              name == copy || !isEmptyFolder(folder) else { return nil }
-        return Leftover(location: folder, issue: .noRecord)
-    }
-
-    private func isEmptyFolder(_ folder: URL) -> Bool {
-        (try? files.entry(at: folder))?.kind == .directory && (try? files.children(of: folder))?.isEmpty == true
+        do {
+            guard let before = try files.entry(at: folder), before.kind == .directory,
+                  try files.entry(at: record(copy)) == nil, try files.entry(at: folder) == before else { return nil }
+            return Leftover(location: folder, issue: .noRecord)
+        } catch where WindowsRecycleFiles.failure(error) == .missing {
+            return nil
+        } catch { return Leftover(location: folder, issue: issue(error)) }
     }
 
     /// Refused removals of this process. They decide only when to look again

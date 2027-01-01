@@ -23,7 +23,6 @@ final class DeepSeekLeaseTests: XCTestCase {
                     case .erase(let folder):
                         XCTAssertEqual(folder, own, at)
                         XCTAssertTrue(record == .made(own) && aside == .folder(own), at)
-                    case .clearAside: XCTAssertTrue(record != .damaged && (aside == .folder(other) || aside == .other || record == .unused), at)
                     case .free: XCTAssertTrue(record != .damaged && slot == .vacant && aside == .vacant, at)
                     case .keep: break
                     }
@@ -43,6 +42,12 @@ final class DeepSeekLeaseTests: XCTestCase {
             check(record, .other, .notAFolder, .slot)
             check(record, .unreadable(.denied), .denied, .slot)
             check(record, .folder(own), aside: .unreadable(.busy), .busy, .aside)
+        }
+        // Nothing says who made these, even if they are empty.
+        check(.unused, .vacant, aside: .folder(other), .noRecord, .aside)
+        for slot in [Rules.Place.vacant, .folder(own), .folder(other)] {
+            check(.made(own), slot, aside: .folder(other), .replaced, .aside)
+            check(.made(own), slot, aside: .other, .notAFolder, .aside)
         }
         check(.damaged, .folder(own), .damagedRecord, .slot)
         check(.damaged, .vacant, aside: .folder(own), .damagedRecord, .aside)
@@ -112,7 +117,12 @@ final class DeepSeekLeaseTests: XCTestCase {
     /// The disk as the adapter changes it, one step at a time, with an end at any of them.
     private final class Disk {
         struct Crash: Error {}
-        struct Item { let folder: Folder; var files = 0; var foreign = false }
+        struct Item {
+            let folder: Folder
+            var files = 0, foreign = false
+            /// Goes away with the process that made it.
+            var isNew = false
+        }
         var record: Data?, slot: Item?, aside: Item?
         var steps = Int.max, before: (() -> Void)?
         private var made: UInt64 = 100
@@ -121,7 +131,11 @@ final class DeepSeekLeaseTests: XCTestCase {
 
         func step(_ change: () throws -> Void) throws {
             before?()
-            guard steps > 0 else { throw Crash() }
+            guard steps > 0 else {
+                if slot?.isNew == true { slot = nil }
+                if aside?.isNew == true { aside = nil }
+                throw Crash()
+            }
             steps -= 1
             try change()
         }
@@ -130,13 +144,10 @@ final class DeepSeekLeaseTests: XCTestCase {
 
         func settle() throws -> Bool {
             if record == nil { try step { record = Data() } }
-            for _ in 0..<4 {
+            for _ in 0..<3 {
                 switch Rules.next(Rules.decode(record ?? Data(), name: name), slot: place(slot), aside: place(aside)) {
                 case .free: return true
                 case .keep: return false
-                case .clearAside:
-                    guard aside?.files == 0 else { return false }
-                    try step { aside = nil }
                 case .moveAside(let own):
                     try step { XCTAssertEqual(slot?.folder, own); (slot, aside) = (nil, slot) }
                 case .erase(let own):
@@ -153,12 +164,13 @@ final class DeepSeekLeaseTests: XCTestCase {
             guard try settle() else { return false }
             made += 1
             let own = Folder(volume: 1, number: made)
-            try step { aside = Item(folder: own) }
+            try step { aside = Item(folder: own, isNew: true) }
             try step { record = try Rules.encode(own, name: name) }
             // A rename that never replaces what is there.
             var taken = false
             try step { if slot == nil { (slot, aside) = (aside, nil) } else { taken = true } }
             if taken { (aside, record) = (nil, nil); return false }
+            try step { slot?.isNew = false }
             for _ in 0..<3 { try step { slot?.files += 1 } }
             for _ in 0..<3 { try step { slot?.files -= 1 } }
             try step { slot = nil }

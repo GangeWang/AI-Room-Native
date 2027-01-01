@@ -66,7 +66,7 @@ final class WindowsDeepSeekCopyPageTests: XCTestCase {
         // Blocked during the last request, which then went on elsewhere.
         try leave(name(0), in: folder)
         let release = try WindowsRecyclePageTests.hold(folder.appendingPathComponent(name(0)).appendingPathComponent("note.txt"))
-        WindowsDeepSeekLeases(temporary: folder).sweep()
+        WindowsDeepSeekLeases(temporary: folder).sweep(sparing: bench.root.appendingPathComponent("project"))
         // Neither a lease without a folder nor other temporary files are left-over copies.
         try Data().write(to: lease(7))
         for other in [".airoom-dsh-v2-1.json", "airoom-dsh-slot-0011223344556677", "adobe"] { try Data("x".utf8).write(to: folder.appendingPathComponent(other)) }
@@ -107,7 +107,7 @@ final class WindowsDeepSeekCopyPageTests: XCTestCase {
     func testEveryReasonHasItsOwnWordsInBothLanguages() async throws {
         let bench = try await SettingsBench(SampleTestCase.empty())
         defer { bench.remove() }
-        let issues: [DeepSeekCopyIssue] = [.interrupted, .noRecord, .damagedRecord, .replaced, .notAFolder, .busy, .denied, .tooDeep, .unavailable]
+        let issues: [DeepSeekCopyIssue] = [.interrupted, .noRecord, .damagedRecord, .replaced, .notAFolder, .busy, .denied, .tooDeep, .unavailable, .unsearchable]
         for english in [false, true] {
             bench.host.state.archive.settings.language = english ? .english : .zhTW
             let words = HostWords(bench.host)
