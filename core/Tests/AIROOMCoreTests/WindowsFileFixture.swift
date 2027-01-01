@@ -18,6 +18,22 @@ enum WindowsFileFixture {
         return { CloseHandle(handle) }
     }
 
+    /// Foundation treats a colon specially. Exercise the actual second stream.
+    static func sampleStream(_ file: URL, write: Bool = false) throws -> UInt8 {
+        let name = PathRules.windows.native(file.path) + ":sample"
+        let raw = name.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, write ? DWORD(GENERIC_WRITE) : DWORD(GENERIC_READ), 0, nil,
+                        write ? DWORD(CREATE_NEW) : DWORD(OPEN_EXISTING), 0, nil)
+        }
+        guard let raw, raw != INVALID_HANDLE_VALUE else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
+        defer { CloseHandle(raw) }
+        var byte: UInt8 = write ? 42 : 0
+        var count: DWORD = 0
+        let ok = write ? WriteFile(raw, &byte, 1, &count, nil) : ReadFile(raw, &byte, 1, &count, nil)
+        guard ok, count == 1 else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
+        return byte
+    }
+
     static func denyDeletion(of url: URL) throws -> () -> Void {
         let handle = try open(url, share: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE))
         return { CloseHandle(handle) }

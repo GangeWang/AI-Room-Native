@@ -112,7 +112,8 @@ struct ProjectWriteRecovery {
         check()?.verifiedNotice(files: files, copies: copies)
     }
 
-    func resolve(_ seen: ProjectWriteNotice, manual: Bool, trash: (URL) throws -> Void) throws {
+    func resolve(_ seen: ProjectWriteNotice, manual: Bool, onRetained: ([URL]) -> Void = { _ in },
+                 trash: (URL) throws -> Void) throws {
         // An earlier display result never authorizes a write or moving evidence to Trash.
         guard let revision = seen.revision, let current = check(),
               current.verifiedNotice(files: files, copies: copies) == seen else {
@@ -121,13 +122,14 @@ struct ProjectWriteRecovery {
         // Project hosts report success by returning; they do not expose the moved URL.
         func archive(_ item: URL) throws -> URL { try trash(item); return item }
         let result: DeskWorkspace.DiscardResult
+        var kept: [URL] = []
         if manual {
             if seen.canRecover, !seen.cleanupOnly, seen.manualAction != .updateReceipt {
-                try current.transaction(files: files, copies: copies).settlePreparation(revision: revision)
+                kept = try current.transaction(files: files, copies: copies).settlePreparation(revision: revision)
             }
             switch seen.manualAction {
             case .updateReceipt:
-                try current.transaction(files: files, copies: copies).recordCompletedWrite(revision: revision)
+                kept = try current.transaction(files: files, copies: copies).recordCompletedWrite(revision: revision)
             case .archiveOnly:
                 try WorkspaceStaging.noteUnverifiedWrite(in: seen.journal.deletingLastPathComponent(), files: files)
             case .compareFirstWrite:
@@ -140,6 +142,10 @@ struct ProjectWriteRecovery {
             guard seen.canRecover else { throw WorkspaceError.recoveryRequired(seen.journal.path) }
             result = try current.transaction(files: files, copies: copies).recover(revision: revision, trash: archive)
         }
+        // The transaction containing the list may already have moved, even
+        // when archiving the journal failed. Report before signalling retry.
+        if !manual { kept = result.retainedPreparations }
+        if !kept.isEmpty { onRetained(kept) }
         if !result.remainingSnapshots.isEmpty { throw WorkspaceError.recoveryRequired(seen.journal.path) }
     }
 }

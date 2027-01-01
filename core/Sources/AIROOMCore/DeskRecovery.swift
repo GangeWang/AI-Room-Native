@@ -283,24 +283,25 @@ final class DeskRecovery {
 
     /// Manual acceptance can skip restoring the target. When there is a
     /// verified preparation, settle it before retiring its only evidence.
-    func settlePreparation(revision: JournalRevision) throws {
+    func settlePreparation(revision: JournalRevision) throws -> [URL] {
         let snapshot = try Self.journalSnapshot(journal)
         guard snapshot.revision == revision, case .current(let record) = try decodeJournal(snapshot.data),
               let identity = record.project, !record.rolledBack else {
             throw WorkspaceError.recoveryRequired(journal.path)
         }
-        guard let preparation = try preparation(for: record) else { return }
+        guard let preparation = try preparation(for: record) else { return [] }
         try identity.validate(folder, journal: journal, files: files)
         try verifyTransaction(record)
         guard try Self.journalSnapshot(journal).revision == revision else {
             throw WorkspaceError.recoveryRequired(journal.path)
         }
         try WorkspaceDirectory(folder, copies: copies).recoverPreparation(preparation)
+        return try preparation.retainedPaths(in: folder)
     }
 
     /// Install the verified private receipt, never the working copy or a fresh
     /// snapshot of the owner's files. Leave the journal in place on failure.
-    func recordCompletedWrite(revision: JournalRevision) throws {
+    func recordCompletedWrite(revision: JournalRevision) throws -> [URL] {
         let snapshot = try Self.journalSnapshot(journal)
         guard snapshot.revision == revision, case .current(let record) = try decodeJournal(snapshot.data),
               let identity = record.project, record.legacyCleanup != true else {
@@ -313,8 +314,11 @@ final class DeskRecovery {
         }
         let transaction = transactionFolder(record.id)
         let destination = try WorkspaceDirectory(folder, copies: copies)
-        try destination.recoverPreparation(try preparation(for: record))
+        let preparation = try preparation(for: record)
+        try destination.recoverPreparation(preparation)
+        let kept = try preparation?.retainedPaths(in: folder) ?? []
         try replaceSnapshot(.written, with: snapshotURL(.written, before: false, transaction), in: transaction)
+        return kept
     }
 
     func recover(revision: JournalRevision? = nil, trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
@@ -327,6 +331,7 @@ final class DeskRecovery {
         }
         try record.project?.validate(folder, journal: journal, files: files)
         let transaction = transactionFolder(record.id)
+        var kept: [URL] = []
         if !record.rolledBack {
             try verifyTransaction(record)
             let destination = try WorkspaceDirectory(folder, copies: copies)
@@ -339,6 +344,7 @@ final class DeskRecovery {
             // preparation is still ours even when no reverse edits are needed.
             let preparation = try preparation(for: record)
             try destination.recoverPreparation(preparation)
+            kept = try preparation?.retainedPaths(in: folder) ?? []
             try destination.recover(edits, preparation: preparation)
             try restoreSnapshots(snapshots, in: transaction)
             record.rolledBack = true
@@ -349,14 +355,18 @@ final class DeskRecovery {
             return Self.moveToTrash([directory.appendingPathComponent("baseline-previous"),
                                      directory.appendingPathComponent("baseline-next"), journal], copies: copies, trash: trash)
         }
+        var result: DeskWorkspace.DiscardResult
         if revision != nil {
             let saved = try Self.journalSnapshot(journal)
             guard let finished = try? JSONDecoder().decode(Record.self, from: saved.data),
                   finished.id == record.id, finished.rolledBack else { throw WorkspaceError.recoveryRequired(journal.path) }
-            return try Self.archiveManualRecovery(journal: journal, revision: saved.revision,
-                                                   incompleteStage: nil, copies: copies, trash: trash)
+            result = try Self.archiveManualRecovery(journal: journal, revision: saved.revision,
+                                                    incompleteStage: nil, copies: copies, trash: trash)
+        } else {
+            result = Self.moveToTrash([transaction, journal], copies: copies, trash: trash)
         }
-        return Self.moveToTrash([transaction, journal], copies: copies, trash: trash)
+        result.retainedPreparations = kept
+        return result
     }
 
     private var integrity: RecoveryIntegrity { RecoveryIntegrity(snapshots: copies.snapshots) }

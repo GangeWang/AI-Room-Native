@@ -12,6 +12,8 @@ public final class WorkspacePreparation {
         let number: UInt64?
         let upper: UInt64?
 
+        var anchor: PreparationAnchor? = nil
+        var isReservation: Bool { volume == nil && number == nil && upper == nil && anchor == nil }
         var name: String { ".airoom-\(token.uuidString)" }
 
         func matches(_ entry: TransactionFiles.Entry) -> Bool {
@@ -25,7 +27,8 @@ public final class WorkspacePreparation {
     private let destinations: [String: String]
     private let files: TransactionFiles
     private let onCreate: ((String) throws -> Void)?
-    private var receipt: URL { directory.appendingPathComponent("preparing.json") }
+    private let receipt: URL
+    private var preserved: URL { directory.appendingPathComponent("preserved.json") }
 
     public init(directory: URL, transaction: UUID, destinations: [String: String],
                 files: TransactionFiles = TransactionFiles(), onCreate: ((String) throws -> Void)? = nil) throws {
@@ -39,6 +42,20 @@ public final class WorkspacePreparation {
         self.destinations = destinations
         self.files = files
         self.onCreate = onCreate
+        let standard = directory.appendingPathComponent("preparing.json")
+        #if os(macOS)
+        // A locked snapshot can still be used for rollback. The receipt must
+        // remain writable without unlocking it, even across a restart.
+        let fallback = directory.deletingLastPathComponent().appendingPathComponent("preparing-\(transaction).json")
+        let hasFallback = try files.entry(at: fallback) != nil
+        let hasStandard = try files.entry(at: standard) != nil
+        guard !hasFallback || !hasStandard else { throw WorkspaceFileError.recoveryRequired(directory.path) }
+        let flags = try directory.resourceValues(forKeys: [.isUserImmutableKey, .isSystemImmutableKey])
+        let locked = flags.isUserImmutable == true || flags.isSystemImmutable == true
+        receipt = hasFallback || (locked && !hasStandard) ? fallback : standard
+        #else
+        receipt = standard
+        #endif
     }
 
     private func destination(for slot: String) throws -> String {
@@ -58,13 +75,12 @@ public final class WorkspacePreparation {
     }
 
     /// Publish complete records only. A stop before the exclusive create
-    /// leaves no sibling. Until the handle has been identified, a file at
-    /// the intended name is a conflict, never proof that it belongs to us.
-    private func publish(_ item: Receipt) throws {
-        let staging = directory.appendingPathComponent("receipt-\(UUID())")
+    /// leaves no sibling. The reserved name alone never authorizes removal.
+    private func publish<T: Encodable>(_ item: T, to target: URL) throws {
+        let staging = target.deletingLastPathComponent().appendingPathComponent("receipt-\(UUID())")
         try files.writeNew(JSONEncoder().encode(item), to: staging)
         defer { try? files.unlinkIfPresent(staging) }
-        try FilePublication.publish(staging, to: receipt)
+        try FilePublication.publish(staging, to: target)
     }
 
     func reserve(_ token: UUID, path: String, source: URL) throws {
@@ -74,14 +90,14 @@ public final class WorkspacePreparation {
               source.path.utf8.elementsEqual(directory.appendingPathComponent(slot).path.utf8) else {
             throw WorkspaceFileError.unsafeFile(path)
         }
-        try publish(Receipt(transaction: id, slot: slot, token: token, volume: nil, number: nil, upper: nil))
+        try publish(Receipt(transaction: id, slot: slot, token: token, volume: nil, number: nil, upper: nil), to: receipt)
     }
 
-    func record(_ token: UUID, file: TransactionFiles.Entry) throws {
+    func record(_ token: UUID, file: TransactionFiles.Entry, anchor: PreparationAnchor? = nil) throws {
         guard file.kind == .regular, let item = try pending(), item.receipt.token == token,
-              item.receipt.volume == nil else { throw WorkspaceFileError.recoveryRequired(receipt.path) }
+              item.receipt.isReservation else { throw WorkspaceFileError.recoveryRequired(receipt.path) }
         try publish(Receipt(transaction: id, slot: item.receipt.slot, token: token, volume: file.volume,
-                            number: file.number, upper: file.upperNumber))
+                            number: file.number, upper: file.upperNumber, anchor: anchor), to: receipt)
     }
 
     func created(_ path: String) throws {
@@ -97,7 +113,10 @@ public final class WorkspacePreparation {
         guard let entry = try files.entry(at: receipt) else { return nil }
         guard entry.kind == .regular,
               let item = try? JSONDecoder().decode(Receipt.self, from: WorkspaceRoot.readRegularFile(receipt).data),
-              item.transaction == id else { throw WorkspaceFileError.recoveryRequired(receipt.path) }
+              item.transaction == id,
+              item.isReservation || (item.volume != nil && item.number != nil && item.upper != nil) else {
+            throw WorkspaceFileError.recoveryRequired(receipt.path)
+        }
         let path = try destination(for: item.slot)
         guard path.split(separator: "/").last?.lowercased() != item.name.lowercased() else {
             throw WorkspaceFileError.unsafeFile(path)
@@ -105,7 +124,36 @@ public final class WorkspacePreparation {
         return (item, path, directory.appendingPathComponent(item.slot))
     }
 
-    /// Only a verified removal or an already absent preparation consumes its receipt.
+    // A retained name is informational only. Keep it with the transaction
+    // across a failed rollback or another interruption, never as a cleanup permit.
+    private func previous() throws -> [Receipt] {
+        guard let entry = try files.entry(at: preserved) else { return [] }
+        guard entry.kind == .regular,
+              let items = try? JSONDecoder().decode([Receipt].self, from: WorkspaceRoot.readRegularFile(preserved).data),
+              items.allSatisfy({ $0.transaction == id && $0.isReservation }) else {
+            throw WorkspaceFileError.recoveryRequired(preserved.path)
+        }
+        return items
+    }
+
+    func preserve(_ item: Receipt) throws {
+        guard item.isReservation, item.transaction == id, try pending()?.receipt.token == item.token else {
+            throw WorkspaceFileError.recoveryRequired(receipt.path)
+        }
+        var items = try previous()
+        guard !items.contains(where: { $0.token == item.token }) else { return }
+        items.append(item)
+        try publish(items, to: preserved)
+    }
+
+    public func retainedPaths(in root: URL) throws -> [URL] {
+        try previous().map { item in
+            root.appendingPathComponent(try destination(for: item.slot), isDirectory: false)
+                .deletingLastPathComponent().appendingPathComponent(item.name, isDirectory: false)
+        }
+    }
+
+    /// Retire only the matching receipt after removal, absence or explicit preservation.
     func finish(_ token: UUID) throws {
         guard let item = try pending(), item.receipt.token == token else {
             throw WorkspaceFileError.recoveryRequired(receipt.path)

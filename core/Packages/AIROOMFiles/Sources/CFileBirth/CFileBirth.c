@@ -23,4 +23,15 @@ int airoom_directory_info(const char *path, AIROOMDirectoryInfo *result) {
     return 0;
 }
 
+int airoom_open_birth(int descriptor, AIROOMDirectoryInfo *result) {
+    struct statx entry;
+    if (statx(descriptor, "", AT_EMPTY_PATH, STATX_BTIME, &entry) != 0)
+        return errno;
+    if (!(entry.stx_mask & STATX_BTIME))
+        return ENOTSUP;
+    result->seconds = entry.stx_btime.tv_sec;
+    result->nanoseconds = entry.stx_btime.tv_nsec;
+    return 0;
+}
+
 #endif

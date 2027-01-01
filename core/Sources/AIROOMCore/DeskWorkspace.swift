@@ -34,6 +34,8 @@ public final class DeskWorkspace {
     public struct DiscardResult: Equatable, Sendable {
         public let trashedSnapshots: [URL]
         public let remainingSnapshots: [URL]
+        /// Empty siblings with a reservation but no recorded file identity.
+        public internal(set) var retainedPreparations: [URL] = []
         #if os(Windows)
         /// A move the shell could not verify is reported, never listed as retained.
         package var refusals: [URL: RecycleFailure] = [:]
@@ -43,7 +45,7 @@ public final class DeskWorkspace {
             #if os(Windows)
             if !refusals.isEmpty { return true }
             #endif
-            return !trashedSnapshots.isEmpty || !remainingSnapshots.isEmpty
+            return !trashedSnapshots.isEmpty || !remainingSnapshots.isEmpty || !retainedPreparations.isEmpty
         }
     }
 

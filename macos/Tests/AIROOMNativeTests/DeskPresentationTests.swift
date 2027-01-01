@@ -22,6 +22,20 @@ final class DeskPresentationTests: XCTestCase {
         XCTAssertEqual(zh.text(some), "已撤銷選取的 2 個檔案。舊快照未清理完畢，請檢查下列位置。\n" + remaining.path)
     }
 
+    func testRetainedPreparationIsNotReportedAsTrashedInEitherLanguage() {
+        let file = URL(fileURLWithPath: "/fixture/this Mac/to Trash/.airoom-example")
+        var result = DeskWorkspace.DiscardResult(trashedSnapshots: [], remainingSnapshots: [])
+        result.retainedPreparations = [file]
+        XCTAssertTrue(result.hasReport)
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let desk = DeskPresentation(language: language).text(.snapshots(after: nil, result: result))
+            let project = ProjectPresentation(language: language).report(.retainedPreparations([file]))
+            XCTAssertEqual(desk, project)
+            XCTAssertTrue(desk.hasSuffix(file.path))
+            XCTAssertTrue(desk.contains(language == .english ? "left in place" : "保留在原處"))
+        }
+    }
+
     func testKeepingEveryFileDoesNotReportAnEmptyWrite() {
         let en = DeskPresentation(language: .english), zh = DeskPresentation(language: .zhTW)
         XCTAssertEqual(en.text(.keptOriginals(count: 1)), "Kept 1 file. No other changes.")

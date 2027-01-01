@@ -166,37 +166,52 @@ public final class WorkspaceRoot {
                 guard let source = try Self.openFile(at: AT_FDCWD, path: replacement.path) else {
                     throw WorkspaceFileError.missing(replacement.path)
                 }
-                let staging = try Self.privateDirectory(preparation, for: parent)
-                defer { if let staging { close(staging) } }
-                let origin = staging ?? parent
+                // Inherit the destination group and directory ACL at creation.
+                // A rename from a private staging directory does not reapply them.
                 let token = UUID()
-                let temporary = staging == nil ? ".airoom-\(token)" : "preparing-\(token)"
-                let sibling = staging == nil ? preparation : nil
-                try sibling?.reserve(token, path: path, source: replacement)
-                let out = openat(origin, temporary, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+                let temporary = ".airoom-\(token)"
+                try preparation?.reserve(token, path: path, source: replacement)
+                let out = openat(parent, temporary, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
                 guard out >= 0 else {
                     let error = Self.fileError(path)
-                    try sibling?.finish(token)
+                    try preparation?.finish(token)
                     throw error
                 }
                 defer {
-                    if Self.isOpenFile(out, at: origin, name: temporary) { _ = unlinkat(origin, temporary, 0) }
+                    if Self.isOpenFile(out, at: parent, name: temporary) { _ = unlinkat(parent, temporary, 0) }
                     var status = stat()
-                    if sibling != nil, fstatat(origin, temporary, &status, AT_SYMLINK_NOFOLLOW) < 0, errno == ENOENT {
+                    if preparation != nil, fstatat(parent, temporary, &status, AT_SYMLINK_NOFOLLOW) < 0, errno == ENOENT {
                         try? preparation?.finish(token)
                     }
                     close(out)
                 }
-                try sibling?.record(token, file: Self.preparedIdentity(of: out))
+                let info = try Self.preparedStatus(of: out)
+                if let preparation {
+                    let file = TransactionFiles.Entry(kind: .regular, volume: UInt64(truncatingIfNeeded: info.st_dev),
+                                                      number: UInt64(info.st_ino))
+                    let anchor = PreparationAnchor.read(parent: parent, file: out, info: info,
+                                                        source: try Self.fileStatus(source))
+                    try preparation.record(token, file: file, anchor: anchor)
+                }
                 try preparation?.created(path)
                 try Self.copy(source, to: out, path: path)
-                guard Self.isOpenFile(out, at: origin, name: temporary),
+                #if os(macOS)
+                // COPYFILE_STAT may import the private snapshot's group. Keep
+                // the group inherited at creation, or fail before publication.
+                if try Self.preparedStatus(of: out).st_gid != info.st_gid {
+                    guard fchown(out, uid_t.max, info.st_gid) == 0,
+                          try Self.preparedStatus(of: out).st_gid == info.st_gid else {
+                        throw WorkspaceFileError.unsafeFile(path)
+                    }
+                }
+                #endif
+                guard Self.isOpenFile(out, at: parent, name: temporary),
                       try Self.matches(parent, name, expected, checkPermissions: supportsPermissions && checkPermissions) else {
                     throw WorkspaceFileError.conflict([path])
                 }
                 if expected == nil {
-                    try installNewFile(parent: parent, origin: origin, temporary: temporary, name: name, prepared: out, path: path)
-                } else if renameat(origin, temporary, parent, name) != 0 {
+                    try installNewFile(parent: parent, temporary: temporary, name: name, prepared: out, path: path)
+                } else if renameat(parent, temporary, parent, name) != 0 {
                     throw Self.fileError(path)
                 }
             } else {
@@ -210,59 +225,21 @@ public final class WorkspaceRoot {
         if found == nil, expected != nil { throw WorkspaceFileError.conflict([path]) }
     }
 
-    // Avoid a public sibling (including the create-to-receipt interval)
-    // when the private transaction can publish directly to the destination.
-    private static func privateDirectory(_ preparation: WorkspacePreparation?, for parent: Int32) throws -> Int32? {
-        #if os(Linux)
-        // Linux copies the mode, not the group and default ACL. Create in
-        // the destination directory so setgid inheritance is unchanged.
-        return nil
-        #else
-        guard let preparation else { return nil }
-        var folder = stat()
-        guard fstat(parent, &folder) == 0 else { throw fileError(preparation.directory.path) }
-        guard UInt64(truncatingIfNeeded: folder.st_dev) == preparation.identity.volume else { return nil }
-        let fd = open(preparation.directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { throw fileError(preparation.directory.path) }
-        var actual = stat()
-        guard fstat(fd, &actual) == 0, actual.st_dev == folder.st_dev,
-              UInt64(actual.st_ino) == preparation.identity.number else {
-            close(fd)
-            throw WorkspaceFileError.unsafeFile(preparation.directory.path)
-        }
-        // A locked snapshot can still be read for recovery. Prepare next
-        // to the transaction in the private journal directory, leaving the
-        // lock intact so any later cleanup failure is reported separately.
-        if actual.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE) != 0 {
-            defer { close(fd) }
-            let stage = openat(fd, "..", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard stage >= 0 else { throw fileError(preparation.directory.path) }
-            guard Self.isOpenFile(fd, at: stage, name: preparation.directory.lastPathComponent),
-                  fstat(stage, &folder) == 0, folder.st_dev == actual.st_dev else {
-                close(stage)
-                throw WorkspaceFileError.unsafeFile(preparation.directory.path)
-            }
-            return stage
-        }
-        return fd
-        #endif
-    }
-
     private static func isOpenFile(_ fd: Int32, at parent: Int32, name: String) -> Bool {
         var opened = stat(), current = stat()
         return fstat(fd, &opened) == 0 && fstatat(parent, name, &current, AT_SYMLINK_NOFOLLOW) == 0
             && current.st_dev == opened.st_dev && current.st_ino == opened.st_ino
     }
 
-    private static func preparedIdentity(of fd: Int32) throws -> TransactionFiles.Entry {
+    private static func preparedStatus(of fd: Int32) throws -> stat {
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
             throw CocoaError(.fileReadUnknown)
         }
-        return .init(kind: .regular, volume: UInt64(truncatingIfNeeded: info.st_dev), number: UInt64(info.st_ino))
+        return info
     }
 
-    /// A sibling is needed only on a different device. Derive its name from
+    /// Derive the sibling name from
     /// the transaction, and its parent from a validated edit under the root.
     public func recoverPreparation(_ preparation: WorkspacePreparation) throws {
         guard let (item, path, source) = try preparation.pending() else { return }
@@ -270,9 +247,23 @@ public final class WorkspaceRoot {
             guard let file = try Self.openFile(at: parent, path: item.name) else { return }
             let info = try Self.fileStatus(file)
             let location = String(path.dropLast(target.count)) + item.name
-            guard item.matches(.init(kind: .regular, volume: UInt64(truncatingIfNeeded: info.st_dev),
-                                     number: UInt64(info.st_ino))),
-                  let saved = try Self.openFile(at: AT_FDCWD, path: source.path) else {
+            if item.isReservation {
+                guard info.st_size == 0, info.st_nlink == 1 else { throw WorkspaceFileError.conflict([location]) }
+                try preparation.preserve(item)
+                return
+            }
+            guard let saved = try Self.openFile(at: AT_FDCWD, path: source.path) else {
+                throw WorkspaceFileError.conflict([location])
+            }
+            let frozen = try Self.fileStatus(saved)
+            let entry = TransactionFiles.Entry(kind: .regular, volume: UInt64(truncatingIfNeeded: info.st_dev),
+                                               number: UInt64(info.st_ino))
+            if let expected = item.anchor {
+                guard entry.number == item.number, entry.upperNumber == item.upper,
+                      let actual = PreparationAnchor.read(parent: parent, file: file.fileDescriptor, info: info, source: frozen),
+                      expected.matches(actual, sameDevice: item.volume == entry.volume, complete: info.st_size == frozen.st_size)
+                else { throw WorkspaceFileError.conflict([location]) }
+            } else if !item.matches(entry) {
                 throw WorkspaceFileError.conflict([location])
             }
             // A hard link is allowed solely in the linkat-to-unlink interval
@@ -294,14 +285,14 @@ public final class WorkspaceRoot {
         try preparation.finish(item.token)
     }
 
-    private func installNewFile(parent: Int32, origin: Int32, temporary: String, name: String, prepared: Int32, path: String) throws {
+    private func installNewFile(parent: Int32, temporary: String, name: String, prepared: Int32, path: String) throws {
         let unsupported = [ENOTSUP, EOPNOTSUPP, EPERM, EXDEV, EINVAL, ENOSYS]
         #if canImport(Darwin)
-        if renameatx_np(origin, temporary, parent, name, UInt32(RENAME_EXCL)) == 0 { return }
+        if renameatx_np(parent, temporary, parent, name, UInt32(RENAME_EXCL)) == 0 { return }
         if errno == EEXIST { throw WorkspaceFileError.conflict([path]) }
         guard unsupported.contains(errno) else { throw Self.fileError(path) }
         #endif
-        if linkat(origin, temporary, parent, name, 0) == 0 { return }
+        if linkat(parent, temporary, parent, name, 0) == 0 { return }
         if errno == EEXIST { throw WorkspaceFileError.conflict([path]) }
         guard unsupported.contains(errno) else { throw Self.fileError(path) }
 

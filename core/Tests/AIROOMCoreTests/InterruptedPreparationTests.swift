@@ -31,7 +31,8 @@ final class InterruptedPreparationTests: XCTestCase {
                                     preservePermissions: true) { _, _ in [:] }
     }
 
-    private func reopen() throws {
+    @discardableResult
+    private func reopen() throws -> DeskWorkspace.DiscardResult {
         let result = try recovery.recover { file in
             let moved = self.base.appendingPathComponent(UUID().uuidString)
             try self.fm.moveItem(at: file, to: moved)
@@ -40,6 +41,7 @@ final class InterruptedPreparationTests: XCTestCase {
         XCTAssertTrue(result.remainingSnapshots.isEmpty)
         XCTAssertFalse(fm.fileExists(atPath: journal.path))
         XCTAssertEqual(try Data(contentsOf: target), original)
+        return result
     }
 
     private func interrupt(_ record: DeskRecovery.Record, bytes: Int, undo: Bool = false) throws -> URL {
@@ -194,6 +196,46 @@ final class InterruptedPreparationTests: XCTestCase {
     }
     #endif
 
+    #if os(macOS)
+    func testNewAndReplacedFilesKeepInheritedAccess() throws {
+        // Give the destination a different group where the user has a choice.
+        func group(_ file: URL) throws -> gid_t {
+            var value = stat()
+            guard lstat(file.path, &value) == 0 else { throw CocoaError(.fileReadUnknown) }
+            return value.st_gid
+        }
+        func command(_ path: String, _ arguments: [String]) throws -> String {
+            let process = Process(), output = Pipe()
+            process.executableURL = URL(fileURLWithPath: path)
+            process.arguments = arguments
+            process.standardOutput = output
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { throw CocoaError(.fileReadUnknown) }
+            return String(decoding: data, as: UTF8.self)
+        }
+        let originalGroup = try group(base)
+        var groups = [gid_t](repeating: 0, count: Int(max(0, getgroups(0, nil))))
+        let count = getgroups(Int32(groups.count), &groups)
+        let desired = groups.prefix(max(0, Int(count))).first { $0 != originalGroup } ?? originalGroup
+        XCTAssertEqual(chown(sibling.path, uid_t.max, desired), 0)
+        _ = try command("/bin/chmod", ["+a", "group:admin allow read,readattr,readextattr,readsecurity,file_inherit", sibling.path])
+        let next = base.appendingPathComponent("new")
+        try replacement.write(to: next)
+        let record = try recovery.prepare([.init(path: path, before: target, after: next),
+                                           .init(path: "sub/added", before: nil, after: next)],
+                                          preservePermissions: true) { _, _ in [:] }
+        try recovery.apply(record)
+        for file in [target, sibling.appendingPathComponent("added")] {
+            XCTAssertEqual(try Data(contentsOf: file), replacement)
+            XCTAssertEqual(try group(file), desired)
+            let acl = try command("/bin/ls", ["-le", file.path])
+            XCTAssertTrue(acl.contains("group:admin inherited allow"), acl)
+        }
+    }
+    #endif
+
     func testApplicationAndItsRollbackUseTheVerifiedPreparation() throws {
         let record = try prepare()
         let dir = recovery.transactionFolder(record.id)
@@ -202,18 +244,13 @@ final class InterruptedPreparationTests: XCTestCase {
         var events: [String] = []
         let writer = DeskRecovery(folder: project, journal: journal, targets: [:], onCreate: { [self] name in
             XCTAssertEqual(name, path)
-            #if os(macOS)
-            // Same APFS volume. No uncommitted sibling is ever visible.
-            let temps = try fm.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix("preparing-") }
-            XCTAssertEqual(temps.count, 1)
-            XCTAssertNil(try prep.pending())
-            XCTAssertEqual(try fm.contentsOfDirectory(atPath: sibling.path), ["file"])
-            #else
             let item = try XCTUnwrap(prep.pending())
             XCTAssertEqual(item.receipt.slot, events.isEmpty ? "after-0" : "before-0")
             XCTAssertNotNil(item.receipt.number)
             XCTAssertEqual(item.path, path)
-            #endif
+            // The Windows writer holds the file exclusively. Inspect the
+            // directory entry without opening the file through Foundation.
+            XCTAssertTrue(try fm.contentsOfDirectory(atPath: sibling.path).contains(item.receipt.name))
             events.append(name)
         })
         enum Interruption: Error { case stop }
@@ -247,19 +284,111 @@ final class InterruptedPreparationTests: XCTestCase {
         try reopen()
     }
 
-    func testReservationWithoutIdentityNeverAuthorizesDeletingAnEmptyFile() throws {
-        let record = try prepare()
+    private func reserveEmpty(_ record: DeskRecovery.Record) throws -> URL {
         let dir = recovery.transactionFolder(record.id)
         let prep = try WorkspacePreparation(directory: dir, transaction: record.id, destinations: ["after-0": path])
         let token = UUID()
         let file = sibling.appendingPathComponent(".airoom-\(token)")
         try prep.reserve(token, path: path, source: dir.appendingPathComponent("after-0"))
         XCTAssertNil(try prep.pending()?.receipt.number)
-        try Data().write(to: file)
-        try expectPreserved(file)
-        try fm.removeItem(at: file)
-        try reopen()
+        try Data().write(to: file, options: .withoutOverwriting)
+        return file
     }
+
+    func testReservationWithoutIdentityLeavesEmptyFileAndReportsItsLocation() throws {
+        let file = try reserveEmpty(prepare())
+        let identity = try XCTUnwrap(TransactionFiles().entry(at: file))
+        try replacement.write(to: target)
+        let result = try reopen()
+        XCTAssertEqual(result.retainedPreparations.map(\.path), [file.path])
+        XCTAssertEqual(try TransactionFiles().entry(at: file), identity)
+        XCTAssertEqual(try Data(contentsOf: file), Data())
+    }
+
+    func testReservationCannotSkipContentOrExtraLink() throws {
+        let file = try reserveEmpty(prepare())
+        try replacement.write(to: target)
+        try Data([1]).write(to: file)
+        try expectPreserved(file)
+        try Data().write(to: file)
+        let other = base.appendingPathComponent("second-owner")
+        try TransactionFiles().linkExclusive(from: file, to: other)
+        try expectPreserved(file)
+        try fm.removeItem(at: other)
+        XCTAssertEqual(try reopen().retainedPreparations.map(\.path), [file.path])
+    }
+
+    func testReservationReportSurvivesAnotherInterruptedRollback() throws {
+        let file = try reserveEmpty(prepare())
+        try replacement.write(to: target)
+        let failing = DeskRecovery(folder: project, journal: journal, targets: [:], onCreate: { _ in
+            throw CocoaError(.fileWriteNoPermission)
+        })
+        XCTAssertThrowsError(try failing.recover { _ in throw CocoaError(.fileWriteNoPermission) })
+        XCTAssertEqual(try Data(contentsOf: file), Data())
+        XCTAssertEqual(try Data(contentsOf: target), replacement)
+        XCTAssertEqual(try reopen().retainedPreparations.map(\.path), [file.path])
+        XCTAssertTrue(fm.fileExists(atPath: file.path))
+    }
+
+    #if os(Windows)
+    func testReservationCannotSkipNamedStreams() throws {
+        let file = try reserveEmpty(prepare())
+        XCTAssertEqual(try WindowsFileFixture.sampleStream(file, write: true), 42)
+        try expectPreserved(file)
+        XCTAssertEqual(try WindowsFileFixture.sampleStream(file), 42)
+    }
+    #else
+    func testDeviceChangeRequiresStableParentAndFileBirth() throws {
+        let record = try prepare()
+        let tx = recovery.transactionFolder(record.id)
+        let source = tx.appendingPathComponent("after-0")
+        let prep = try WorkspacePreparation(directory: tx, transaction: record.id, destinations: ["after-0": path])
+        let token = UUID()
+        let file = sibling.appendingPathComponent(".airoom-\(token)")
+        try prep.reserve(token, path: path, source: source)
+        try Data(replacement.prefix(256)).write(to: file)
+        let parent = open(sibling.path, O_RDONLY | O_DIRECTORY)
+        XCTAssertGreaterThanOrEqual(parent, 0)
+        defer { close(parent) }
+        let reader = try FileHandle(forReadingFrom: file)
+        defer { try? reader.close() }
+        var info = stat(), frozen = stat()
+        XCTAssertEqual(fstat(reader.fileDescriptor, &info), 0)
+        XCTAssertEqual(lstat(source.path, &frozen), 0)
+        let actual = try XCTUnwrap(PreparationAnchor.read(parent: parent, file: reader.fileDescriptor, info: info, source: frozen))
+        let entry = try XCTUnwrap(TransactionFiles().entry(at: file))
+        let old = TransactionFiles.Entry(kind: .regular, volume: entry.volume ^ 1, number: entry.number)
+        try prep.record(token, file: old, anchor: actual)
+        let receipt = tx.appendingPathComponent("preparing.json")
+        let data = try Data(contentsOf: receipt)
+        let original = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        // A partial identity must never be reinterpreted as a device change.
+        for field in ["volume", "number", "upper", "anchor"] {
+            var changed = original
+            changed.removeValue(forKey: field)
+            try JSONSerialization.data(withJSONObject: changed).write(to: receipt)
+            try expectPreserved(file)
+        }
+        var keys = ["parentNumber", "parentBirth", "fileBirth"]
+        #if os(macOS)
+        keys.append("volumeUUID")
+        #endif
+        for key in keys {
+            var changed = original
+            var anchor = try XCTUnwrap(changed["anchor"] as? [String: Any])
+            if key == "volumeUUID" { anchor[key] = UUID().uuidString }
+            else if key == "parentNumber" { anchor[key] = actual.parentNumber ^ 1 }
+            else { anchor[key] = ["seconds": 1, "nanos": 0] }
+            changed["anchor"] = anchor
+            try JSONSerialization.data(withJSONObject: changed).write(to: receipt)
+            try expectPreserved(file)
+        }
+        try data.write(to: receipt)
+        try reopen()
+        XCTAssertFalse(fm.fileExists(atPath: file.path))
+    }
+    #endif
 
     func testWrongTransactionDirectoryAndWrongSlotCannotAuthorizeCleanup() throws {
         let record = try prepare()

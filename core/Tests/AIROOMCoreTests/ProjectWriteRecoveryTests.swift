@@ -389,6 +389,32 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         try checkManualPreparation(try await firstWriteWithoutReceipt(), action: .compareFirstWrite)
     }
 
+    private func retainedReservation(_ a: Attempt, manual: Bool) throws {
+        let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: a.journal))
+        let tx = a.stage.appendingPathComponent("transaction-\(record.id)")
+        let prep = try WorkspacePreparation(directory: tx, transaction: record.id, destinations: ["after-1": "sample.txt"])
+        let token = UUID(), file = a.b.source.appendingPathComponent(".airoom-\(token)")
+        try prep.reserve(token, path: "sample.txt", source: tx.appendingPathComponent("after-1"))
+        try Data().write(to: file, options: .withoutOverwriting)
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        if rejectJournal { XCTAssertThrowsError(try a.flows.recoverWrite(notice)) }
+        else if manual { try a.flows.finishManualWrite(notice) }
+        else { try a.flows.recoverWrite(notice) }
+        XCTAssertEqual(a.flows.pendingWrite(a.b.id) != nil, rejectJournal)
+        XCTAssertEqual(try Data(contentsOf: file), Data())
+        guard case .retainedPreparations(let kept)? = reports.last ?? nil else { return XCTFail("Missing retained path") }
+        XCTAssertEqual(kept.map(\.path), [file.path])
+    }
+
+    func testCleanupFailureStillReportsReservation() async throws {
+        let a = try await interrupted()
+        rejectJournal = true
+        try retainedReservation(a, manual: false)
+    }
+    func testRecoveryReportsReservation() async throws { try retainedReservation(try await interrupted(), manual: false) }
+    func testManualReceiptReportsReservation() async throws { try retainedReservation(try await staleReceipt(), manual: true) }
+    func testManualFirstWriteReportsReservation() async throws { try retainedReservation(try await firstWriteWithoutReceipt(), manual: true) }
+
     private func checkManualPreparation(_ attempt: Attempt, action: ProjectWriteNotice.ManualAction) throws {
         let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: attempt.journal))
         let transaction = attempt.stage.appendingPathComponent("transaction-\(record.id)")

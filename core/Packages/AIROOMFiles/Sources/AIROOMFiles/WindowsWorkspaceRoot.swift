@@ -664,6 +664,18 @@ public final class WorkspaceRoot {
         guard let (item, path, source) = try preparation.pending() else { return }
         _ = try withParent(path, create: false) { file in
             let url = file.deletingLastPathComponent().appendingPathComponent(item.name)
+            if item.isReservation {
+                guard let handle = try Self.open(url) else { return }
+                var info = BY_HANDLE_FILE_INFORMATION()
+                guard GetFileInformationByHandle(handle.value, &info),
+                      info.nNumberOfLinks == 1, info.nFileSizeHigh == 0, info.nFileSizeLow == 0 else {
+                    throw WorkspaceFileError.conflict([url.path])
+                }
+                // An empty default stream does not rule out other content.
+                try WindowsUndoMetadata.requireRestorable(handle.value, at: url.path)
+                try preparation.preserve(item)
+                return
+            }
             guard let handle = try Self.open(url, removing: true) else { return }
             let id = try WindowsFileID(handle: handle.value)
             guard item.matches(id.entry(kind: .regular, fileSystem: nil, legacyIndex: nil)) else {

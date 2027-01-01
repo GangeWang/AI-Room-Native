@@ -3,6 +3,7 @@ import Foundation
 /// Rejections and results of the multi-member flow. An absent report clears
 /// the current status. A failed task's detail can also be part of its saved record.
 public enum ProjectReport: Sendable {
+    case retainedPreparations([URL])
     case missingFolder
     case tooFewMembers
     case invalidMessage(limit: Int)

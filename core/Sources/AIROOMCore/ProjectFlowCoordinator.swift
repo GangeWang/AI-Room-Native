@@ -87,7 +87,9 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     private func resolveWrite(_ notice: ProjectWriteNotice, manual: Bool) throws {
         guard state.storageAvailable, !running, !services.activity.roomRunning,
               let recovery = writeRecovery(notice.projectID) else { throw WorkspaceError.invalidPhase }
-        try recovery.resolve(notice, manual: manual, trash: services.moveToTrash)
+        try recovery.resolve(notice, manual: manual, onRetained: { files in
+            services.report(.retainedPreparations(files))
+        }, trash: services.moveToTrash)
     }
 
     public func recoverWrite(_ notice: ProjectWriteNotice) throws {
