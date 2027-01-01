@@ -26,9 +26,9 @@ final class WindowsProcessTests: XCTestCase {
     }
 
     /// The status is the one of `WindowsProcess.terminate` when its two seconds were over.
-    private func checkThatItWasAsked(_ child: ChildProcess, noting marker: URL, line: UInt = #line) {
-        XCTAssertEqual(try? String(contentsOf: marker, encoding: .utf8), "saved", "It was asked, and could finish its work.", line: line)
-        XCTAssertNotEqual(child.terminationStatus, 15, "It went by itself, not when its time was up.", line: line)
+    private func checkThatItWasAsked(_ child: ChildProcess, noting marker: URL, _ name: String = "the child", line: UInt = #line) {
+        XCTAssertEqual(try? String(contentsOf: marker, encoding: .utf8), "saved", "\(name) was asked, and could finish its work.", line: line)
+        XCTAssertNotEqual(child.terminationStatus, 15, "\(name) went by itself, not when its time was up.", line: line)
     }
 
     private static func isAlive(_ pid: DWORD) -> Bool {
@@ -144,21 +144,22 @@ final class WindowsProcessTests: XCTestCase {
 
     /// The signal reaches everyone at the console, this process included.
     func testStoppingManyChildrenAtOnceLeavesTheAppRunning() throws {
-        let marker = folder.appendingPathComponent("airoom-\(UUID().uuidString).txt")
-        defer { try? FileManager.default.removeItem(at: marker) }
-        let ready = "[Console]::Out.Write('\(ReadyChildren.word)'); [Console]::Out.Flush(); Start-Sleep 30"
-        let children = (0..<12).map { _ in powershell(ready) }
+        let markers = (0..<13).map { _ in folder.appendingPathComponent("airoom-\(UUID().uuidString).txt") }
+        defer { for marker in markers { try? FileManager.default.removeItem(at: marker) } }
+        let children = markers.dropLast().map(child(noting:))
         try ReadyChildren.run(children) {
             DispatchQueue.concurrentPerform(iterations: children.count) { children[$0].terminate() }
             for child in children { child.waitUntilExit(); XCTAssertFalse(child.isRunning) }
         }
+        // Each has its own note: one that was left out would end by itself after half a minute.
+        for (number, child) in children.enumerated() { checkThatItWasAsked(child, noting: markers[number], "child \(number + 1) of 12") }
         // A child started afterwards still hears it.
-        let late = child(noting: marker)
+        let late = child(noting: markers[12])
         try ReadyChildren.run([late]) {
             late.terminate()
             late.waitUntilExit()
         }
-        checkThatItWasAsked(late, noting: marker)
+        checkThatItWasAsked(late, noting: markers[12], "the later child")
     }
 
     func testWhatAnEndedChildLeftBehindCanStillBeStopped() throws {
