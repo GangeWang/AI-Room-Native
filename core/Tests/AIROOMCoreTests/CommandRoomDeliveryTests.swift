@@ -35,42 +35,40 @@ final class CommandRoomDeliveryTests: XCTestCase {
         var urls: [URL] = []
     }
 
+    /// Real Git that lets the test act right after one command of a delivery. The action runs there and then, on the
+    /// thread that runs Git. Nothing waits for the test to get its turn, so nothing can be left waiting, and the
+    /// delivery cannot go on before the action is done.
     private final class DeliveryGate: GitRunning, @unchecked Sendable {
         enum Stage: CaseIterable, Equatable { case beforeBranch, beforePush, afterPush }
         let stage: Stage
-        let proceed = DispatchSemaphore(value: 0)
         private let lock = NSLock()
         private let git = GitProcessRunner()
-        private var armed = false
-        private var waiting = false
+        private var action: (@Sendable () -> Void)?
+        private var reached = false
         private var remoteReads = 0
-        private var running = 0
-        private var last: (command: [String], end: ContinuousClock.Instant) = ([], .now)
+        private var last: [String] = []
 
         init(_ stage: Stage) { self.stage = stage }
-        func arm() { lock.withLock { armed = true } }
-        var isWaiting: Bool { lock.withLock { waiting } }
-        var lastCommand: [String] { lock.withLock { last.command } }
-        /// For how long no Git command has been running.
-        var idle: Duration { lock.withLock { running > 0 ? .zero : last.end.duration(to: .now) } }
+        func arm(_ action: @escaping @Sendable () -> Void) { lock.withLock { self.action = action } }
+        var wasReached: Bool { lock.withLock { reached } }
+        var lastCommand: [String] { lock.withLock { last } }
 
         func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
-            let shouldPause = lock.withLock {
-                running += 1
-                last.command = arguments
-                guard armed, !waiting else { return false }
+            let now = lock.withLock { () -> (@Sendable () -> Void)? in
+                last = arguments
+                guard let action, !reached else { return nil }
                 if arguments.contains("get-url") { remoteReads += 1 }
-                return switch stage {
+                let isHere = switch stage {
                 case .beforeBranch: arguments.contains("log")
                 case .beforePush: remoteReads == 3 && arguments.contains("get-url")
                 case .afterPush: arguments.contains("push")
                 }
+                return isHere ? action : nil
             }
-            defer { lock.withLock { running -= 1; last.end = .now } }
             let result = try git.run(arguments, in: directory, input: input, environment: environment)
-            if shouldPause {
-                lock.withLock { waiting = true }
-                proceed.wait()
+            if let now {
+                lock.withLock { reached = true }
+                now()
             }
             return result
         }
@@ -963,24 +961,21 @@ final class CommandRoomDeliveryTests: XCTestCase {
             let moved = Moved()
             let delivery = CommandRoomDelivery(worktree: CommandWorktree(git: gate), git: gate, pullRequests: prs)
             let approved = try await delivery.plan(for: room, workspace: workspace)
-            gate.arm()
+            // The delivery starts once the gate knows what to stop.
+            let (start, go) = AsyncStream<Void>.makeStream()
             let operation = Task {
-                try await delivery.deliver(room, workspace: workspace, approved: approved, push: true,
-                                           openPullRequest: true, title: "Notes", body: "", english: true,
-                                           moveAside: { moved.urls.append($0) })
+                for await _ in start {}
+                return try await delivery.deliver(room, workspace: workspace, approved: approved, push: true,
+                                                  openPullRequest: true, title: "Notes", body: "", english: true,
+                                                  moveAside: { moved.urls.append($0) })
             }
-            defer { operation.cancel(); gate.proceed.signal() }
-            // The delivery runs several Git commands to get here. On a busy computer a single fetch can take longer
-            // than five seconds. `GitProcessRunner` ends one that hangs, so only the time without any counts here.
-            while !gate.isWaiting {
-                guard gate.idle < .seconds(5) else {
-                    XCTFail("never: \(stage), last command: git \(gate.lastCommand)")
-                    throw CancellationError()
-                }
-                try await Task.sleep(for: .milliseconds(10))
+            gate.arm { operation.cancel() }
+            go.finish()
+            let ended = await operation.result
+            guard gate.wasReached else {
+                XCTFail("never: \(stage), last command: git \(gate.lastCommand), delivery: \(ended)")
+                throw CancellationError()
             }
-            operation.cancel()
-            gate.proceed.signal()
             if stage == .beforeBranch {
                 do {
                     _ = try await operation.value
