@@ -558,6 +558,8 @@ final class AgentSessionReplyTests: XCTestCase {
 
     /// Returns the notes once those in `expected` have come, in that order, and `settle` has passed for any that should not.
     /// `noted-1` tells the program that the first of them is there.
+    /// The warning names the session's own limit, and cannot be there before the limit has passed. A session that
+    /// went by the standard 15 seconds gives it later than that, however fast or slow the computer is.
     private func subAgentNotes(onInterrupt: String, stopTimeout: TimeInterval = 15, settle: UInt64 = 500_000_000,
                                expected: String...) async throws -> [String] {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
@@ -571,9 +573,11 @@ final class AgentSessionReplyTests: XCTestCase {
         session.onNote = { notes.add($0) }
         try await session.start()
         defer { session.stop() }
+        let asked = ContinuousClock.now
         _ = await session.sendAndAwaitTurn("Go", timeout: 5)
         for (index, note) in expected.enumerated() {
             try await wait(for: "\(note) after \(notes.texts)") { notes.texts.contains { $0.contains(note) } }
+            if note == "沒等到" { XCTAssertLessThan(asked.duration(to: .now), .seconds(15), "after the standard limit") }
             try Data().write(to: folder.appendingPathComponent("noted-\(index + 1)"))
         }
         try await Task.sleep(nanoseconds: settle)
@@ -591,8 +595,8 @@ final class AgentSessionReplyTests: XCTestCase {
 
     func testASubAgentThatNeverStopsIsReportedAfterTheTimeout() async throws {
         let notes = try await subAgentNotes(onInterrupt: #"printf '{"id":%s,"result":{}}\n' "$id""#,
-                                            stopTimeout: 0.3, settle: 900_000_000, expected: "沒等到")
-        XCTAssertTrue(notes.contains { $0.contains("沒等到") }, "Silence is reported: \(notes)")
+                                            stopTimeout: 1, settle: 900_000_000, expected: "沒等到")
+        XCTAssertTrue(notes.contains(AgentNote.subAgentSilent.text("1")), "Silence is reported: \(notes)")
         XCTAssertFalse(notes.contains { $0.contains("已中斷") }, "\(notes)")
     }
 
@@ -602,7 +606,7 @@ final class AgentSessionReplyTests: XCTestCase {
               while [ ! -e noted-1 ]; do sleep 0.05; done
               printf '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"helper-turn","status":"interrupted"}}}\\n'
         """, stopTimeout: 0.2, expected: "沒等到", "已中斷")
-        let warning = try XCTUnwrap(notes.firstIndex { $0.contains("沒等到") }, "\(notes)")
+        let warning = try XCTUnwrap(notes.firstIndex(of: AgentNote.subAgentSilent.text("0")), "\(notes)")
         let stopped = try XCTUnwrap(notes.firstIndex { $0.contains("已中斷") }, "\(notes)")
         XCTAssertLessThan(warning, stopped)
     }
