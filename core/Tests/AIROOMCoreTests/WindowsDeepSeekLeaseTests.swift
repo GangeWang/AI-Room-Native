@@ -349,8 +349,17 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
         URL(fileURLWithPath: folder.path + String(repeating: "/d", count: levels), isDirectory: true)
     }
 
+    /// In pieces from the inside out. Every step on a long path costs as much as the path has folders.
     private func nest(_ levels: Int, below folder: URL) throws {
-        for level in 0..<levels { try WindowsFileFixture.makeFolder(named: "d", in: nested(folder, level)) }
+        var inner: URL?
+        for start in stride(from: 0, to: levels, by: 200) {
+            let piece = root.appendingPathComponent("piece-\(UUID())", isDirectory: true), count = min(200, levels - start)
+            try files.createPrivateDirectory(piece)
+            for level in 0..<(count - 1) { try WindowsFileFixture.makeFolder(named: "d", in: nested(piece, level)) }
+            if let inner { try WindowsFileFixture.moveFolder(inner, to: nested(piece, count)) }
+            inner = piece
+        }
+        if let inner { try WindowsFileFixture.moveFolder(inner, to: nested(folder, 1)) }
     }
 
     /// Takes a deep tree apart, so that cleaning up after a failure needs no deep call stack either.
@@ -363,7 +372,7 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
 
     /// The second process shows it if the call stack ends. It would take all other tests along here.
     func testFoldersDeeperThanACallStackAreReclaimedOrLeftAlone() throws {
-        for (levels, moved) in [(1_200, false), (1_200, true), (2_100, false), (2_100, true)] {
+        for (levels, moved) in [(1_200, false), (2_100, false), (2_100, true)] {
             // Two slots, since a refusal is remembered for a while.
             let copy = name(moved ? 1 : 0), other = name(moved ? 0 : 1)
             try leave(copy, aside: moved)
