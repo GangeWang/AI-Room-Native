@@ -207,7 +207,7 @@ final class SavedErrorPresentationTests: XCTestCase {
 
     func testWhyATaskDidNotRunFollowsTheInterface() {
         var task = CommandTask(member: .codex, instruction: "i")
-        for (line, zh, en) in [(CommandLogText.pathsRefused, "茶/a、../b", "茶/a, ../b"), (.quotaUntil, "09:30", "09:30"),
+        for (line, zh, en) in [(CommandLogText.pathsRefused, "茶/a、../b", "茶/a, ../b"), (.pathsUnclear, "茶/a、b", "茶/a, b"), (.quotaUntil, "09:30", "09:30"),
                                (.quotaUnknown, nil, nil), (.quotaSampleEmpty, nil, nil)] as [(CommandLogText, String?, String?)] {
             let chinese = line.text([zh].compactMap { $0 }, english: false), english = line.text([en].compactMap { $0 }, english: true)
             for status in [CommandTaskStatus.waitingQuota, .failed, .interrupted] {

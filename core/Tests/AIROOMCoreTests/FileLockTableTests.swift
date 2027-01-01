@@ -13,38 +13,8 @@ final class FileLockTableTests: XCTestCase {
         try FileManager.default.createDirectory(at: virtualRoot, withIntermediateDirectories: true)
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: virtualRoot.deletingLastPathComponent()) }
-
-    /// A link can appear between two claims. Windows follows links itself, so these are real junctions.
-    private final class LinkedFiles: FileManager, @unchecked Sendable {
-        func link(_ path: String, to destination: String?) {
-            let link = URL(fileURLWithPath: path), folder = link.deletingLastPathComponent()
-            guard let destination else {
-                try? removeItem(at: link)
-                XCTAssertNoThrow(try createDirectory(at: link, withIntermediateDirectories: true))
-                return
-            }
-            // "/etc" stands for a folder outside the worktree.
-            let target = destination.hasPrefix("/") ? folder.deletingLastPathComponent().appendingPathComponent("outside")
-                : folder.appendingPathComponent(destination)
-            XCTAssertNoThrow(try createDirectory(at: target, withIntermediateDirectories: true))
-            try? removeItem(at: link)
-            XCTAssertNoThrow(try WindowsFileFixture.junction(at: link, to: target))
-        }
-    }
     #else
     private let virtualRoot = URL(fileURLWithPath: "/airoom-lock-fixture", isDirectory: true)
-
-    /// Symlinks that exist only in the test, so a link can appear between two claims.
-    private final class LinkedFiles: FileManager {
-        private let lock = NSLock()
-        private var links: [String: String] = [:]
-        func link(_ path: String, to destination: String?) { lock.lock(); links[path] = destination; lock.unlock() }
-        override func destinationOfSymbolicLink(atPath path: String) throws -> String {
-            lock.lock(); defer { lock.unlock() }
-            guard let destination = links[path] else { throw CocoaError(.fileReadNoSuchFile) }
-            return destination
-        }
-    }
     #endif
 
     /// A link to a folder; on Windows a junction, which any account may make.
@@ -125,7 +95,7 @@ final class FileLockTableTests: XCTestCase {
     func testAClaimLooksUpEachPathAndEachHoldOnce() {
         let files = LinkedFiles()
         var lookups = 0
-        var table = FileLockTable(root: virtualRoot) { lookups += 1; return WorktreePath.resolve($0, hops: 0, files: files) }
+        var table = FileLockTable(root: virtualRoot, read: WorktreePath.reader(files)) { lookups += 1; return WorktreePath.landing(of: $0, asking: $1) }
         let first = (0..<20).map { "src/a\($0).md" }, second = (0..<10).map { "src/b\($0).md" }
         XCTAssertEqual(table.claim(first, for: a), .granted(first))
         XCTAssertEqual(lookups, 1 + 20, "The root and each path.")
@@ -147,8 +117,8 @@ final class FileLockTableTests: XCTestCase {
     func testALinkToANameThatLooksTheSameIsStillFollowed() {
         let root = virtualRoot.path, link = root + "/cafe\u{301}/"
         var target = "caf\u{E9}"
-        var table = FileLockTable(root: virtualRoot) { path in
-            path.utf8.starts(with: link.utf8) ? root + "/" + target + "/" + String(decoding: path.utf8.dropFirst(link.utf8.count), as: UTF8.self) : path
+        var table = FileLockTable(root: virtualRoot, read: { _ in .absent }) { path, _ in
+            .at(path.utf8.starts(with: link.utf8) ? root + "/" + target + "/" + String(decoding: path.utf8.dropFirst(link.utf8.count), as: UTF8.self) : path)
         }
         guard case .granted(let places) = table.claim(["cafe\u{301}/x.md"], for: a) else { return XCTFail("It is free.") }
         XCTAssertEqual(places.map { Array($0.utf8) }, [Array("caf\u{E9}/x.md".utf8)])
@@ -161,10 +131,10 @@ final class FileLockTableTests: XCTestCase {
         let root = virtualRoot.path
         for moment in 1...8 {
             var docs = "docs", lookups = 0
-            var table = FileLockTable(root: virtualRoot) { path in
+            var table = FileLockTable(root: virtualRoot, read: { _ in .absent }) { path, _ in
                 lookups += 1
                 if lookups == moment { docs = "src" }
-                return path.replacingOccurrences(of: root + "/docs/", with: root + "/" + docs + "/")
+                return .at(path.replacingOccurrences(of: root + "/docs/", with: root + "/" + docs + "/"))
             }
             guard case .granted = table.claim(["docs/x.md", "src/x.md"], for: a) else { return XCTFail("They are free.") }
             lookups = moment

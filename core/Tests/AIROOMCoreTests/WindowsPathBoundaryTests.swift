@@ -114,7 +114,7 @@ final class WindowsPathBoundaryTests: XCTestCase {
     /// Claims are made on the main actor, and a member can send any paths.
     func testClaimingManyAndDeepPathsTakesNoNoticeableTime() throws {
         var lookups = 0
-        var table = FileLockTable(root: root) { lookups += 1; return WorktreePath.resolve($0, hops: 0) }
+        var table = FileLockTable(root: root, read: WorktreePath.reader(.default)) { lookups += 1; return WorktreePath.landing(of: $0, asking: $1) }
         let ordinary = (0..<200).map { "src/module\($0 % 7)/part/file\($0).swift" }
         let deep = (0..<50).map { "d\($0)/" + (0..<200).map { "p\($0)" }.joined(separator: "/") }
         let started = try WindowsFileFixture.threadTime()
