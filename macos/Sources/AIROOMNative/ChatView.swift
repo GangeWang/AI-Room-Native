@@ -414,7 +414,8 @@ struct ChatView: View {
                 ForEach(items) { item in
                     AttachmentChip(attachment: item, onRemove: {
                         store.removeDraftAttachment(item.id, from: agent)
-                    }, removable: removable, loadData: { store.attachmentData(item.id) })
+                    }, removable: removable, loadData: { store.attachmentPreview(item.id) })
+                    .id(store.inputTarget(for: agent).generation)
                 }
             }
         }
@@ -532,7 +533,7 @@ private struct AttachmentChip: View {
     let attachment: ChatAttachment
     let onRemove: () -> Void
     let removable: Bool
-    let loadData: () -> Data?
+    let loadData: @MainActor () -> LocalStateStore.AttachmentPreview
     @State private var thumbnail: NSImage?
 
     var body: some View {
@@ -558,7 +559,8 @@ private struct AttachmentChip: View {
         .frame(maxWidth: 220, alignment: .leading)
         .background(StudioWell(), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .task(id: attachment.id) {
-            guard attachment.kind == .image, thumbnail == nil, let data = loadData() else { return }
+            guard attachment.kind == .image, thumbnail == nil,
+                  let data = await AttachmentPreviewReader.read(loadData), !Task.isCancelled else { return }
             thumbnail = NSImage(data: data)
         }
     }

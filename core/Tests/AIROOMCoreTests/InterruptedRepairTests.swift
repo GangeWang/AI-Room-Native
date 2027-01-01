@@ -75,7 +75,18 @@ final class InterruptedRepairTests: XCTestCase {
         try retain(stage)
         try transaction.install(id, from: stage)
         try transaction.install(added, from: stage)
-        XCTAssertEqual(try store(root).loadAttachment(id: id), incoming)
+        let active = try store(root)
+        XCTAssertFalse(try active.hasPendingAttachmentRepair())
+        XCTAssertEqual(try active.pendingAttachmentRepairs(), AttachmentRepairs(local: true))
+        XCTAssertEqual(active.previewAttachment(id: id), .unavailable)
+        for value in [id, added] {
+            XCTAssertThrowsError(try active.loadAttachment(id: value)) {
+                XCTAssertTrue($0 is MaterialTransaction.Unpublished)
+            }
+            XCTAssertThrowsError(try active.storeAttachment(Data([7]), id: value)) {
+                XCTAssertTrue($0 is MaterialTransaction.Unpublished)
+            }
+        }
         try checkRollback(stage, old)
     }
 
@@ -85,10 +96,39 @@ final class InterruptedRepairTests: XCTestCase {
         try transaction.install(id, from: stage)
         try transaction.install(added, from: stage)
         try FilePublication.publish(stage.appendingPathComponent("state.aesgcm"), to: root.appendingPathComponent("state.aesgcm"))
+        XCTAssertEqual(try store(root).pendingAttachmentRepairs(), AttachmentRepairs())
+        XCTAssertEqual(try store(root).previewAttachment(id: id), .ready(incoming))
         XCTAssertEqual(try store(root).load().settings.userName, "after")
         XCTAssertEqual(try store(root).loadAttachment(id: id), incoming)
         XCTAssertEqual(try disk.read(old), damaged)
         XCTAssertNotEqual(try disk.entry(at: old), try disk.entry(at: target))
+        XCTAssertNil(try disk.entry(at: stage))
+    }
+
+    func testRestoreRefusesToPublishAccountWhileAttachmentRollbackIsBlocked() throws {
+        let donor = try store(root.appendingPathComponent("donor"))
+        var saved = SavedState()
+        saved.settings.userName = "backup"
+        try donor.save(saved)
+        let backup = try donor.backup()
+        let (stage, old) = try staged()
+        try retain(stage)
+        try transaction.install(id, from: stage)
+        try disk.unlinkIfPresent(target)
+        let external = Data("owner edit".utf8)
+        try disk.writeNew(external, to: target)
+        let active = try store(root)
+        let live = root.appendingPathComponent("state.aesgcm")
+        let before = try disk.read(live)
+        XCTAssertThrowsError(try active.restore(from: backup)) { XCTAssertTrue($0 is AttachmentRollbackError, "\($0)") }
+        XCTAssertEqual(try disk.read(live), before)
+        XCTAssertEqual(try disk.read(target), external)
+        XCTAssertEqual(try disk.read(old), damaged)
+        XCTAssertNotNil(try disk.entry(at: stage))
+        try disk.unlinkIfPresent(target)
+        XCTAssertEqual(try active.restore(from: backup).settings.userName, "backup")
+        XCTAssertEqual(try store(root).load().settings.userName, "backup")
+        XCTAssertEqual(try disk.read(target), damaged)
         XCTAssertNil(try disk.entry(at: stage))
     }
 
@@ -158,8 +198,10 @@ final class InterruptedRepairTests: XCTestCase {
         XCTAssertThrowsError(try store(root).load()) { XCTAssertTrue($0 is AttachmentRollbackError) }
         XCTAssertEqual(try disk.read(offline), damaged)
         XCTAssertNotNil(try disk.entry(at: stage))
+        XCTAssertEqual(try store(root).pendingAttachmentRepairs(), AttachmentRepairs(local: true))
         try disk.linkExclusive(from: offline, to: old)
         try checkRollback(stage, old)
+        XCTAssertEqual(try store(root).pendingAttachmentRepairs(), AttachmentRepairs())
     }
 
     func testInvalidActiveReceiptCannotExportAStateWithMissingAttachments() throws {

@@ -120,9 +120,12 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
         var next = archive
         next.roundtableTopics.insert(topic, at: 0)
         let store = state.persistence
+        var rollbackFailed = false
+        defer { if store != nil { state.afterMaterialTransaction(rollbackFailed: rollbackFailed) } }
         if let store {
             do { try store.save(next, adding: pickedFiles) }
             catch let failure as AttachmentRollbackError {
+                rollbackFailed = true
                 services.report(.roundtableSaveFailed(failure.cause, remaining: failure.remaining))
                 return nil
             }

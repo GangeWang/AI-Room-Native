@@ -423,7 +423,12 @@ public final class DeskWorkspace {
             throw WorkspaceError.recoveryRequired(round.path)
         }
         let work = staging.workingDirectory(topic), baseline = staging.baselineDirectory(topic)
-        let before = try staging.inventory(baseline), after = try staging.inventory(work)
+        // Only inspect the owner when a stale empty folder needs disambiguation.
+        func destination() throws -> WorkspaceDirectory {
+            let folder = try staging.validatedWriteFolder(URL(fileURLWithPath: original))
+            return try WorkspaceDirectory(folder, copies: copies)
+        }
+        let (before, after) = try WorkspaceWriteInputs.read(staging, from: baseline, to: work, destination: destination())
         let changes = try WorkspaceStaging.compare(before, after, checkPermissions: true)
         guard !changes.isEmpty else {
             #if os(Windows)

@@ -27,6 +27,8 @@ extension HostWords {
         case .failure(is RecycleFailure):
             return HostNotice(text: presentation.text(report), isProblem: isProblem)
         #endif
+        case .applyFailed(is WorkspaceTypeChange):
+            return HostNotice(text: presentation.text(report), isProblem: isProblem)
         default:
             return HostNotice(text: onWindows(presentation.text(report)), isProblem: isProblem)
         }

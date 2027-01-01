@@ -163,7 +163,7 @@ public final class LocalStateStore {
         if try hasStateFile(legacyState) {
             let legacy = try FileAccessPath.url(legacyState)
             let value = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: legacy))
-            try save(value) // Never erase legacy data before verifying the encrypted write.
+            try writeState(value) // Never erase legacy data before verifying the encrypted write.
             _ = try files.openState(Data(contentsOf: FileAccessPath.url(protectedState)))
             try FileManager.default.removeItem(at: legacy)
             return value
@@ -184,6 +184,11 @@ public final class LocalStateStore {
     }
 
     public func save(_ state: SavedState) throws {
+        try MaterialTransaction(root: root).locked { try writeState(state) }
+    }
+
+    /// Only inside the material lock or in a private, unpublished stage.
+    private func writeState(_ state: SavedState) throws {
         try files.write(try files.seal(state), to: protectedState)
     }
 
@@ -198,14 +203,54 @@ public final class LocalStateStore {
     }
 
     public func storeAttachment(_ data: Data, id: UUID) throws {
-        try MaterialTransaction(root: root).checkAccess(to: id)
-        try attachments.store(data, id: id)
+        let transaction = MaterialTransaction(root: root)
+        try transaction.locked {
+            try transaction.checkAccess(to: id)
+            try attachments.store(data, id: id)
+        }
     }
 
     public func loadAttachment(id: UUID) throws -> Data {
-        try MaterialTransaction(root: root).checkAccess(to: id)
-        return try attachments.load(id: id)
+        try readAttachment(id: id, waiting: true)
     }
+
+    /// Rendering may retry a busy archive. Only a successful read can be
+    /// cached. A missing or unpublished file must not start a polling loop.
+    package enum AttachmentPreview: Equatable, Sendable {
+        case busy, unavailable, ready(Data)
+
+        package var data: Data? {
+            if case .ready(let bytes) = self { return bytes }
+            return nil
+        }
+    }
+
+    package func previewAttachment(id: UUID) -> AttachmentPreview {
+        do { return .ready(try readAttachment(id: id, waiting: false)) }
+        catch TransactionFiles.AccessError.busy, TransactionFiles.AccessError.reentrant { return .busy }
+        catch { return .unavailable }
+    }
+
+    private func readAttachment(id: UUID, waiting: Bool) throws -> Data {
+        let transaction = MaterialTransaction(root: root)
+        return try transaction.locked(waiting: waiting) {
+            try transaction.checkAccess(to: id)
+            return try attachments.load(id: id)
+        }
+    }
+
+    /// Read only the publication receipts. No attachment or user data is
+    /// included in the result, even if the state itself cannot be opened.
+    func pendingAttachmentRepairs() throws -> AttachmentRepairs {
+        let transaction = MaterialTransaction(root: root)
+        return try transaction.locked { try transaction.pendingRepairs() }
+    }
+
+    /// The existing query describes copied repairs requiring an export.
+    package func hasPendingAttachmentRepair() throws -> Bool {
+        try pendingAttachmentRepairs().transferred
+    }
+
     /// Ids of the attachments stored here (pictures, avatars, files).
     func attachmentIDs() throws -> [UUID] { try attachments.ids() }
 
@@ -213,55 +258,54 @@ public final class LocalStateStore {
     /// Only files installed by this attempt may be rolled back. The final rename is
     /// the commit point, so a failure can never remove files referenced by the new state.
     func save(_ state: SavedState, adding added: [PickedMaterial]) throws {
-        try commit(state, additions: added.map { ($0.attachment.id, $0.data) })
+        let transaction = MaterialTransaction(root: root)
+        try transaction.locked {
+            _ = try commit(state, additions: added.map { ($0.attachment.id, $0.data) }, under: transaction)
+        }
     }
 
-    @discardableResult
     private func commit(_ state: SavedState, additions: [(id: UUID, data: Data)],
-                        reuseIdentical: Bool = false) throws -> URL? {
-        let transaction = MaterialTransaction(root: root)
-        return try transaction.locked {
-            let pending = try transaction.recover(acceptingCopy: true)
-            if !pending.isEmpty {
-                let supplied = Set(additions.map(\.id))
-                for copy in pending where reuseIdentical ? !copy.ids.isSubset(of: supplied) : !copy.ids.isDisjoint(with: supplied) {
-                    throw copy
-                }
+                        reuseIdentical: Bool = false, under transaction: MaterialTransaction) throws -> URL? {
+        let pending = try transaction.recover(acceptingCopy: true)
+        if !pending.isEmpty {
+            let supplied = Set(additions.map(\.id))
+            for copy in pending where reuseIdentical ? !copy.ids.isSubset(of: supplied) : !copy.ids.isDisjoint(with: supplied) {
+                throw copy
             }
-            if additions.isEmpty {
-                try save(state)
-                return nil
-            }
-            let plan = try reuseIdentical ? attachments.planImport(additions) : AttachmentVault.ImportPlan(additions: additions)
-            let added = plan.additions
-            let directory = try transaction.begin(ids: added.map(\.id), encrypted: true,
-                                                  replacing: plan.repairs.mapValues { $0.entry })
-            var retained: URL?
-            do {
-                let staged = try LocalStateStore(root: directory, protector: files.protector, exportCrypto: exportCrypto,
-                                                 publish: files.publish, setFilePermissions: files.setPermissions)
-                try staged.save(state)
-                for file in added { try staged.attachments.store(file.data, id: file.id) }
-                if !added.isEmpty { try attachments.prepareDirectory() }
-                if !plan.repairs.isEmpty {
-                    retained = try transaction.retainedDirectory(for: directory)
-                    try transaction.retainOriginals(in: directory) { id, bytes in
-                        PlatformSHA256().hash(bytes) == plan.repairs[id]?.digest
-                    }
-                }
-                for file in added { try transaction.install(file.id, from: directory) }
-                if reuseIdentical { try transaction.stageReimport(pending, in: directory) }
-                try files.publish(staged.protectedState, protectedState)
-            } catch let failure {
-                do { try transaction.finish(directory) }
-                catch let error as AttachmentRollbackError {
-                    throw AttachmentRollbackError(cause: failure, remaining: error.remaining)
-                }
-                throw failure
-            }
-            try? transaction.finish(directory)
-            return retained
         }
+        if additions.isEmpty {
+            try writeState(state)
+            return nil
+        }
+        let plan = try reuseIdentical ? attachments.planImport(additions) : AttachmentVault.ImportPlan(additions: additions)
+        let added = plan.additions
+        let directory = try transaction.begin(ids: added.map(\.id), encrypted: true,
+                                              replacing: plan.repairs.mapValues { $0.entry })
+        var retained: URL?
+        do {
+            let staged = try LocalStateStore(root: directory, protector: files.protector, exportCrypto: exportCrypto,
+                                             publish: files.publish, setFilePermissions: files.setPermissions)
+            try staged.writeState(state)
+            for file in added { try staged.attachments.store(file.data, id: file.id) }
+            if !added.isEmpty { try attachments.prepareDirectory() }
+            if !plan.repairs.isEmpty {
+                retained = try transaction.retainedDirectory(for: directory)
+                try transaction.retainOriginals(in: directory) { id, bytes in
+                    PlatformSHA256().hash(bytes) == plan.repairs[id]?.digest
+                }
+            }
+            for file in added { try transaction.install(file.id, from: directory) }
+            if reuseIdentical { try transaction.stageReimport(pending, in: directory) }
+            try files.publish(staged.protectedState, protectedState)
+        } catch let failure {
+            do { try transaction.finish(directory) }
+            catch let error as AttachmentRollbackError {
+                throw AttachmentRollbackError(cause: failure, remaining: error.remaining)
+            }
+            throw failure
+        }
+        try? transaction.finish(directory)
+        return retained
     }
 
     /// The shared folder members work in when a task names no other folder.
@@ -290,7 +334,12 @@ public final class LocalStateStore {
         }
     }
 
-    public func backup(beforeRestore: Bool = false) throws -> URL { try localBackups.make(beforeRestore: beforeRestore) }
+    public func backup(beforeRestore: Bool = false) throws -> URL {
+        let transaction = MaterialTransaction(root: root)
+        return try transaction.locked {
+            try backupShelf(under: transaction).make(beforeRestore: beforeRestore)
+        }
+    }
 
     /// A manual copy must not introduce a missing or withheld attachment.
     func backup(drafts: BackupDrafts?) throws -> URL {
@@ -316,23 +365,17 @@ public final class LocalStateStore {
 
     public func restore(from file: URL, confirmedUnverifiedCopy: URL? = nil, drafts: BackupDrafts? = nil,
                         prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
-        let shelf = localBackups
-        var restored = try shelf.open(file)
+        var restored = try localBackups.open(file)
         prepare(&restored)
-        try shelf.preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
-        try restoreStateOnly(restored)
-        return restored
-    }
-
-    /// Like opening the account, replacing only the state can leave a new,
-    /// unpublished attachment for a later cleanup. A copied repair still
-    /// needs a complete import before we may overwrite the current state.
-    private func restoreStateOnly(_ state: SavedState) throws {
         let transaction = MaterialTransaction(root: root)
         try transaction.locked {
-            if let copy = try transaction.recover(openingState: true).first { throw copy }
-            try save(state)
+            // The verified backup contains only the account. Keep all copied
+            // receipts in place, including the quarantine on their attachments.
+            try backupShelf(under: transaction).preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
+            try transaction.recover(openingState: true)
+            try writeState(restored)
         }
+        return restored
     }
 
     /// Only a plain file directly inside the backup folder can be deleted.
@@ -403,20 +446,35 @@ public final class LocalStateStore {
             }
             return (id: id, data: data)
         }
-        try localBackups.preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
         var state = export.state
         state.clearMachineSettings()
+        // User preparation must run outside the non-recursive transaction.
         prepare(&state)
-        if incoming.isEmpty {
-            try restoreStateOnly(state)
-            return (state, nil)
+        let transaction = MaterialTransaction(root: root)
+        return try transaction.locked {
+            // Preserve exactly the state this import can replace. A concurrent
+            // repair may have published a newer state while we were waiting.
+            try backupShelf(under: transaction).preserveCurrent(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
+            if incoming.isEmpty {
+                if let copy = try transaction.recover(openingState: true).first { throw copy }
+                try writeState(state)
+                return (state, nil)
+            }
+            let retained = try commit(state, additions: incoming, reuseIdentical: true, under: transaction)
+            return (state, retained)
         }
-        let retained = try commit(state, additions: incoming, reuseIdentical: true)
-        return (state, retained)
     }
 }
 
 // Keep presentation templates out of the standalone material transaction.
 extension MaterialTransaction.Transferred: LocalizedError {
     var errorDescription: String? { FailureNote.transferredAttachments.text() }
+}
+
+extension AttachmentRollbackError: LocalizedError {
+    var errorDescription: String? { FailureNote.unpublishedAttachment.text() }
+}
+
+extension MaterialTransaction.Unpublished: LocalizedError {
+    var errorDescription: String? { FailureNote.unpublishedAttachment.text() }
 }

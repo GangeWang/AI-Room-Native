@@ -41,6 +41,7 @@ public sealed partial class ProjectsPage : HostPage
         if (IsOlder) { Older.Open(Station); return; }
         List.Open(Station);
         Header.Open(state);
+        state.Limit.ProgressChanged += Header.ShowActivity;
         NextStep.Open(state);
         WriteCard.Open(state);
         Room.Open(state);
@@ -57,7 +58,11 @@ public sealed partial class ProjectsPage : HostPage
         Station.Quietly("projects.lookForInterrupted");
     }
 
-    protected override void Left() => state.Leave();
+    protected override void Left()
+    {
+        state.Limit.ProgressChanged -= Header.ShowActivity;
+        state.Leave();
+    }
 
     protected override void Show(Changes changes)
     {

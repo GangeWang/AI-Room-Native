@@ -44,10 +44,17 @@ enum WindowsTree {
         }
     }
 
+    /// NTFS answers this from its index without listing the rest of the folder.
+    /// It also compares the short 8.3 names, which are not meant here.
+    static func names(in url: URL, startingWith prefix: String) throws -> [String] {
+        try entries(in: name(url), startingWith: Array(prefix.utf16)).map { String(decoding: $0.name, as: UTF16.self) }
+            .filter { $0.hasPrefix(prefix) }
+    }
+
     /// Inspect the exact names the shell must be able to put back. The
     /// extended prefix used for inspection does not count toward either limit.
     static func checkForRecycle(_ url: URL, checkingReaders: Bool = false) throws {
-        try checkForRecycle(name(url), length: url.path.utf16.count, inspection: checkingReaders ? .readers : .shell)
+        try checkForRecycle(url, inspection: checkingReaders ? .readers : .shell)
     }
 
     private enum Inspection { case shell, readers, sharedDeletion }
@@ -56,15 +63,40 @@ enum WindowsTree {
     /// deleting its file. Check the entire tree before touching any child.
     static func permitsSharedDeletion(_ url: URL) -> Bool {
         do {
-            try checkForRecycle(url, checkingReaders: true)
+            try checkForRecycle(url, inspection: .readers)
             return false
         } catch {
             guard WindowsRecycleFiles.failure(error) == .busy else { return false }
-            return (try? checkForRecycle(name(url), length: 0, inspection: .sharedDeletion)) != nil
+            return (try? checkForRecycle(url, inspection: .sharedDeletion)) != nil
         }
     }
 
-    private static func checkForRecycle(_ path: Name, length: Int, inspection: Inspection) throws {
+    private static func checkForRecycle(_ url: URL, inspection: Inspection) throws {
+        let top = try name(url), length = url.path.utf16.count
+        let (folder, inside) = try checkEntry(top, length: length, inspection: inspection)
+        guard inside else { return }
+        try withExtendedLifetime(folder) {
+            try WindowsFolderWalk.visit(top, enter: { path, entry in
+                if inspection == .shell {
+                    let component = String(decoding: entry, as: UTF16.self)
+                    guard component.utf16.elementsEqual(entry),
+                          WindowsLandingPath.canRecycle(component, at: String(decoding: path, as: UTF16.self)) else {
+                        throw WindowsRecycleFailure.Reason.unsafeName
+                    }
+                }
+                return try checkEntry(path, length: length + path.count - top.count, inspection: inspection)
+            }, leave: { _ in })
+        }
+    }
+
+    private final class Held {
+        let handle: HANDLE
+        init(_ handle: HANDLE) { self.handle = handle }
+        deinit { CloseHandle(handle) }
+    }
+
+    /// The entry, held open, and whether it is a folder to look into.
+    private static func checkEntry(_ path: Name, length: Int, inspection: Inspection) throws -> (entry: Held, inside: Bool) {
         // A reader diagnostic uses exact NTFS names after a refusal. A path
         // the shell cannot restore must not hide a reader later in the tree.
         guard inspection != .shell || length < 260 else { throw WindowsRecycleFailure.Reason.pathTooLong }
@@ -85,25 +117,15 @@ enum WindowsTree {
                         nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT), nil)
         }
         guard let handle, handle != INVALID_HANDLE_VALUE else { throw WindowsFileCalls.failure() }
-        defer { CloseHandle(handle) }
+        let held = Held(handle)
         var info = FILE_ATTRIBUTE_TAG_INFO()
-        guard GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &info, DWORD(MemoryLayout<FILE_ATTRIBUTE_TAG_INFO>.size)) else {
+        guard GetFileInformationByHandleEx(held.handle, FileAttributeTagInfo, &info, DWORD(MemoryLayout<FILE_ATTRIBUTE_TAG_INFO>.size)) else {
             throw WindowsFileCalls.failure()
         }
-        guard info.FileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 else { return }
+        guard info.FileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 else { return (held, false) }
         guard inspection != .shell || length < 248 else { throw WindowsRecycleFailure.Reason.pathTooLong }
-        if info.FileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0, WindowsFileCalls.isLink(tag: info.ReparseTag) { return }
-        for entry in try entries(in: path) {
-            let next = child(path, entry.name)
-            if inspection == .shell {
-                let component = String(decoding: entry.name, as: UTF16.self)
-                guard component.utf16.elementsEqual(entry.name),
-                      WindowsLandingPath.canRecycle(component, at: String(decoding: next, as: UTF16.self)) else {
-                    throw WindowsRecycleFailure.Reason.unsafeName
-                }
-            }
-            try checkForRecycle(next, length: length + 1 + entry.name.count, inspection: inspection)
-        }
+        let isLink = info.FileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 && WindowsFileCalls.isLink(tag: info.ReparseTag)
+        return (held, !isLink)
     }
 
     static func remove(_ url: URL) throws {
@@ -148,9 +170,9 @@ enum WindowsTree {
         try entries(in: folder).map(\.name)
     }
 
-    private static func entries(in folder: Name) throws -> [Entry] {
+    private static func entries(in folder: Name, startingWith prefix: Name = []) throws -> [Entry] {
         var data = WIN32_FIND_DATAW()
-        guard let search = call(child(folder, [0x2A]), { FindFirstFileW($0, &data) }), search != INVALID_HANDLE_VALUE else {
+        guard let search = call(child(folder, prefix + [0x2A]), { FindFirstFileW($0, &data) }), search != INVALID_HANDLE_VALUE else {
             let code = GetLastError()
             if code == ERROR_FILE_NOT_FOUND || code == ERROR_NO_MORE_FILES { return [] }
             throw WindowsFileCalls.failure(code)

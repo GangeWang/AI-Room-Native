@@ -1,0 +1,6 @@
+{
+  "commitUnclear-en" : "AI Room cannot tell right now where <0> leads, so it was not committed. Try again later.",
+  "commitUnclear-zh" : "現在無法確認「<0>」實際通往哪裡，所以還沒有提交。請稍後再試。",
+  "pathsUnclear-en" : "AI Room cannot tell right now where these paths lead, so no file was claimed: <0>. Try again later.",
+  "pathsUnclear-zh" : "現在無法確認這些路徑實際通往哪裡，所以一個檔案都沒有申請：<0>。請稍後再試。"
+}

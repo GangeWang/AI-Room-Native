@@ -33,6 +33,10 @@ struct HostWords: BilingualPresentation {
         case .project(let report):
             return report.map {
                 let text = ProjectPresentation(language: language).report($0)
+                // The path can itself contain a platform phrase, including in a saved pause.
+                if case .applyFailed(is WorkspaceTypeChange) = $0 { return problem(text) }
+                if case .paused(let detail) = $0,
+                   FailureNote.read(detail, among: [.fileToFolder, .folderToFile]) != nil { return problem(text) }
                 #if os(Windows)
                 // The retained path itself may contain a phrase such as “to Trash”.
                 if case .movingCopiesFailed = $0 { return problem(text) }
@@ -40,7 +44,10 @@ struct HostWords: BilingualPresentation {
                 if case .retainedPreparations = $0 { return problem(text) }
                 return problem(onWindows(text))
             }
-        case .legacyProject(let report): return problem(onWindows(ProjectPresentation(language: language).legacy(report)))
+        case .legacyProject(let report):
+            let text = ProjectPresentation(language: language).legacy(report)
+            if case .applyFailed(is WorkspaceTypeChange) = report { return problem(text) }
+            return problem(onWindows(text))
         case .live(let report):
             let isProblem = switch report { case .interjectionAccepted, .missingBody: false; default: true }
             return HostNotice(text: onWindows(LivePresentation(language: language, name: memberName).text(report)), isProblem: isProblem)
@@ -94,6 +101,7 @@ struct HostWords: BilingualPresentation {
         // This notice already names Windows. Do not translate a supplied file name.
         if error is WindowsCopyBudget { return failure(error) }
         #endif
+        if error is WorkspaceTypeChange { return failure(error) }
         return onWindows(failure(error))
     }
 

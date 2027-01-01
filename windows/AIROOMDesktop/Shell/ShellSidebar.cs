@@ -21,6 +21,7 @@ internal sealed class ShellSidebar
 
     readonly NavigationView view;
     readonly Workstation station;
+    readonly SidebarAvatars avatars;
     readonly Dictionary<string, (NavigationViewItem Item, string Title)> routes = [];
     readonly Dictionary<string, MemberRow> members = [];
     readonly Dictionary<Guid, (NavigationViewItem Item, string Title)> projects = [];
@@ -38,6 +39,7 @@ internal sealed class ShellSidebar
     {
         this.view = view;
         this.station = station;
+        avatars = new SidebarAvatars(station.Art);
         view.ItemInvoked += (_, args) => Run(args.InvokedItemContainer as NavigationViewItem);
     }
 
@@ -70,8 +72,9 @@ internal sealed class ShellSidebar
             .Concat(projects.Select(project => (project.Value.Title, (SidebarTarget)new SidebarTarget.Project(project.Key))));
 
     /// <summary>Brings the rows in line with the host. Rows are only made again when which ones there are changed.</summary>
-    public bool Update()
+    public bool Update(string? repairNotice)
     {
+        avatars.BeginUpdate(Shell.Value<bool>("isLoaded"), repairNotice);
         var current = Shell.Entries<ShellMember>("members");
         var listed = Shell.Entries<ShellProject>("projects");
         var plan = $"{T.English}|{string.Join(',', current.Select(member => member.Look.Id))}|{string.Join(',', listed.Select(project => $"{project.Id}{project.Title}"))}";
@@ -174,8 +177,8 @@ internal sealed class ShellSidebar
 
     void Show(ShellMember member, MemberRow row)
     {
+        if (avatars.NeedsUpdate(member, row.Shown)) row.Avatar.Set(station.Art, member.Look, 28, member.IsBusy);
         if (member == row.Shown) return;
-        if (member.Look != row.Shown?.Look || member.IsBusy != row.Shown.IsBusy) row.Avatar.Set(station.Art, member.Look, 28, member.IsBusy);
         if (row.Name.Text != member.Look.Name) row.Name.Text = member.Look.Name;
         row.Shown = member;
         var status = member.IsBusy ? T.Of("正在工作", "Working") : member.Status.Length > 0 ? member.Status : T.Of("空閒中", "Available");

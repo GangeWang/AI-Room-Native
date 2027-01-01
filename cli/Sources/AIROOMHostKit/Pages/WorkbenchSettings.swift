@@ -10,7 +10,7 @@ final class WorkbenchSettings {
     struct Updates {
         var fetch: UpdateReminders.Fetch
         var history: (any UpdateReminderHistory)?
-        static var github: Updates { Updates(fetch: { try? await UpdateCheck.fetchLatest(of: .windows) }) }
+        static var github: Updates { Updates(fetch: { try await UpdateCheck.fetchLatest(of: .windows) }) }
     }
     struct Release: Encodable, Equatable { let version: String, current: String, page: String }
     private struct Switch: Decodable { let value: Bool }

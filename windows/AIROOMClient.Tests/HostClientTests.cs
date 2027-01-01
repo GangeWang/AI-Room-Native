@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Text.Json;
 using AIROOM.Client;
+using AIROOM.Desktop.Backend;
+using AIROOM.Desktop.Shell;
 using Xunit;
 
 namespace AIROOM.Client.Tests;
@@ -103,6 +105,86 @@ public sealed class HostClientTests
         host.Say("""{"view":"desk","key":"m","gone":true,"set":{},"lists":{}}""");
         Run(() => desk.IsGone);
         Assert.Empty(desk.Entries("messages"));
+    }
+
+    [Fact]
+    public async Task ShellKeepsAttachmentRepairNoticeUntilTheHostClearsIt()
+    {
+        var host = await Ready();
+        var shell = client.Open("shell");
+        await host.Answer("open");
+        var notices = new List<string?>();
+        shell.Changed += _ => notices.Add(shell.Value<string>("attachmentRepairNotice"));
+        host.Say("""{"view":"shell","key":"","reset":true,"set":{"storage":"saved","attachmentRepairNotice":"Repair pending"},"lists":{}}""");
+        host.Say("""{"view":"shell","key":"","set":{"storage":"memoryOnly"},"lists":{}}""");
+        host.Say("""{"view":"shell","key":"","set":{"storage":"saved","attachmentRepairNotice":null},"lists":{}}""");
+        Run(() => notices.Count == 3);
+        Assert.Equal(new string?[] { "Repair pending", "Repair pending", null }, notices);
+        Assert.True(shell.IsCurrent);
+        Assert.Equal("saved", shell.Value<string>("storage"));
+    }
+
+    [Fact]
+    public async Task ClearingOnlyTheRepairNoticeRefreshesUploadedSidebarPicturesOnce()
+    {
+        var host = await Ready();
+        var shell = client.Open("shell");
+        await host.Answer("open");
+        var avatars = new SidebarAvatars(new ArtStore(client));
+        var look = new MemberLook("m", "Tea", "#123456", "test", null, null, null, null, null);
+        var plain = new ShellMember(look, false, "", null, null);
+        var avatar = plain with { Look = look with { Avatar = Guid.NewGuid() } };
+        var portrait = plain with { Look = look with { Portrait = Guid.NewGuid() } };
+        var updates = new List<(bool Avatar, bool Portrait, bool BuiltIn)>();
+        shell.Changed += _ =>
+        {
+            avatars.BeginUpdate(shell.Value<bool>("isLoaded"), shell.Value<string>("attachmentRepairNotice"));
+            updates.Add((avatars.NeedsUpdate(avatar, avatar), avatars.NeedsUpdate(portrait, portrait),
+                         avatars.NeedsUpdate(plain, plain)));
+        };
+        host.Say("""{"view":"shell","key":"","reset":true,"set":{"isLoaded":true,"attachmentRepairNotice":"Pending"},"lists":{}}""");
+        host.Say("""{"view":"shell","key":"","set":{"attachmentRepairNotice":"尚待修復"},"lists":{}}""");
+        host.Say("""{"view":"shell","key":"","set":{"attachmentRepairNotice":null},"lists":{}}""");
+        host.Say("""{"view":"shell","key":"","set":{"attention":1},"lists":{}}""");
+        Run(() => updates.Count == 4);
+        Assert.Equal((false, false, false), updates[0]);
+        Assert.Equal((false, false, false), updates[1]);
+        Assert.Equal((true, true, false), updates[2]);
+        Assert.Equal((false, false, false), updates[3]);
+        Assert.True(avatars.NeedsUpdate(plain, null));
+        Assert.True(avatars.NeedsUpdate(avatar, plain));
+        Assert.True(avatars.NeedsUpdate(plain with { IsBusy = true }, plain));
+        Assert.False(avatars.NeedsUpdate(avatar with { Status = "Ready" }, avatar));
+    }
+
+    [Fact]
+    public async Task RepairedAvatarDoesNotWaitForAnOlderRefusal()
+    {
+        var host = await Ready();
+        var art = new ArtStore(client);
+        var avatars = new SidebarAvatars(art);
+        var id = Guid.NewGuid();
+        avatars.BeginUpdate(true, "Repair pending");
+        var oldRead = art.Attachment(id);
+        var first = await host.Next();
+        Assert.Equal("attachment.read", first.Call);
+        Assert.Equal(id, first.With.GetProperty("id").GetGuid());
+        // A reconnect may temporarily have no loaded state. Wait for the
+        // first loaded snapshot before treating the notice as cleared.
+        avatars.BeginUpdate(false, null);
+        Assert.Same(oldRead, art.Attachment(id));
+        avatars.BeginUpdate(true, null);
+        var fresh = art.Attachment(id);
+        Assert.NotSame(oldRead, fresh);
+        var next = await host.Next();
+        Assert.Equal("attachment.read", next.Call);
+        Assert.Equal(id, next.With.GetProperty("id").GetGuid());
+        host.Say($$$"""{"id":{{{next.Id}}},"ok":"AQI="}""");
+        Assert.Equal(new byte[] { 1, 2 }, await fresh);
+        host.Say($$$"""{"id":{{{first.Id}}},"error":{"code":"noSuchAttachment","message":"pending"}}""");
+        Assert.Null(await oldRead);
+        avatars.BeginUpdate(true, null);
+        Assert.Same(fresh, art.Attachment(id));
     }
 
     [Fact]

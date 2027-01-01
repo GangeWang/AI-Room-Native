@@ -200,7 +200,8 @@ final class WorkspaceDirectory {
     }
 
     /// Capture the on-disk original and the exact replacement before exposing a recovery record.
-    func snapshot(_ edits: [Edit], inside folder: URL, preserveUnchangedPermissions: Bool) throws -> [Edit] {
+    func snapshot(_ edits: [Edit], inside folder: URL, preserveUnchangedPermissions: Bool,
+                  preserveReplacementMetadata: Bool = false) throws -> [Edit] {
         try preflight(edits)
         return try edits.enumerated().map { index, edit in
             var before: URL?
@@ -225,7 +226,9 @@ final class WorkspaceDirectory {
                 let saved = folder.appendingPathComponent("after-\(index)")
                 try workspaceIO {
                     #if os(Windows)
-                    let restore = !preserveUnchangedPermissions && edit.before == nil ? replacement : edit.previouslyDeleted
+                    // Rebasing an internal task needs the exact reviewed file, including download metadata.
+                    let restore = preserveReplacementMetadata || (!preserveUnchangedPermissions && edit.before == nil)
+                        ? replacement : edit.previouslyDeleted
                     try root.saveReplacement(replacement, to: saved, expected: preserveUnchangedPermissions ? edit.before : nil,
                                              before: before, restoringFrom: restore)
                     #else

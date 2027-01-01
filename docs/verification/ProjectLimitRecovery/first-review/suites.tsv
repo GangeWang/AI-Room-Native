@@ -1,0 +1,13 @@
+platform	suite	total	pass	skip	fail	file	log_sha256
+mac	root	2545	2528	17	0	final-mac-full.log	b4f07ed66f2257b746c8af8bb38bcec5465a03f7db6672c9bcede125882edfd3
+linux	root	1976	1967	9	0	final-linux-full.log	8f029f444b603eacc58bb7752841fe13fd0738217d5a726f890299aa83c4b925
+mac	files	43	43	0	0	final-mac-files.log	bb7ea763fc5011a786ef47d96565a7a2b1c4f868a3be9ad8704a396a284bbf1b
+mac	crypto	6	6	0	0	final-mac-crypto.log	cff5be38718a34cff5c320cabd14be371aaafa3d1019e17368f19f7ff4f15738
+linux	files	43	43	0	0	final-linux-files.log	71e3e7f51b590e0ccf0140aadb5ed092d0bdca88cc7f4faa6b7cfff700b1f4d6
+linux	crypto	6	6	0	0	final-linux-crypto.log	944b54fc18a0be0a747a66c0bcc4af24e51f94cd03933b391ff52ad5a1c9e5d4
+windows	root	2634	2625	9	0	mf5302/main-test.txt	b34237d8d3e0bd907aeb84e33c1e14669478c63d9bc29246e4e674e3989f2cb9
+windows	files	55	55	0	0	mf5302/AIROOMFiles-test.txt	60fe11058af39810f7c1ff981a12017fb66608bb46bff2e14ede8d49e538e7ba
+windows	crypto	6	6	0	0	mf5302/AIROOMCrypto-test.txt	b00d8d707b0e94e617ea05058deeb64923a7a6e95e4d88c4aafff1553d1a5700
+windows	client	184	184	0	0	mf5302/client.trx	4fee92092c598f0346ac073a0483373efe0ff65592d1d2c7e0bac035cc889a7a
+windows	checker	18	18	0	0	mf5302-checker.log	c08c03cd7c677717d4ccf13b17736f800eca2c79d40dec273da0a0e8757549e5
+windows	legacy	302	302	0	0	legacy5302/offline.trx	00a2c1c9d790b3e7506c3436646d1d971d7f3032bb596104d2301fda002a185f

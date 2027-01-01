@@ -76,6 +76,44 @@ final class TransferredRepairTests: XCTestCase {
         PortableExport(state: state("retry"), attachments: [id.uuidString: replacement, stable.uuidString: unaffected])
     }
 
+    @MainActor
+    func testUnreadableCopiedReceiptDoesNotReportACleanArchive() async throws {
+        let receipt = try copied().appendingPathComponent("airoom-repair-ready")
+        let local = try store(copy)
+        let host = ArchiveState(persistence: local, runner: FakeCLIRunner([:]))
+        let pending = AttachmentRepairs(transferred: true)
+        func load() async -> Result<SavedState, Error> {
+            await withCheckedContinuation { continuation in
+                host.loadInBackground { continuation.resume(returning: $0) }
+            }
+        }
+        let initial = await load()
+        XCTAssertEqual(try initial.get().settings.userName, "before")
+        XCTAssertEqual(host.pendingAttachmentRepair, pending)
+        let evidence = try disk.read(receipt)
+        do {
+            #if os(Windows)
+            let close = try WindowsFileFixture.denyReading(of: receipt)
+            defer { close() }
+            #else
+            let manager = FileManager.default
+            let previous = try XCTUnwrap(manager.attributesOfItem(atPath: receipt.path)[.posixPermissions])
+            try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: receipt.path)
+            defer { XCTAssertNoThrow(try manager.setAttributes([.posixPermissions: previous], ofItemAtPath: receipt.path)) }
+            #endif
+            XCTAssertThrowsError(try local.pendingAttachmentRepairs())
+            let result = await load()
+            XCTAssertThrowsError(try result.get())
+            XCTAssertNil(host.pendingAttachmentRepair)
+            host.refreshAttachmentRepair(using: local)
+            XCTAssertNil(host.pendingAttachmentRepair)
+        }
+        XCTAssertEqual(try disk.read(receipt), evidence)
+        host.refreshAttachmentRepair(using: local)
+        XCTAssertEqual(host.pendingAttachmentRepair, pending)
+        verifyBlocked(try local.loadAttachment(id: id))
+    }
+
     func testDraftBackupChecksIsolationEvenWhenTheNewFileDecrypts() throws {
         _ = try copied()
         let store = try store(copy)
@@ -104,15 +142,20 @@ final class TransferredRepairTests: XCTestCase {
         verifyBlocked(try store.storeAttachment(Data([9]), id: id))
         verifyBlocked(try store.exportPortable(password: "test password", rounds: 10_000))
         let backup = try store.backup()
-        verifyBlocked(try store.restore(from: backup))
+        XCTAssertEqual(try disk.read(live), before)
+        XCTAssertEqual(try store.restore(from: backup).settings.userName, "before")
+        XCTAssertTrue(try store.hasPendingAttachmentRepair())
+        verifyBlocked(try store.loadAttachment(id: id))
+        let afterRestoring = try disk.read(live)
         for attachments in [[:], [stable.uuidString: unaffected]] {
             verifyBlocked(try store.importPortable(PortableExport(state: state("partial"), attachments: attachments)))
         }
-        XCTAssertEqual(try disk.read(live), before)
+        XCTAssertEqual(try disk.read(live), afterRestoring)
         XCTAssertEqual(try disk.read(file), installed)
         XCTAssertEqual(try store.importPortable(retry()).settings.userName, "retry")
         let reopened = try self.store(copy)
         XCTAssertEqual(try reopened.load().settings.userName, "retry")
+        XCTAssertFalse(try reopened.hasPendingAttachmentRepair())
         XCTAssertEqual(try reopened.loadAttachment(id: id), replacement)
         XCTAssertNoThrow(try reopened.exportPortable(password: "test password", rounds: 10_000))
         XCTAssertNil(try disk.entry(at: folder))
@@ -125,10 +168,109 @@ final class TransferredRepairTests: XCTestCase {
         let folder = try copied(published: true)
         let keep = try XCTUnwrap(disk.entry(at: folder))
         let reopened = try store(copy)
+        XCTAssertFalse(try reopened.hasPendingAttachmentRepair())
         XCTAssertEqual(try reopened.load().settings.userName, "after")
         XCTAssertEqual(try reopened.loadAttachment(id: id), replacement)
         XCTAssertNoThrow(try reopened.exportPortable(password: "test password", rounds: 10_000))
         XCTAssertEqual(try disk.entry(at: folder), keep)
+    }
+
+    func testVerifiedStateRestoresWithoutPublishingTheCopiedRepair() throws {
+        let folder = try copied()
+        let local = try store(copy)
+        let marker = folder.appendingPathComponent("airoom-repair-ready")
+        let receipt = try disk.read(marker), installed = try disk.read(file)
+        let origin = source.appendingPathComponent("attachments/\(id).aesgcm")
+        let originalBytes = try disk.read(origin)
+        let backup = try local.backup()
+        try local.save(state("newer"))
+        XCTAssertEqual(try local.restore(from: backup).settings.userName, "before")
+        let saved = try XCTUnwrap(local.backups().first { $0.beforeRestore })
+        XCTAssertEqual(try store(root.appendingPathComponent("control")).restore(from: saved.url).settings.userName, "newer")
+        let opened = try store(copy)
+        XCTAssertEqual(try opened.load().settings.userName, "before")
+        XCTAssertTrue(try opened.hasPendingAttachmentRepair())
+        verifyBlocked(try opened.loadAttachment(id: id))
+        verifyBlocked(try opened.storeAttachment(Data([5]), id: id))
+        verifyBlocked(try opened.exportPortable(password: "test password", rounds: 10_000))
+        XCTAssertEqual(try opened.loadAttachment(id: stable), unaffected)
+        XCTAssertEqual(try disk.read(file), installed)
+        XCTAssertEqual(try disk.read(marker), receipt)
+        XCTAssertEqual(try disk.read(origin), originalBytes)
+        _ = try opened.importPortable(retry())
+        XCTAssertFalse(try opened.hasPendingAttachmentRepair())
+        XCTAssertEqual(try opened.loadAttachment(id: id), replacement)
+        XCTAssertNoThrow(try opened.exportPortable(password: "test password", rounds: 10_000))
+    }
+
+    func testUnreadableStateRequiresCurrentConfirmationEvenWithACopiedRepair() throws {
+        let folder = try copied()
+        let local = try store(copy)
+        let backup = try local.backup()
+        let installed = try disk.read(file)
+        let first = Data("damaged one".utf8), second = Data("damaged two".utf8)
+        try first.write(to: FileAccessPath.url(live))
+        func question(_ stale: URL?) throws -> URL {
+            do {
+                _ = try local.restore(from: backup, confirmedUnverifiedCopy: stale)
+                XCTFail("Expected a new safety copy")
+                throw CocoaError(.fileReadUnknown)
+            } catch LocalBackupError.unverifiedSafetyBackup(let url) { return url }
+        }
+        let refused = try question(nil)
+        XCTAssertEqual(try disk.read(refused), first)
+        XCTAssertEqual(try disk.read(live), first)
+        XCTAssertTrue(try local.hasPendingAttachmentRepair())
+        try second.write(to: FileAccessPath.url(live))
+        let fresh = try question(refused)
+        XCTAssertNotEqual(refused, fresh)
+        XCTAssertEqual(try disk.read(fresh), second)
+        XCTAssertEqual(try disk.read(live), second)
+        _ = try local.restore(from: backup, confirmedUnverifiedCopy: fresh)
+        let reopened = try store(copy)
+        XCTAssertEqual(try reopened.load().settings.userName, "before")
+        XCTAssertTrue(try reopened.hasPendingAttachmentRepair())
+        XCTAssertEqual(try disk.read(refused), first)
+        XCTAssertEqual(try disk.read(fresh), second)
+        XCTAssertEqual(try disk.read(file), installed)
+        XCTAssertNotNil(try disk.entry(at: folder))
+        verifyBlocked(try reopened.loadAttachment(id: id))
+        verifyBlocked(try reopened.importPortable(PortableExport(state: state("empty"), attachments: [:])))
+        XCTAssertEqual(try reopened.load().settings.userName, "before")
+        _ = try reopened.importPortable(retry())
+        XCTAssertEqual(try store(copy).loadAttachment(id: id), replacement)
+    }
+
+    func testUnreadableBackupCannotModifyAccountOrLiftAttachmentIsolation() throws {
+        _ = try copied()
+        let local = try store(copy)
+        let backup = try local.backup()
+        let before = try disk.read(live)
+        try Data([3]).write(to: FileAccessPath.url(backup))
+        XCTAssertThrowsError(try local.restore(from: backup))
+        XCTAssertEqual(try disk.read(live), before)
+        XCTAssertTrue(try local.hasPendingAttachmentRepair())
+        verifyBlocked(try local.loadAttachment(id: id))
+        XCTAssertFalse(local.backups().contains { $0.beforeRestore })
+    }
+
+    @MainActor
+    func testCancellingTheReplacementOfAnUnreadableAccountKeepsItsCopiedRepair() async throws {
+        let folder = try copied()
+        let local = try store(copy)
+        let backup = try local.backup()
+        let unreadable = Data("original unreadable state".utf8)
+        try unreadable.write(to: FileAccessPath.url(live))
+        let restorer = StateRestorer()
+        let result = restorer.replace(from: .backup(backup), in: local, drafts: nil)
+        guard case .needsConfirmation(let saved) = result else { return XCTFail("Missing confirmation") }
+        XCTAssertEqual(restorer.cancelPendingConfirmation(), saved)
+        XCTAssertNil(restorer.takePendingConfirmation())
+        XCTAssertEqual(try disk.read(live), unreadable)
+        XCTAssertEqual(try disk.read(saved), unreadable)
+        XCTAssertNotNil(try disk.entry(at: folder))
+        XCTAssertTrue(try local.hasPendingAttachmentRepair())
+        verifyBlocked(try local.loadAttachment(id: id))
     }
 
     private func stageRetry(publish: Bool) throws -> (old: URL, new: URL) {
@@ -191,6 +333,7 @@ final class TransferredRepairTests: XCTestCase {
 
     func testRetryInterruptedAfterPublicationStillApprovesAttachments() throws {
         let stages = try stageRetry(publish: true)
+        XCTAssertFalse(try store(copy).hasPendingAttachmentRepair())
         try assertPublished(stages.old)
     }
 

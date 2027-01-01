@@ -98,6 +98,7 @@ private struct FailurePresentation: BilingualPresentation {
         case .zcodeAttachmentUnconfirmed: "Couldn't confirm that ZCode received \(d[0]). This turn was not sent again."
 
         case .transferredAttachments: "An attachment import was interrupted before this data was moved. Keep the original data and reimport a complete password-protected export that includes all affected attachments."
+        case .unpublishedAttachment: "Some local attachments are temporarily unavailable because recovery is incomplete. Keep the data folder and backups. Close apps using the files, check write permissions and free space, then reopen AI Room. If recovery still fails, keep the original files and seek assistance."
         case .attachmentFolderRedirected: "The attachments folder is a link or is not a regular folder. Keep the original files and move the attachments back to a regular attachments folder in the data directory."
         case .fileUnsupported: "Unsupported file type: \(d[0]) (attach images, PDF or text files)"
         case .fileNotText: "Unsupported file type: \(d[0]) (this member accepts text files only)"
@@ -120,6 +121,8 @@ private struct FailurePresentation: BilingualPresentation {
         case .imageTypeUnsupported: "The returned file is not a PNG, JPG or WebP image and was not saved."
         case .imageOutsideStore: "Codex reported an image outside its own folder. It was not read."
 
+        case .fileToFolder: "A folder cannot replace the file at “\(d[0])”. Nothing was written. Give the new folder a different name and try again."
+        case .folderToFile: "A file cannot replace the folder at “\(d[0])”. Nothing was written. Give the new file a different name and try again."
         case .copyUnsafeFile: "Symbolic links, special files and unsafe paths are not allowed: \(copyDetail(d[0]))"
         case .copyInsideProject: "The project and its work copies cannot contain each other"
         case .copyExists: "This workspace already exists and was not overwritten"
@@ -144,6 +147,8 @@ private struct FailurePresentation: BilingualPresentation {
         case .planTooLarge: "The plan is too large (up to 20 rounds and 60 tasks). Ask for a shorter one."
         case .roundTooLarge:
             "Merging this task would exceed the round’s file count or total size limit. Earlier changes and this task’s copy are intact. Ask the member to reduce the scope before continuing."
+        case .taskCopyConflict:
+            "The reduced round conflicts with pending edits (\(d[0])). The round is intact and the task copy was backed up. Choose Continue to redo this task on the latest copy. Backup: \(d[1])"
         case .taskConflict:
             "Another task in this round changed the same file (\(d[0].replacingOccurrences(of: "、", with: ", "))), so this one was not merged. Click Continue to redo it on the latest copy."
         }

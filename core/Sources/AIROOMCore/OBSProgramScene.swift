@@ -12,6 +12,7 @@ struct OBSProgramScene {
     }
 
     let client: any OBSControlClient
+    let clock: OBSClock
 
     func select(while current: () -> Bool) async -> Outcome {
         do {
@@ -32,25 +33,24 @@ struct OBSProgramScene {
     /// Keep the normal first lookup. Five 180 ms pauses leave room for replies
     /// inside a one-second grace period measured from the first stale answer.
     func confirm(while current: () -> Bool, allowSettling: Bool = false) async -> Outcome {
-        let clock = ContinuousClock()
         var deadline: ContinuousClock.Instant?
         for _ in 0...(allowSettling ? 5 : 0) {
             var timeout: TimeInterval = 10
             if let deadline {
-                guard clock.now.advanced(by: .milliseconds(180)) < deadline else { break }
-                do { try await Task.sleep(for: .milliseconds(180)) }
+                guard clock.now().advanced(by: .milliseconds(180)) < deadline else { break }
+                do { try await clock.sleep(.milliseconds(180)) }
                 catch { return .abandoned }
-                let remaining = clock.now.duration(to: deadline)
+                let remaining = clock.now().duration(to: deadline)
                 guard remaining > .zero else { break }
                 timeout = remaining / .seconds(1)
             }
             guard current() else { return .abandoned }
             let reply = try? await client.request("GetCurrentProgramScene", [:], timeout: timeout)
             guard current() else { return .abandoned }
-            if let deadline, clock.now >= deadline { break }
+            if let deadline, clock.now() >= deadline { break }
             guard let scene = reply?["currentProgramSceneName"]?.string, !scene.isEmpty else { break }
             if scene == OBSProtocol.sceneName { return .onAir }
-            if deadline == nil { deadline = clock.now.advanced(by: .seconds(1)) }
+            if deadline == nil { deadline = clock.now().advanced(by: .seconds(1)) }
         }
         return .unconfirmed
     }
