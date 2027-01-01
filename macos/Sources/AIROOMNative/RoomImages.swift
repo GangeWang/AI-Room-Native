@@ -47,9 +47,14 @@ struct RoomImageView: View {
             }
         }
         .task(id: image.id) {
-            if let data = preview ?? store.imageGeneration.imageData(image), let loaded = NSImage(data: data) {
-                picture = loaded
-            } else { missing = true }
+            picture = nil
+            missing = false
+            let data: Data?
+            if let preview { data = preview }
+            else { data = await store.imageGeneration.preview(image) }
+            guard !Task.isCancelled else { return }
+            if let data, let loaded = NSImage(data: data) { picture = loaded }
+            else { missing = true }
         }
     }
 }
@@ -59,6 +64,8 @@ private struct RoomImageViewer: View {
     @Environment(\.dismiss) private var dismiss
     let image: RoomImage
     let onEdit: () -> Void
+    private enum Action { case save, copy }
+    @State private var request: Action?
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     var body: some View {
@@ -74,8 +81,8 @@ private struct RoomImageViewer: View {
                 .frame(maxHeight: 64)
             }
             HStack {
-                Button { save() } label: { Label(t("另存新檔…", "Save As…"), systemImage: "square.and.arrow.down") }
-                Button { copy() } label: { Label(t("拷貝", "Copy"), systemImage: "doc.on.doc") }
+                Button { request = .save } label: { Label(t("另存新檔…", "Save As…"), systemImage: "square.and.arrow.down") }
+                Button { request = .copy } label: { Label(t("拷貝", "Copy"), systemImage: "doc.on.doc") }
                 Button { onEdit() } label: { Label(t("以這張修改", "Edit from this"), systemImage: "paintbrush") }
                     .disabled(!store.canGenerateImage)
                 Spacer()
@@ -84,18 +91,28 @@ private struct RoomImageViewer: View {
         }
         .padding(20)
         .frame(width: 720)
+        .task(id: request) {
+            guard let request else { return }
+            let data = await store.imageGeneration.preview(image)
+            guard !Task.isCancelled else { return }
+            self.request = nil
+            guard let data else { return }
+            switch request {
+            case .save: save(data)
+            case .copy: copy(data)
+            }
+        }
     }
 
-    private func save() {
-        guard let data = store.imageGeneration.imageData(image) else { return }
+    private func save(_ data: Data) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = image.attachment.fileName
         if let type = UTType(mimeType: image.attachment.mediaType) { panel.allowedContentTypes = [type] }
         if panel.runModal() == .OK, let url = panel.url { try? data.write(to: url, options: .atomic) }
     }
 
-    private func copy() {
-        guard let data = store.imageGeneration.imageData(image), let picture = NSImage(data: data) else { return }
+    private func copy(_ data: Data) {
+        guard let picture = NSImage(data: data) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([picture])
     }

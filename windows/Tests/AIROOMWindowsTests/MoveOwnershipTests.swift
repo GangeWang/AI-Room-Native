@@ -66,6 +66,104 @@ import XCTest
         try checkForeignFile(".airoom-material.lock", at: .checking)
     }
 
+    private func preparationLock() throws -> URL {
+        let work = try TransactionFiles().children(of: marker).filter { $0.lastPathComponent.hasPrefix("prepared-") }
+        XCTAssertEqual(work.count, 1)
+        return try XCTUnwrap(work.first).appendingPathComponent(".airoom-material.lock")
+    }
+
+    func testAttachmentMovePinsOnePrivateLockUntilPublicationAndReleasesItForCleanup() throws {
+        let attachment = data.appendingPathComponent("attachments/" + id)
+        try put(external, at: attachment)
+        let displaced = base.appendingPathComponent("displaced-lock")
+        let disk = TransactionFiles()
+        var identities: [TransactionFiles.Entry] = []
+        let report = try old.bring(trash: MoveTestBin.keep, into: root) { step in
+            guard step != .state else { return }
+            do {
+                let lock = try self.preparationLock()
+                let identity = try disk.entry(at: lock)
+                if step == .attachments {
+                    XCTAssertNil(identity)
+                    return
+                }
+                let opened = try XCTUnwrap(identity)
+                XCTAssertEqual(opened.kind, .regular)
+                identities.append(opened)
+                // The store can reopen for read/write, but nobody may
+                // rename this empty file and put a different lock there.
+                XCTAssertThrowsError(try self.files.moveItem(at: lock, to: displaced))
+                XCTAssertEqual(try disk.entry(at: lock), opened)
+                XCTAssertNil(try disk.entry(at: displaced))
+            } catch { XCTFail("Could not inspect the prepared lock: \(error)") }
+        }
+        XCTAssertEqual(report.attachments, 1)
+        XCTAssertEqual(identities.count, 2)
+        XCTAssertEqual(identities.first, identities.last)
+        XCTAssertNotNil(try disk.entry(at: live))
+        XCTAssertNil(try disk.entry(at: marker))
+        XCTAssertNil(try disk.entry(at: root.appendingPathComponent(".airoom-material.lock")))
+        XCTAssertEqual(try disk.read(attachment), external)
+    }
+
+    func testACompetingLockInThePrivateStoreIsNotAdopted() throws {
+        try put(Data("attachment".utf8), at: data.appendingPathComponent("attachments/" + id))
+        let disk = TransactionFiles()
+        var inserted: TransactionFiles.Entry?
+        XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root) { step in
+            guard step == .attachments else { return }
+            do {
+                let lock = try self.preparationLock()
+                try self.put(self.external, at: lock)
+                inserted = try disk.entry(at: lock)
+            } catch { XCTFail("Could not prepare a competing lock: \(error)") }
+        }) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
+        XCTAssertNotNil(inserted)
+        let lock = try preparationLock()
+        XCTAssertEqual(try disk.entry(at: lock), inserted)
+        XCTAssertEqual(try disk.read(lock), external)
+        XCTAssertNil(try disk.entry(at: live))
+        XCTAssertTrue(OldWindowsData.isUnfinished(in: root))
+    }
+
+    private func changeLock(namedStream: Bool) throws {
+        let disk = TransactionFiles()
+        var changed: TransactionFiles.Entry?
+        XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root) { step in
+            guard step == .checking else { return }
+            do {
+                let lock = try self.preparationLock()
+                let path = try XCTUnwrap(WindowsLandingPath.extended(lock)) + (namedStream ? ":fixture" : "")
+                let handle = path.withCString(encodedAs: UTF16.self) {
+                    CreateFileW($0, DWORD(GENERIC_WRITE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE), nil,
+                                namedStream ? DWORD(CREATE_NEW) : DWORD(OPEN_EXISTING), 0, nil)
+                }
+                guard let handle, handle != INVALID_HANDLE_VALUE else { return XCTFail("Cannot open fixture lock") }
+                defer { CloseHandle(handle) }
+                var byte: UInt8 = 42
+                var count: DWORD = 0
+                guard WriteFile(handle, &byte, 1, &count, nil), count == 1 else { return XCTFail("Cannot write fixture byte") }
+                changed = try disk.entry(at: lock)
+            } catch { XCTFail("Could not modify the prepared lock: \(error)") }
+        }) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
+        XCTAssertNotNil(changed)
+        let lock = try preparationLock()
+        XCTAssertEqual(try disk.entry(at: lock), changed)
+        if namedStream { XCTAssertEqual(try stream(lock, write: false), 42) }
+        else { XCTAssertEqual(try disk.read(lock), Data([42])) }
+        XCTAssertNil(try disk.entry(at: live))
+        XCTAssertNil(try disk.entry(at: lock.deletingLastPathComponent().appendingPathComponent("state.aesgcm")))
+        XCTAssertTrue(OldWindowsData.isUnfinished(in: root))
+    }
+
+    func testPrivateLockWithNewDataStopsBeforeTheStateIsPrepared() throws {
+        try changeLock(namedStream: false)
+    }
+
+    func testPrivateLockWithNewStreamStopsBeforeTheStateIsPrepared() throws {
+        try changeLock(namedStream: true)
+    }
+
     func testAThirdPartyFolderIsNotPublishedAsAMemberHome() throws {
         try checkForeignFile("desk/members/claude/home/other.txt", at: .folders)
         XCTAssertFalse(files.fileExists(atPath: root.appendingPathComponent("desk").path))

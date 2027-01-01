@@ -10,5 +10,9 @@ final class LoungeImageGeneration {
 
     func pickImageReference(_ url: URL) -> LoungeImageReference? { engine.pickReference(url) }
 
-    func imageData(_ image: RoomImage) -> Data? { engine.imageData(image) }
+    func imageData(_ image: RoomImage) -> Data? { engine.imagePreview(image).data }
+
+    func preview(_ image: RoomImage) async -> Data? {
+        await AttachmentPreviewReader.read { engine.imagePreview(image) }
+    }
 }

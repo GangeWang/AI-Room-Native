@@ -1,0 +1,11 @@
+reader	case	test	old_writes	member_writes	supplement_deliveries	after_resume	after_accept	assertions_failed	result	seconds	log_sha256
+previous	control	testUnchanged	4	1	1	acceptance	completed	0	passed	3.605	601775244764d8eef39645a3ab9ed059a3b75a1125607b258e55a9ac41d26b92
+previous	delete-a	testRemoveAddition	4	1	1	acceptance	completed	2	failed	3.493	601775244764d8eef39645a3ab9ed059a3b75a1125607b258e55a9ac41d26b92
+previous	restore-b	testRestoreOriginal	4	1	1	acceptance	completed	2	failed	3.842	601775244764d8eef39645a3ab9ed059a3b75a1125607b258e55a9ac41d26b92
+previous	restore-c	testRecreateDeletedFile	4	1	1	acceptance	completed	4	failed	4.249	601775244764d8eef39645a3ab9ed059a3b75a1125607b258e55a9ac41d26b92
+previous	revise-a	testReviseAddition	4	1	1	executing	not_reached	1	failed	4.671	601775244764d8eef39645a3ab9ed059a3b75a1125607b258e55a9ac41d26b92
+worktree	control	testUnchanged	4	1	1	acceptance	completed	0	passed	5.682	be9071ea84784673a9cf2892e55e16ede652e31545e9928683b16f6e1f8a292b
+worktree	delete-a	testRemoveAddition	4	1	1	acceptance	completed	0	passed	8.691	be9071ea84784673a9cf2892e55e16ede652e31545e9928683b16f6e1f8a292b
+worktree	restore-b	testRestoreOriginal	4	1	1	acceptance	completed	0	passed	8.818	be9071ea84784673a9cf2892e55e16ede652e31545e9928683b16f6e1f8a292b
+worktree	restore-c	testRecreateDeletedFile	4	1	1	acceptance	completed	0	passed	10.353	be9071ea84784673a9cf2892e55e16ede652e31545e9928683b16f6e1f8a292b
+worktree	revise-a	testReviseAddition	4	1	1	acceptance	completed	0	passed	6.331	be9071ea84784673a9cf2892e55e16ede652e31545e9928683b16f6e1f8a292b

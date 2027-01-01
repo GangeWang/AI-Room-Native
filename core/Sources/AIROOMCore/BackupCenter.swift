@@ -80,6 +80,7 @@ import Foundation
             let previousLanguage = state.archive.settings.language
             drafts.discard()
             state.archive = restored
+            state.refreshAttachmentRepair(using: store)
             state.storageAvailable = true
             host.reloadCommands()
             store.prepareWorkspace()
@@ -95,6 +96,7 @@ import Foundation
         case .failed(let error):
             // Enabling memory-only editing can synchronously notify observers.
             let previousLanguage = state.archive.settings.language
+            state.afterMaterialTransaction(rollbackFailed: error is AttachmentRollbackError)
             if confirmedCopy != nil { enableMemoryOnlyEditing() }
             report(.restoreFailed(error, previousLanguage: previousLanguage))
         }
@@ -112,8 +114,15 @@ import Foundation
 
     public func backup() {
         guard state.storage.canPersist, let store = state.persistence else { return }
-        do { report(.backedUp(try store.backup(drafts: draftsForCopy))) }
-        catch { report(.backupFailed(error)) }
+        // A backup of an old plaintext account performs migration first.
+        do {
+            let file = try store.backup(drafts: draftsForCopy)
+            state.afterMaterialTransaction()
+            report(.backedUp(file))
+        } catch {
+            state.afterMaterialTransaction(rollbackFailed: error is AttachmentRollbackError)
+            report(.backupFailed(error))
+        }
     }
 
     public func backupFiles() -> [BackupFile] { state.persistence?.backups() ?? [] }
@@ -146,9 +155,11 @@ import Foundation
         }
         do {
             try store.exportPortable(to: file, password: password, drafts: draftsForCopy)
+            state.afterMaterialTransaction()
             report(.exported(file))
             return true
         } catch {
+            state.afterMaterialTransaction(rollbackFailed: error is AttachmentRollbackError)
             report(.exportFailed(error))
             return false
         }
