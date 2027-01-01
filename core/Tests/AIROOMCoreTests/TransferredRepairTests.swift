@@ -76,6 +76,44 @@ final class TransferredRepairTests: XCTestCase {
         PortableExport(state: state("retry"), attachments: [id.uuidString: replacement, stable.uuidString: unaffected])
     }
 
+    @MainActor
+    func testUnreadableCopiedReceiptDoesNotReportACleanArchive() async throws {
+        let receipt = try copied().appendingPathComponent("airoom-repair-ready")
+        let local = try store(copy)
+        let host = ArchiveState(persistence: local, runner: FakeCLIRunner([:]))
+        let pending = AttachmentRepairs(transferred: true)
+        func load() async -> Result<SavedState, Error> {
+            await withCheckedContinuation { continuation in
+                host.loadInBackground { continuation.resume(returning: $0) }
+            }
+        }
+        let initial = await load()
+        XCTAssertEqual(try initial.get().settings.userName, "before")
+        XCTAssertEqual(host.pendingAttachmentRepair, pending)
+        let evidence = try disk.read(receipt)
+        do {
+            #if os(Windows)
+            let close = try WindowsFileFixture.denyReading(of: receipt)
+            defer { close() }
+            #else
+            let manager = FileManager.default
+            let previous = try XCTUnwrap(manager.attributesOfItem(atPath: receipt.path)[.posixPermissions])
+            try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: receipt.path)
+            defer { XCTAssertNoThrow(try manager.setAttributes([.posixPermissions: previous], ofItemAtPath: receipt.path)) }
+            #endif
+            XCTAssertThrowsError(try local.pendingAttachmentRepairs())
+            let result = await load()
+            XCTAssertThrowsError(try result.get())
+            XCTAssertNil(host.pendingAttachmentRepair)
+            host.refreshAttachmentRepair(using: local)
+            XCTAssertNil(host.pendingAttachmentRepair)
+        }
+        XCTAssertEqual(try disk.read(receipt), evidence)
+        host.refreshAttachmentRepair(using: local)
+        XCTAssertEqual(host.pendingAttachmentRepair, pending)
+        verifyBlocked(try local.loadAttachment(id: id))
+    }
+
     func testDraftBackupChecksIsolationEvenWhenTheNewFileDecrypts() throws {
         _ = try copied()
         let store = try store(copy)

@@ -25,9 +25,13 @@ final class UpdateRemindersTests: XCTestCase {
         ReleaseInfo(version: version, page: URL(string: "https://example.invalid/\(version)")!)
     }
 
-    private func reminders(answer: ReleaseInfo?, current: String = "1.0.0") -> UpdateReminders {
+    private func reminders(answer: ReleaseInfo?, failure: any Error = URLError(.notConnectedToInternet), current: String = "1.0.0") -> UpdateReminders {
         UpdateReminders(currentVersion: current, defaults: defaults,
-                        fetch: { [unowned self] in await MainActor.run { fetches += 1 }; return answer },
+                        fetch: { [unowned self] in
+                            await MainActor.run { fetches += 1 }
+                            guard let answer else { throw failure }
+                            return answer
+                        },
                         language: { .english }, report: { [unowned self] in reports.append($0) })
     }
 
@@ -79,5 +83,56 @@ final class UpdateRemindersTests: XCTestCase {
         await settle(offline)
         XCTAssertEqual(reports, [.init(phase: .current(version: "1.0.0"), language: .english),
                                  .init(phase: .unreachable, language: .english)])
+    }
+
+    /// Every way a check can end without a release, and what the owner is told when they asked.
+    private var failures: [(any Error, UpdateReminders.Status.Phase)] {
+        let until = Date(timeIntervalSince1970: 2_000_001_800)
+        return [(UpdateCheckError.limited(until: until), .limited(until: until)), (UpdateCheckError.limited(until: nil), .limited(until: nil)),
+                (UpdateCheckError.unusable, .unusable), (URLError(.notConnectedToInternet), .unreachable), (URLError(.timedOut), .unreachable),
+                (URLError(.cancelled), .unreachable), (CancellationError(), .unreachable)]
+    }
+
+    func testACheckTheOwnerAskedForSaysWhyItFailed() async {
+        for (error, phase) in failures {
+            reports = []
+            let updates = reminders(answer: nil, failure: error)
+            updates.check(manual: true, automatic: false)
+            await settle(updates)
+            XCTAssertEqual(updates.status, .init(phase: phase, language: .english))
+            XCTAssertEqual(reports, [], "nothing pops up over the settings page")
+            updates.check(manual: true, announce: true, automatic: false)
+            await settle(updates)
+            XCTAssertEqual(reports, [.init(phase: phase, language: .english)])
+        }
+    }
+
+    /// A limited answer is one more failed check: it says nothing, saves nothing, and leaves the
+    /// next automatic check where a missing connection leaves it.
+    func testAFailedAutomaticCheckStaysQuietAndLeavesTheScheduleAlone() async {
+        let now = Date(timeIntervalSince1970: 2_000_000_000), dayBefore = now.addingTimeInterval(-90_000)
+        defaults.set(dayBefore, forKey: "AIROOM.lastUpdateCheck")
+        defaults.set("1.1.0", forKey: "AIROOM.skippedUpdate")
+        for (error, _) in failures {
+            fetches = 0
+            let updates = reminders(answer: nil, failure: error)
+            updates.check(manual: false, automatic: true, now: now)
+            await settle(updates)
+            XCTAssertNil(updates.status)
+            XCTAssertNil(updates.available)
+            XCTAssertEqual(reports, [])
+            XCTAssertEqual(fetches, 1, "one check is one request, with no retry of its own")
+            XCTAssertEqual(defaults.object(forKey: "AIROOM.lastUpdateCheck") as? Date, dayBefore, "only an answer counts as the day's check")
+            XCTAssertEqual(defaults.string(forKey: "AIROOM.skippedUpdate"), "1.1.0")
+            XCTAssertEqual(Set((defaults.persistentDomain(forName: suite) ?? [:]).keys), ["AIROOM.lastUpdateCheck", "AIROOM.skippedUpdate"])
+        }
+        let checked = reminders(answer: release("1.0.0"))
+        checked.check(manual: false, automatic: true, now: now)
+        await settle(checked)
+        let limited = reminders(answer: nil, failure: UpdateCheckError.limited(until: now))
+        fetches = 0
+        limited.check(manual: false, automatic: true, now: now.addingTimeInterval(3_600))
+        XCTAssertFalse(limited.checking, "the day's check is done")
+        XCTAssertEqual(fetches, 0)
     }
 }

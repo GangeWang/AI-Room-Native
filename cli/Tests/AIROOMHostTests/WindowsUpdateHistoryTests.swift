@@ -108,6 +108,23 @@ final class WindowsUpdateHistoryTests: XCTestCase {
         XCTAssertEqual(try names(bench), before)
     }
 
+    func testALimitedAnswerLeavesTheLastSuccessfulCheckInTheFile() async throws {
+        let bench = try await workstation()
+        defer { bench.remove() }
+        bench.reports.outlets.beforeOpening(now)
+        try await bench.settle()
+        let saved = try Data(contentsOf: file(bench))
+        bench.release = nil
+        bench.failure = UpdateCheckError.limited(until: now.addingTimeInterval(91_800))
+        bench.reports.outlets.beforeOpening(now.addingTimeInterval(90_000))
+        try await bench.settle()
+        try await bench.call("update.check")
+        try await bench.settle()
+        XCTAssertEqual(bench.fetches, 3)
+        XCTAssertEqual(try Data(contentsOf: file(bench)), saved)
+        XCTAssertEqual(WindowsUpdateHistory(host: bench.host).lastUpdateCheck, now)
+    }
+
     func testStoppingWritesAfterInspectionCannotUpdateAnExistingFile() async throws {
         let bench = try await workstation()
         defer { bench.remove() }

@@ -62,9 +62,9 @@ package struct CommandLogPresentation: BilingualPresentation {
         case .recycleLongPath, .recycleBusy, .recycleDenied, .recycleName, .recycleUnavailable, .recycleUnconfirmed, .restoreWorktree, .moveWorktree: [.verbatim]
         case .recycledGitData: []
         case .needsApproval: [.verbatim, .risk]
-        case .commits, .unclaimed, .uncommitted, .pathsRefused, .keptWithChanges: [.list]
+        case .commits, .unclaimed, .uncommitted, .pathsRefused, .pathsUnclear, .keptWithChanges: [.list]
         case .worktreeReady, .committed, .budgetUsedUp, .delivered, .ignoredFiles: [.verbatim, .verbatim]
-        case .movedToRepositoryRoot, .approvalExpired, .commitRejected, .pullRequest, .compare, .result, .upgraded, .quotaUntil: [.verbatim]
+        case .movedToRepositoryRoot, .approvalExpired, .commitUnclear, .commitRejected, .pullRequest, .compare, .result, .upgraded, .quotaUntil: [.verbatim]
         case .paused, .stoppedAll, .turnNotSent, .turnUnconfirmed, .taskCancelled, .goalReached, .commitStopped,
              .ownerContinued, .stillOutOfBudget, .keepsBranch, .pushed, .retired, .noOrigin, .noGitHubTool,
              .deliveryStopped, .keptForRetry, .quotaUnknown, .quotaSampleEmpty: []
