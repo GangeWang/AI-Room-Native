@@ -86,6 +86,19 @@ final class GitHubAnswerTests: XCTestCase {
         XCTAssertEqual(until("60", "soon"), now.addingTimeInterval(60))
     }
 
+    /// The shorter limit must not stand for both: the owner would be told to try again while the other still holds.
+    func testALimitTooFarOffToNameIsNotReplacedByAShorterOne() {
+        func both(_ wait: String, _ reset: String) -> GitHubRequestLimit? { limit(403, ["Retry-After": wait, "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset]) }
+        for wait in ["86400", "86401", "Fri, 01 Jan 2027 08:00:00 GMT", "Fri, 01 Jan 2027 08:00:01 GMT"] {
+            XCTAssertEqual(both(wait, "1798705800"), limit(429, [:]), "wait \(wait)")
+        }
+        for reset in ["1798790400", "1798790401", "1798705800000"] {
+            XCTAssertEqual(both("60", reset), limit(429, [:]), "reset \(reset)")
+        }
+        XCTAssertEqual(both("86399", "1798705800")?.until, now.addingTimeInterval(86_399), "the last one that is named")
+        XCTAssertEqual(both("60", "1798700400")?.until, now.addingTimeInterval(60), "one that has passed leaves the other")
+    }
+
     /// The limit is still known; only its time is left out.
     func testATimeThatCannotBeRightIsLeftOut() {
         let past = "1798700400", nowhere = ["", "soon", "-1", "0", "NaN", "inf", "1e300", "12.5", "0x10", "99999999999999999999"]

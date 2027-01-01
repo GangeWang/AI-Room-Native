@@ -1,6 +1,9 @@
 @testable import AIROOMCore
 import AIROOMWording
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 
 /// The line both settings pages and the Mac's menu show after a look for updates.
@@ -8,7 +11,9 @@ final class UpdateWordsTests: XCTestCase {
     /// 2026-12-31 08:00:00 GMT
     private let now = Date(timeIntervalSince1970: 1_798_704_000)
 
-    private func words(_ phase: UpdateReminders.Status.Phase, _ language: InterfaceLanguage, at time: Date? = nil) -> String {
+    private typealias Phase = UpdateReminders.Status.Phase
+
+    private func words(_ phase: Phase, _ language: InterfaceLanguage, at time: Date? = nil) -> String {
         UpdateReminders.Status(phase: phase, language: language).text(at: time ?? now)
     }
 
@@ -54,5 +59,72 @@ final class UpdateWordsTests: XCTestCase {
             }
             XCTAssertEqual(UpdateReminders.Status(phase: .limited(until: .now.addingTimeInterval(-3_600)), language: language).text, over)
         }
+    }
+
+    /// The hour that has passed is not the end of the limit when the other one lasts a day.
+    func testAShorterLimitThatIsOverDoesNotInviteAnotherTry() throws {
+        let headers = ["Retry-After": "86400", "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1798705800"]
+        let answer = try XCTUnwrap(HTTPURLResponse(url: UpdateCheck.releasesAPI, statusCode: 403, httpVersion: "HTTP/1.1", headerFields: headers))
+        let limit = try XCTUnwrap(GitHubRequestLimit(answer, body: Data(), now: now))
+        for language in InterfaceLanguage.allCases {
+            for seconds in [0, 1_801, 86_399] {
+                XCTAssertEqual(words(.limited(until: limit.until), language, at: now.addingTimeInterval(Double(seconds))), words(.limited(until: nil), language))
+            }
+        }
+    }
+
+    /// 16:00 tomorrow would read as now, and 00:30 as long over.
+    func testATimeOnAnotherDayComesWithItsDate() throws {
+        let saved = NSTimeZone.default
+        defer { NSTimeZone.default = saved }
+        // 08:00 GMT is 16:00 here.
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 28_800))
+        NSTimeZone.default = zone
+        let time = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone)
+        func expect(_ shown: String, after seconds: Double, line: UInt = #line) {
+            let until = Phase.limited(until: now.addingTimeInterval(seconds))
+            XCTAssertEqual(words(until, .zhTW), "GitHub 暫時限制這個網路的查詢次數，預計 \(shown) 後可以再試。", line: line)
+            XCTAssertEqual(words(until, .english), "GitHub is limiting requests from this network. Try again after about \(shown).", line: line)
+        }
+        for (seconds, minute) in [(86_399.0, 86_400.0), (30_600, 30_600), (28_800, 28_800), (28_741, 28_800)] {
+            let end = now.addingTimeInterval(minute), shown = end.formatted(time.month().day())
+            XCTAssertNotEqual(shown, end.formatted(time))
+            expect(shown, after: seconds)
+        }
+        // 23:59 is still today.
+        expect(now.addingTimeInterval(28_740).formatted(time), after: 28_740)
+        // Once that day has come, the time is enough.
+        let until = now.addingTimeInterval(30_600)
+        XCTAssertEqual(words(.limited(until: until), .english, at: now.addingTimeInterval(28_800)),
+                       "GitHub is limiting requests from this network. Try again after about \(until.formatted(time)).")
+    }
+
+    /// New York sets its clocks back at 02:00 on 2026-11-01 and ahead at 02:00 on 2027-03-14.
+    func testAWaitAcrossAClockChangeIsALength() throws {
+        let saved = NSTimeZone.default
+        defer { NSTimeZone.default = saved }
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        NSTimeZone.default = zone
+        // 01:45, a quarter of an hour before the change.
+        let autumn = Date(timeIntervalSince1970: 1_793_511_900), spring = Date(timeIntervalSince1970: 1_805_006_700)
+        XCTAssertEqual(zone.secondsFromGMT(for: autumn), -14_400)
+        XCTAssertEqual(zone.secondsFromGMT(for: spring), -18_000)
+        for start in [autumn, spring] {
+            for (seconds, chinese, english) in [(2_700.0, "45 分鐘", "45 min"), (2_641, "45 分鐘", "45 min"), (3_600, "1 小時", "1 h"),
+                                                (5_400, "1 小時 30 分鐘", "1 h 30 min"), (86_399, "24 小時", "24 h")] {
+                let until = Phase.limited(until: start.addingTimeInterval(seconds))
+                XCTAssertEqual(words(until, .zhTW, at: start), "GitHub 暫時限制這個網路的查詢次數，預計 \(chinese)後可以再試。")
+                XCTAssertEqual(words(until, .english, at: start), "GitHub is limiting requests from this network. Try again in about \(english).")
+            }
+        }
+        // 01:30 comes twice that night. Before the first and after the change it can be named, and once it is over it is over.
+        let time = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone), second = autumn.addingTimeInterval(2_700)
+        for (until, moment) in [(autumn.addingTimeInterval(-900), autumn.addingTimeInterval(-3_600)), (second, autumn.addingTimeInterval(900))] {
+            XCTAssertEqual(words(.limited(until: until), .english, at: moment),
+                           "GitHub is limiting requests from this network. Try again after about \(until.formatted(time)).")
+        }
+        XCTAssertEqual(words(.limited(until: second), .english, at: second.addingTimeInterval(-1)),
+                       "GitHub is limiting requests from this network. Try again after about \(second.formatted(time)).")
+        XCTAssertEqual(words(.limited(until: second), .english, at: second), "GitHub was limiting requests from this network. You can try again now.")
     }
 }
