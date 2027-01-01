@@ -784,6 +784,37 @@ extension ProjectLimitRecoveryTests {
         XCTAssertEqual(try read(owner, "a"), "a")
     }
 
+    func testAlignmentRefusesUnconfirmedMemberWhenSiblingChangedTheRound() throws {
+        let ws = try space(location)
+        let work = try ws.roundFolder(round, original: owner.path)
+        let draft = try ws.taskFolder(task, round: round)
+        let kept = KeptTaskChanges(ws.tasks.stageDirectory(task), copies: ws.tasks.copies)
+        try put("saved", "a", draft)
+        try put("kept", "b", draft)
+        try put("kept", "b", work)
+        let note = try kept.confirmation(["a", "b"].map {
+            .init(path: $0, before: draft.appendingPathComponent($0), after: nil)
+        })
+        // The member reverts a to its starting bytes. There is no replacement for
+        // a, so a later snapshot check cannot catch the stale approval. Without
+        // the member check, b would be rebased and the marker could be retired.
+        try put("other", "a", work)
+        try put("a", "a", draft)
+        XCTAssertThrowsError(try kept.align(note, task: task, tasks: ws.tasks, round: work,
+                                            expand: { _ in XCTFail("No new decision") },
+                                            checkpoint: { _ in XCTFail("Must not begin alignment") })) {
+            guard case WorkspaceError.conflict(let paths) = $0 else { return XCTFail("Unexpected error: \($0)") }
+            XCTAssertEqual(paths, ["a"])
+        }
+        XCTAssertEqual(try read(ws.tasks.baselineDirectory(task), "a"), "a")
+        XCTAssertEqual(try read(work, "a"), "other")
+        XCTAssertEqual(try read(draft, "a"), "a")
+        XCTAssertFalse(fm.fileExists(atPath: ws.tasks.baselineDirectory(task).appendingPathComponent("b").path))
+        XCTAssertEqual(try read(work, "b"), "kept")
+        XCTAssertEqual(try read(draft, "b"), "kept")
+        XCTAssertEqual(try read(owner, "a"), "a")
+    }
+
     func testAlignmentRejectsTwoUnconfirmedVersionsBeforeRebasing() throws {
         let (ws, merge) = try pendingReduction()
         try put("sibling", "a", ws.rounds.workingDirectory(round))
