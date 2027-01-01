@@ -100,19 +100,12 @@ final class CommandRoomEngineTests: XCTestCase {
         "messages to each commander: \(commanders.all.map(\.sent.count)), runs of workers: \(runner.requests.count)"
     }
 
-    /// Waits as commanders are told to: `wait` may answer that a task is still going, and is then asked again.
-    /// The minute is only for a task that never ends. How long real git takes in one is not what the tests are about.
+    /// Ends the test when the task does not end.
     @discardableResult
     private func finish(_ id: String, with tools: ToolClient, asking seconds: Int = 10, line: UInt = #line) async throws -> String {
-        let deadline = Date().addingTimeInterval(60)
-        while true {
-            let reply = await tools.call("wait", ["task_ids": [id], "timeout_seconds": seconds]) ?? "The link is closed."
-            if reply.hasPrefix(id) { return reply }
-            guard reply.hasPrefix("還沒結束"), Date() < deadline else {
-                let status = await tools.call("task_status", ["task_id": id]) ?? "The link is closed."
-                XCTFail("The task did not end. wait: \(reply)\ntask_status: \(status)\n\(soFar)", line: line)
-                throw CancellationError()
-            }
+        do { return try await tools.finish(id, asking: seconds) } catch {
+            XCTFail("\(error)\n\(soFar)", line: line)
+            throw CancellationError()
         }
     }
 

@@ -139,57 +139,122 @@ final class StandInToolLink: CommandRoomToolLink {
 
 /// Speaks the tool socket the way `airoom-command` does.
 final class ToolClient: @unchecked Sendable {
-    private let socket: LineSocket
+    /// What a call ends with. Whoever takes the call off `waiting` is the only one to end it.
+    private enum End { case reply(CommandLinkMessage), closed, overdue }
+    struct Overdue: Error {}
+    struct Unfinished: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    private let send: @Sendable (Data) -> Void
+    private let hangUp: @Sendable () -> Void
     private let lock = NSLock()
-    private var waiting: [String: CheckedContinuation<CommandLinkMessage?, Never>] = [:]
+    private var waiting: [String: CheckedContinuation<End, Never>] = [:]
     private var closed = false
 
-    init(path: String, secret: String, server: CommandTools.Server) throws {
-        socket = try XCTUnwrap(LineSocket.connect(to: path))
+    convenience init(path: String, secret: String, server: CommandTools.Server) throws {
+        let socket = try XCTUnwrap(LineSocket.connect(to: path))
         socket.send(CommandLinkMessage(kind: .hello, secret: secret, server: server.rawValue).encoded())
-        let thread = Thread { [weak self, socket] in
-            socket.readLines { line in
-                guard let message = CommandLinkMessage.parse(line), let id = message.id else { return }
-                self?.take(id)?.resume(returning: message)
-            }
+        self.init(send: { socket.send($0) }, hangUp: { socket.close() })
+        let thread = Thread { [weak self] in
+            socket.readLines { self?.receive($0) }
             self?.closeAll()
         }
         thread.start()
     }
 
-    deinit { socket.close() }
+    /// Without a socket: the other side calls `receive`.
+    init(send: @escaping @Sendable (Data) -> Void, hangUp: @escaping @Sendable () -> Void = {}) {
+        self.send = send
+        self.hangUp = hangUp
+    }
 
-    private func take(_ id: String) -> CheckedContinuation<CommandLinkMessage?, Never>? {
+    deinit { hangUp() }
+
+    var openCalls: Int { lock.withLock { waiting.count } }
+
+    func receive(_ line: Data) {
+        guard let message = CommandLinkMessage.parse(line), let id = message.id else { return }
+        take(id)?.resume(returning: .reply(message))
+    }
+
+    private func take(_ id: String) -> CheckedContinuation<End, Never>? {
         lock.withLock { waiting.removeValue(forKey: id) }
     }
 
     private func closeAll() {
-        let all = lock.withLock { () -> [CheckedContinuation<CommandLinkMessage?, Never>] in
+        let all = lock.withLock { () -> [CheckedContinuation<End, Never>] in
             closed = true
             defer { waiting = [:] }
             return Array(waiting.values)
         }
-        all.forEach { $0.resume(returning: nil) }
+        all.forEach { $0.resume(returning: .closed) }
     }
 
     /// The reply's text, prefixed with "ERROR: " for an error; nil if the link closed.
     func call(_ tool: String, _ arguments: [String: Any] = [:]) async -> String? {
+        guard case .reply(let reply) = await end(of: tool, arguments, by: nil) else { return nil }
+        return Self.text(reply)
+    }
+
+    /// The same for a caller with a time limit: a reply that comes later does not count, and is not waited for.
+    func call(_ tool: String, _ arguments: [String: Any], by deadline: ContinuousClock.Instant) async throws -> String? {
+        let end = await end(of: tool, arguments, by: deadline)
+        guard ContinuousClock.now < deadline else { throw Overdue() }
+        switch end {
+        case .reply(let reply): return Self.text(reply)
+        case .closed: return nil
+        case .overdue: throw Overdue()
+        }
+    }
+
+    private static func text(_ reply: CommandLinkMessage) -> String {
+        (reply.isError == true ? "ERROR: " : "") + (reply.text ?? "")
+    }
+
+    private func end(of tool: String, _ arguments: [String: Any], by deadline: ContinuousClock.Instant?) async -> End {
         let id = UUID().uuidString
         let json = String(data: try! JSONSerialization.data(withJSONObject: arguments), encoding: .utf8)!
-        let reply = await withCheckedContinuation { (continuation: CheckedContinuation<CommandLinkMessage?, Never>) in
+        var timer: Task<Void, any Error>?
+        defer { timer?.cancel() }
+        return await withCheckedContinuation { continuation in
             let isClosed = lock.withLock { () -> Bool in
                 if closed { return true }
                 waiting[id] = continuation
                 return false
             }
-            if isClosed { continuation.resume(returning: nil); return }
-            socket.send(CommandLinkMessage(kind: .call, id: id, tool: tool, arguments: json).encoded())
+            if isClosed { continuation.resume(returning: .closed); return }
+            send(CommandLinkMessage(kind: .call, id: id, tool: tool, arguments: json).encoded())
+            guard let deadline else { return }
+            timer = Task { [weak self] in
+                try await Task.sleep(until: deadline, clock: .continuous)
+                self?.take(id)?.resume(returning: .overdue)
+            }
         }
-        guard let reply else { return nil }
-        return (reply.isError == true ? "ERROR: " : "") + (reply.text ?? "")
     }
 
-    func close() { socket.close() }
+    /// Waits as commanders are told to: `wait` may answer that a task is still going, and is then asked again.
+    /// `limit` covers all of it, the last reply too. It is only for a task that never ends: how long real git
+    /// takes in one is not what the tests are about. The last reply says where the task is, so nothing more is asked.
+    func finish(_ id: String, asking seconds: Int = 10, within limit: Duration = .seconds(60)) async throws -> String {
+        let deadline = ContinuousClock.now + limit
+        var last = "none"
+        while true {
+            let left = max(1, Int(ContinuousClock.now.duration(to: deadline).components.seconds))
+            let reply: String?
+            do {
+                reply = try await call("wait", ["task_ids": [id], "timeout_seconds": min(seconds, left)], by: deadline)
+            } catch {
+                throw Unfinished(description: "The task did not end within \(limit). Last reply to wait: \(last)")
+            }
+            guard let reply else { throw Unfinished(description: "The link is closed. Last reply to wait: \(last)") }
+            if reply.hasPrefix(id) { return reply }
+            guard reply.hasPrefix("還沒結束") else { throw Unfinished(description: "Not a reply to wait for: \(reply)") }
+            last = reply
+        }
+    }
+
+    func close() { hangUp() }
 }
 
 extension CLIRunOptions {
