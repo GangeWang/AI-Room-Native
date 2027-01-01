@@ -14,8 +14,8 @@ final class GitHubAnswerTests: XCTestCase {
         HTTPURLResponse(url: UpdateCheck.releasesAPI, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
     }
 
-    private func limit(_ status: Int, _ headers: [String: String], body: String = #"{"message":"no"}"#) -> GitHubRequestLimit? {
-        GitHubRequestLimit(answer(status, headers), body: Data(body.utf8), now: now)
+    private func limit(_ status: Int, _ headers: [String: String], body: String = #"{"message":"no"}"#, at time: Date? = nil) -> GitHubRequestLimit? {
+        GitHubRequestLimit(answer(status, headers), body: Data(body.utf8), now: time ?? now)
     }
 
     /// What a whole check throws, or nil when it finds a release.
@@ -97,6 +97,20 @@ final class GitHubAnswerTests: XCTestCase {
         }
         XCTAssertEqual(both("86399", "1798705800")?.until, now.addingTimeInterval(86_399), "the last one that is named")
         XCTAssertEqual(both("60", "1798700400")?.until, now.addingTimeInterval(60), "one that has passed leaves the other")
+    }
+
+    /// This computer's clock is rarely on a full second. GitHub's answer came at 08:00:00 by its own.
+    func testAFractionOfASecondDoesNotMoveTheEdges() {
+        for fraction in [0.1, 0.25, 0.4, 0.7, 0.9, -0.1, -0.3, 7_200.6] {
+            let time = now.addingTimeInterval(fraction)
+            func until(_ seconds: Int) -> Date? {
+                limit(403, ["Date": "Thu, 31 Dec 2026 08:00:00 GMT", "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "\(1_798_704_000 + seconds)"], at: time)?.until
+            }
+            XCTAssertNil(until(0), "\(fraction): over")
+            XCTAssertEqual(until(1)?.timeIntervalSince(time) ?? 0, 1, accuracy: 0.001, "\(fraction)")
+            XCTAssertEqual(until(86_399)?.timeIntervalSince(time) ?? 0, 86_399, accuracy: 0.001, "\(fraction)")
+            XCTAssertNil(until(86_400), "\(fraction): a day away")
+        }
     }
 
     /// The limit is still known; only its time is left out.

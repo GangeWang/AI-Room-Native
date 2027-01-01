@@ -22,9 +22,10 @@ struct GitHubRequestLimit: Equatable {
         }
         let reset = isUsedUp ? header("X-RateLimit-Reset").flatMap { Int($0) } : nil
         // The hourly allowance and the limit on bursts can hold together: only the later time helps.
+        // Both are reckoned as dates: seconds since 1970 would round off a fraction that decides whether one has passed.
         // One that has passed is a mistake. A later time a day or more away is not named, but it still
         // holds: the earlier one in its place would invite a try that is turned away again.
-        let latest = [retry, reset.map { Date(timeIntervalSince1970: Double($0) - ahead) }].compactMap { $0 }.filter { $0 > now }.max()
+        let latest = [retry, reset.map { Date(timeIntervalSince1970: Double($0)).addingTimeInterval(-ahead) }].compactMap { $0 }.filter { $0 > now }.max()
         until = latest.flatMap { $0 < now.addingTimeInterval(24 * 60 * 60) ? $0 : nil }
     }
 

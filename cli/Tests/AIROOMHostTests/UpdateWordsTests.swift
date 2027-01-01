@@ -117,6 +117,17 @@ final class UpdateWordsTests: XCTestCase {
                 XCTAssertEqual(words(until, .english, at: start), "GitHub is limiting requests from this network. Try again in about \(english).")
             }
         }
+        // The length counts from the end itself, whatever second it is now, and is never nothing.
+        for start in [autumn.addingTimeInterval(899), spring.addingTimeInterval(899)] {
+            for (seconds, chinese, english) in [(0.5, "1 分鐘", "1 min"), (2.0, "1 分鐘", "1 min"), (60, "1 分鐘", "1 min"), (61, "2 分鐘", "2 min"),
+                                                (2_700, "45 分鐘", "45 min"), (3_600, "1 小時", "1 h"), (86_399, "24 小時", "24 h")] {
+                let until = Phase.limited(until: start.addingTimeInterval(seconds))
+                XCTAssertEqual(words(until, .zhTW, at: start), "GitHub 暫時限制這個網路的查詢次數，預計 \(chinese)後可以再試。")
+                XCTAssertEqual(words(until, .english, at: start), "GitHub is limiting requests from this network. Try again in about \(english).")
+            }
+            // Over, but not by the minute that stands for it.
+            XCTAssertEqual(words(.limited(until: start.addingTimeInterval(-0.5)), .english, at: start), "GitHub is limiting requests from this network. Try again in about 1 min.")
+        }
         // 01:30 comes twice that night. Before the first and after the change it can be named, and once it is over it is over.
         let time = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone), second = autumn.addingTimeInterval(2_700)
         for (until, moment) in [(autumn.addingTimeInterval(-900), autumn.addingTimeInterval(-3_600)), (second, autumn.addingTimeInterval(900))] {
@@ -126,5 +137,22 @@ final class UpdateWordsTests: XCTestCase {
         XCTAssertEqual(words(.limited(until: second), .english, at: second.addingTimeInterval(-1)),
                        "GitHub is limiting requests from this network. Try again after about \(second.formatted(time)).")
         XCTAssertEqual(words(.limited(until: second), .english, at: second), "GitHub was limiting requests from this network. You can try again now.")
+    }
+
+    /// Lord Howe Island sets its clocks back by only half an hour, at 02:00 on 2027-04-04.
+    func testAClockChangeOfHalfAnHourIsOneToo() throws {
+        let saved = NSTimeZone.default
+        defer { NSTimeZone.default = saved }
+        let zone = try XCTUnwrap(TimeZone(identifier: "Australia/Lord_Howe"))
+        NSTimeZone.default = zone
+        let change = Date(timeIntervalSince1970: 1_806_764_400)
+        XCTAssertEqual(zone.secondsFromGMT(for: change.addingTimeInterval(-1)), 39_600)
+        XCTAssertEqual(zone.secondsFromGMT(for: change), 37_800)
+        for (before, seconds, chinese, english) in [(1.0, 2.0, "1 分鐘", "1 min"), (1, 60, "1 分鐘", "1 min"), (1, 1_800, "30 分鐘", "30 min"),
+                                                    (900, 2_700, "45 分鐘", "45 min"), (1, 86_399, "24 小時", "24 h")] {
+            let start = change.addingTimeInterval(-before), until = Phase.limited(until: start.addingTimeInterval(seconds))
+            XCTAssertEqual(words(until, .zhTW, at: start), "GitHub 暫時限制這個網路的查詢次數，預計 \(chinese)後可以再試。")
+            XCTAssertEqual(words(until, .english, at: start), "GitHub is limiting requests from this network. Try again in about \(english).")
+        }
     }
 }
