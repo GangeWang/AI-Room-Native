@@ -123,6 +123,12 @@ enum WindowsFileFixture {
         try check(("\\\\?\\" + native(folder) + "\\" + name).withCString(encodedAs: UTF16.self) { CreateDirectoryW($0, nil) })
     }
 
+    static func moveFolder(_ folder: URL, to target: URL) throws {
+        try check(("\\\\?\\" + native(folder)).withCString(encodedAs: UTF16.self) { from in
+            ("\\\\?\\" + native(target)).withCString(encodedAs: UTF16.self) { MoveFileExW(from, $0, 0) }
+        })
+    }
+
     static func setAttributes(_ url: URL, readOnly: Bool, hidden: Bool) throws {
         let value = (readOnly ? DWORD(FILE_ATTRIBUTE_READONLY) : 0) | (hidden ? DWORD(FILE_ATTRIBUTE_HIDDEN) : 0)
         try check(native(url).withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, value == 0 ? DWORD(FILE_ATTRIBUTE_NORMAL) : value) })

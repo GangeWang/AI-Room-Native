@@ -12,8 +12,14 @@ public final class WindowsFileLease {
     /// somebody else has it. Child processes do not inherit the handle.
     public init(_ file: URL) throws {
         // Others may read the record. Nobody may change, rename or delete it.
-        handle = try Self.open(file, access: DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE) | DWORD(DELETE),
-                               share: DWORD(FILE_SHARE_READ), creation: DWORD(OPEN_ALWAYS))
+        let access = DWORD(GENERIC_READ) | DWORD(DELETE), share = DWORD(FILE_SHARE_READ)
+        do {
+            handle = try Self.open(file, access: access | DWORD(GENERIC_WRITE), share: share, creation: DWORD(OPEN_ALWAYS))
+        } catch where WindowsRecycleFiles.failure(error) == .denied {
+            // Somebody marked it read-only. Its record is still good and the file
+            // can still be removed. Only a new record cannot be written.
+            handle = try Self.open(file, access: access, share: share, creation: DWORD(OPEN_EXISTING))
+        }
     }
 
     deinit { close() }

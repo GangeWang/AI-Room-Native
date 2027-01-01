@@ -78,6 +78,18 @@ final class WindowsFileLeaseTests: XCTestCase {
         expect(.busy) { _ = try WindowsFileLease.look(self.file, limit: 9) }
     }
 
+    func testAReadOnlyFileIsStillOwnedByOneAndCanBeRemovedButNotRewritten() throws {
+        try files.writeNew(Data("mine".utf8), to: file)
+        XCTAssertTrue(file.path.withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_READONLY)) })
+        let lease = try WindowsFileLease(file)
+        expect(.busy) { _ = try WindowsFileLease(self.file) }
+        XCTAssertEqual(try WindowsFileLease.look(file, limit: 9), .held)
+        XCTAssertThrowsError(try lease.write(Data("other".utf8)))
+        XCTAssertEqual(try lease.read(limit: 9), Data("mine".utf8))
+        try lease.remove()
+        XCTAssertNil(try files.entry(at: file))
+    }
+
     func testAFolderAndASecondNameAreRefusedAndStayUnchanged() throws {
         try files.createPrivateDirectory(file)
         XCTAssertThrowsError(try WindowsFileLease(file))

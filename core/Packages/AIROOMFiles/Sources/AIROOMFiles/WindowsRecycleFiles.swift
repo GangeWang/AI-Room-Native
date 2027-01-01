@@ -469,24 +469,22 @@ public enum WindowsRecycleFiles {
         let owner = try Pin(top, access: access, share: DWORD(FILE_SHARE_READ))
         guard owner.stamp == expected, expected.directory || owner.info.nNumberOfLinks == 1 else { throw Failure.unsafe }
         var checked: [Name: Stamp] = [:]
-        func visit(_ path: Name, unlink: Bool) throws {
-            for component in try WindowsTree.names(in: path) {
-                let child = path + [92] + component
+        func visit(unlink: Bool) throws {
+            try WindowsFolderWalk.visit(top, enter: { child, _ in
                 let entry = try Pin(child, access: access, share: DWORD(FILE_SHARE_READ), linkUse: .unlinkLeaf)
-                try withExtendedLifetime(entry) {
-                    if unlink {
-                        guard checked[child] == entry.stamp else { throw Failure.unsafe }
-                    } else {
-                        checked[child] = entry.stamp
-                    }
-                    if entry.stamp.directory && !entry.reparse { try visit(child, unlink: unlink) }
-                    if unlink { try WindowsRemoval.unlinkCopy(entry.handle) }
+                if unlink {
+                    guard checked[child] == entry.stamp else { throw Failure.unsafe }
+                } else {
+                    checked[child] = entry.stamp
                 }
-            }
+                return (entry, entry.stamp.directory && !entry.reparse)
+            }, leave: { entry in
+                if unlink { try withExtendedLifetime(entry) { try WindowsRemoval.unlinkCopy(entry.handle) } }
+            })
         }
         if owner.stamp.directory {
-            try visit(top, unlink: false)
-            try visit(top, unlink: true)
+            try visit(unlink: false)
+            try visit(unlink: true)
         }
         try WindowsRemoval.unlinkCopy(owner.handle)
     }

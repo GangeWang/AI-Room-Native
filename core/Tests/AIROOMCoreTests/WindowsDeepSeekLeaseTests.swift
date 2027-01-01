@@ -192,6 +192,16 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
         let task = orders.task
         if task == "race" { return try race(orders.number) }
         if task == "rights" { return try checkMissingRights() }
+        if task == "reclaim" {
+            // On a thread as small as the product's.
+            nonisolated(unsafe) let test = self
+            let done = DispatchSemaphore(value: 0)
+            DispatchQueue.global(qos: .userInitiated).async {
+                do { try test.ask() } catch { XCTFail("\(error)") }
+                done.signal()
+            }
+            return done.wait()
+        }
         if task == "leased" || task == "wait leased" {
             var removals = 1
             let claim = try XCTUnwrap(WindowsDeepSeekLeases(temporary: temporary).claim(name(0), removals: &removals, insists: false))
@@ -331,6 +341,50 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
         XCTAssertEqual(others.map(\.terminationStatus), [99, 99, 99, 99, 0, 0])
         for _ in 0..<5 { try ask() }
         XCTAssertEqual(try names(), [])
+    }
+
+    // MARK: Very deep folders
+
+    private func nested(_ folder: URL, _ levels: Int) -> URL {
+        URL(fileURLWithPath: folder.path + String(repeating: "/d", count: levels), isDirectory: true)
+    }
+
+    private func nest(_ levels: Int, below folder: URL) throws {
+        for level in 0..<levels { try WindowsFileFixture.makeFolder(named: "d", in: nested(folder, level)) }
+    }
+
+    /// Takes a deep tree apart, so that cleaning up after a failure needs no deep call stack either.
+    private func flatten(_ levels: Int, below folder: URL) {
+        for level in stride(from: levels / 200 * 200, to: 0, by: -200) {
+            guard (try? files.entry(at: nested(folder, level))) ?? nil != nil else { continue }
+            try? WindowsFileFixture.moveFolder(nested(folder, level), to: root.appendingPathComponent("cut-\(UUID())", isDirectory: true))
+        }
+    }
+
+    /// The second process shows it if the call stack ends. It would take all other tests along here.
+    func testFoldersDeeperThanACallStackAreReclaimedOrLeftAlone() throws {
+        let copy = name(0)
+        for (levels, moved) in [(1_200, false), (1_200, true), (2_100, false), (2_100, true)] {
+            try leave(copy, aside: moved)
+            let folder = moved ? aside(copy) : place(copy), work = folder.appendingPathComponent("D5/work", isDirectory: true)
+            try nest(levels, below: work)
+            defer { for folder in [place(copy), aside(copy)] { flatten(levels, below: folder.appendingPathComponent("D5/work", isDirectory: true)) } }
+            try child("reclaim", exits: 0)
+            if levels < 2_048 {
+                XCTAssertEqual(try names(), [], "\(levels) \(moved)")
+                continue
+            }
+            // Too deep to hold every folder on the way open. Nothing in it is touched, and the request runs.
+            XCTAssertEqual(leftovers(), [folder.lastPathComponent: .interrupted])
+            XCTAssertEqual(try ask(), name(1))
+            XCTAssertEqual(leftovers(), [folder.lastPathComponent: .unavailable])
+            XCTAssertEqual(try names(), [folder.lastPathComponent, lease(copy).lastPathComponent].sorted())
+            XCTAssertNotNil(try files.entry(at: nested(work, levels)))
+            for file in ["baseline/1.txt", "work/3.txt"] { XCTAssertNotNil(try files.entry(at: folder.appendingPathComponent("D5/" + file))) }
+            flatten(levels, below: work)
+            try WorkspaceCopies().remove(temporary)
+            try files.createPrivateDirectory(temporary)
+        }
     }
 
     // MARK: Readers and rights
@@ -487,6 +541,39 @@ final class WindowsDeepSeekLeaseTests: XCTestCase {
             try WorkspaceCopies().remove(temporary)
             try files.createPrivateDirectory(temporary)
             for item in [kept, root.appendingPathComponent("second")] where fm.fileExists(atPath: item.path) { try WorkspaceCopies().remove(item) }
+        }
+    }
+
+    func testAFolderPutInPlaceAfterTheDecisionStaysAsItIs() throws {
+        let copy = name(0), kept = root.appendingPathComponent("kept", isDirectory: true)
+        for (step, spot) in [(Hooked.Event.moveAside, place(copy)), (.erase, aside(copy))] {
+            try leave(copy)
+            let before = try snapshot(place(copy)), theirs = spot.appendingPathComponent("theirs"), times = Counter()
+            let io = Hooked { event, _ in
+                guard event == step, times.count == 0 else { return }
+                times.add()
+                try FileManager.default.moveItem(at: spot, to: kept)
+                try FileManager.default.createDirectory(at: spot, withIntermediateDirectories: false)
+                try Data("theirs".utf8).write(to: theirs)
+            }
+            XCTAssertEqual(try ask(copies(io)), name(1), step.rawValue)
+            try ask()
+            XCTAssertEqual(times.count, 1, step.rawValue)
+            XCTAssertEqual(try? Data(contentsOf: theirs), Data("theirs".utf8), step.rawValue)
+            XCTAssertEqual(try snapshot(kept), before, step.rawValue)
+            for folder in [kept, temporary] { try WorkspaceCopies().remove(folder) }
+            try files.createPrivateDirectory(temporary)
+        }
+    }
+
+    func testARecordMarkedReadOnlyStillProvesTheCopy() throws {
+        // In the slot the request wants, and in one that only tidying finds.
+        for copy in [name(0), name(2)] {
+            try leave(copy)
+            try WindowsFileFixture.setAttributes(lease(copy), readOnly: true, hidden: false)
+            XCTAssertEqual(leftovers(), [copy: .interrupted])
+            XCTAssertEqual(try ask(), name(0))
+            XCTAssertEqual(try names(), [])
         }
     }
 
