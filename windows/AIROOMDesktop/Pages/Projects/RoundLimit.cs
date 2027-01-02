@@ -5,7 +5,17 @@ namespace AIROOM.Desktop.Pages.Projects;
 internal sealed class RoundLimit
 {
     public sealed record Panel(string Title, string Message, string Backup, string[] Choices, bool Uncertain,
-        string Primary, string? Secondary, string Cancel);
+        string Primary, string? Secondary, string Cancel, bool Conflicted = false, bool? CanUseRound = null)
+    {
+        // The host omits Secondary if file protections prevent even the
+        // baseline update. Show the backup and warning with only Close.
+        public bool CancelOnly => Conflicted && string.IsNullOrEmpty(Secondary);
+        public string PrimaryLabel => CancelOnly ? "" : Primary;
+        public Selection? WholePrimary => Uncertain && !CancelOnly && (!Conflicted || CanUseRound == true)
+            ? new(Conflicted ? "useRound" : "keep", []) : null;
+        public Selection? WholeSecondary => Uncertain && !string.IsNullOrEmpty(Secondary)
+            ? new(Conflicted ? "useProposal" : "withdraw", []) : null;
+    }
     public sealed record Prompt(bool Ready, Guid? Number, Panel? Panel);
     public sealed record Selection(string Action, int[] Indices);
     bool active;
@@ -47,11 +57,13 @@ internal sealed class RoundLimit
                 try
                 {
                     if (!current() || reply.Panel is not { Choices.Length: > 0 } panel) return false;
+                    if (panel.Conflicted && !panel.Uncertain) return false;
                     var answer = await choose(panel);
                     if (answer == null || !current()) return false;
                     if (panel.Uncertain)
                     {
-                        if (answer.Action is not ("keep" or "withdraw") || answer.Indices.Length != 0) return false;
+                        if (answer.Indices.Length != 0 || string.IsNullOrEmpty(answer.Action) ||
+                            (answer.Action != panel.WholePrimary?.Action && answer.Action != panel.WholeSecondary?.Action)) return false;
                     }
                     else if (answer.Action != "reduce" || answer.Indices.Length == 0 ||
                         answer.Indices.Any(i => i < 0 || i >= panel.Choices.Length) ||

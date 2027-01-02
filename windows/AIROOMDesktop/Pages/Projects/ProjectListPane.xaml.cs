@@ -15,6 +15,7 @@ public sealed partial class ProjectListPane : UserControl
 {
     readonly ObservableCollection<ProjectListRow> rows = [];
     readonly KeyedChildren<InterruptedCard> interrupted;
+    readonly ProjectDeletionReview deletion = new();
     Workstation station = null!;
     bool canDelete;
 
@@ -90,11 +91,28 @@ public sealed partial class ProjectListPane : UserControl
 
     async void Delete(ProjectListRow row)
     {
-        if (!CanDelete(row) || !await Dialogs.Confirm(XamlRoot, T.Of($"刪除「{row.Title}」的紀錄？", $"Delete the record of “{row.Title}”?"),
-                T.Of("副本會移到 AI Room 回收區，原始資料夾不受影響。", "Its copies go to AI Room Trash. The original folder stays untouched."), T.Of("刪除", "Delete"))) return;
-        if (!IsLoaded || !CanDelete(row)) return;
-        var wasShown = row.IsShown;
-        if (await station.Do("projects.delete", new { project = row.Id }) && wasShown) this.OpenProjects();
+        bool Current() => IsLoaded && CanDelete(row);
+        var request = new { project = row.Id };
+        var deleted = await deletion.Run(Current,
+            () => station.Ask<string>("projects.deletionNotice", request),
+            message => ConfirmDeletion(row.Title, message, Current),
+            () => station.Do("projects.delete", request));
+        if (deleted && row.IsShown) this.OpenProjects();
+    }
+
+    async Task<bool> ConfirmDeletion(string title, string message, Func<bool> current)
+    {
+        var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        var dialog = new ContentDialog
+        {
+            Title = T.Of($"刪除「{title}」的紀錄？", $"Delete the record of “{title}”?"),
+            Content = new ScrollViewer { Content = text, MaxWidth = 440, MaxHeight = 320 },
+            PrimaryButtonText = T.Of("刪除", "Delete"),
+            PrimaryButtonStyle = (Style)Application.Current.Resources["StudioDangerButton"],
+            CloseButtonText = T.Of("取消", "Cancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        return await Dialogs.Show(dialog, XamlRoot, current) == ContentDialogResult.Primary;
     }
 }
 

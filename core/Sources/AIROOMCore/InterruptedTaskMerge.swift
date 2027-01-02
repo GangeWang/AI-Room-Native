@@ -274,7 +274,8 @@ struct InterruptedTaskMerge {
             return try Journal(marker, destination: work).record?.edits.isEmpty == true
         }
 
-        static func inspect(stage: URL, work: URL, undo: [WorkspaceDirectory.Edit]) throws -> Pending? {
+        static func inspect(stage: URL, work: URL, undo: [WorkspaceDirectory.Edit],
+                            requiresDecision: Bool = false) throws -> Pending? {
             func load(_ name: String) throws -> Journal? {
                 let file = stage.appendingPathComponent(name)
                 guard try TransactionFiles().entry(at: file) != nil else { return nil }
@@ -295,12 +296,13 @@ struct InterruptedTaskMerge {
                 try authorize(undo, record: combined, marker: one.url)
                 automatic = true
             } catch WorkspaceError.recoveryRequired { automatic = false }
-            return Pending(stage: stage, work: work, revisions: [first?.revision, second?.revision], automatic: automatic)
+            return Pending(stage: stage, work: work, revisions: [first?.revision, second?.revision], automatic: automatic && !requiresDecision)
         }
 
         /// The owner has reviewed a frozen copy of the ambiguous files.
         /// Publish the retired marker only after all selected edits finish.
-        func settle(copies: WorkspaceCopies, keeping: [WorkspaceDirectory.Edit]?, apply: () throws -> Void) throws {
+        func settle(copies: WorkspaceCopies, keeping: [WorkspaceDirectory.Edit]?,
+                    proposals: [WorkspaceDirectory.Edit] = [], takingRound: Bool = false, apply: () throws -> Void) throws {
             guard !automatic else { throw WorkspaceError.invalidPhase }
             let marker = stage.appendingPathComponent("interrupted.json")
             let other = stage.appendingPathComponent("write-back.json")
@@ -311,7 +313,9 @@ struct InterruptedTaskMerge {
             }
             try prepareRetry(in: stage, destination: work, copies: copies)
             let active = try Journal(marker, destination: work)
-            let kept = try keeping.map { try KeptTaskChanges(stage, copies: copies).confirmation($0) }
+            let kept = try keeping.map {
+                try KeptTaskChanges(stage, copies: copies).confirmation($0, proposals: proposals, takingRound: takingRound)
+            }
             try apply()
             guard try TransactionFiles().entry(at: other) == nil else { throw WorkspaceError.invalidPhase }
             // One publication commits both decisions. A crash before this
@@ -323,13 +327,17 @@ struct InterruptedTaskMerge {
     /// The owner may have to set aside part of what they kept before
     /// continuing. Store the expected reduction before touching those files.
     /// A partial reduction is distinguished by the live round contents.
-    static func reducing(in stage: URL, work: URL, edits: [WorkspaceDirectory.Edit], copies: WorkspaceCopies) throws {
+    static func reducing(task: UUID, tasks: WorkspaceStaging, work: URL, edits: [WorkspaceDirectory.Edit]) throws {
+        let stage = try tasks.checkedDirectory(task)
         let marker = stage.appendingPathComponent("interrupted.json")
         guard try TransactionFiles().entry(at: marker) != nil else { return }
         let current = try Journal(marker, destination: work)
         guard var record = current.record, record.edits.isEmpty, var kept = record.kept else { return }
-        let selection = KeptTaskChanges(stage, copies: copies)
+        let selection = KeptTaskChanges(stage, copies: tasks.copies)
         guard try selection.reducing(edits, from: &kept) else { return }
+        #if os(Windows)
+        try selection.checkReduction(edits, note: kept, task: task, tasks: tasks)
+        #endif
         record.kept = kept
         _ = try current.replacing(with: record)
     }
@@ -387,6 +395,11 @@ struct KeptTaskChanges {
     struct Note: Codable {
         var paths: [Data: Data]
         var reduced: [Data: Data] = [:]
+        // Only a confirmed choice may replace the interrupted task's draft.
+        // Never read a path from the record. Nil keeps legacy records readable.
+        var replaceDraft: [Data: Data]?
+        /// Evidence of a reviewed proposal. This never permits replacing it.
+        var keepDraft: [Data: Data]?
     }
     private let stage: URL
     private let copies: WorkspaceCopies
@@ -408,10 +421,18 @@ struct KeptTaskChanges {
 
     /// Capture the same versions the owner was shown, before the interrupted
     /// marker is retired. No path from the note is ever used to access a file.
-    func confirmation(_ undo: [WorkspaceDirectory.Edit]) throws -> Note {
+    func confirmation(_ undo: [WorkspaceDirectory.Edit], proposals: [WorkspaceDirectory.Edit] = [],
+                      takingRound: Bool = false) throws -> Note {
         var paths: [Data: Data] = [:]
         for edit in undo { paths[Data(edit.path.utf8)] = try version(edit.before) }
-        return Note(paths: paths)
+        var note = Note(paths: paths)
+        if !proposals.isEmpty {
+            var expected = [Data: Data]()
+            for item in proposals { expected[Data(item.path.utf8)] = try version(item.before) }
+            if takingRound { note.replaceDraft = expected }
+            else { note.keepDraft = expected }
+        }
+        return note
     }
 
     func reducing(_ edits: [WorkspaceDirectory.Edit], from note: inout Note) throws -> Bool {
@@ -424,6 +445,35 @@ struct KeptTaskChanges {
         }
         return changed
     }
+
+    #if os(Windows)
+    /// A later reduction can turn an approved replacement into a deletion.
+    /// Check both copies before recording it or moving any round file.
+    func checkReduction(_ edits: [WorkspaceDirectory.Edit], note: Note, task: UUID, tasks: WorkspaceStaging) throws {
+        for draft in [false, true] {
+            let folder = draft ? tasks.workingDirectory(task) : tasks.baselineDirectory(task)
+            let files = try tasks.inventory(folder)
+            var projected: [WorkspaceDirectory.Edit] = []
+            for edit in edits {
+                let key = Data(edit.path.utf8)
+                // For a kept replacement the ordinary alignment checks both
+                // streams before writing and can save the draft for retry.
+                // A deletion or an explicit replacement of a conflicting
+                // proposal must still be safe before retiring this choice.
+                if edit.after != nil, note.replaceDraft?[key] == nil { continue }
+                guard let approved = note.paths[key], try version(edit.before) == approved,
+                      let old = files[edit.path] else { continue }
+                let actual = try version(old)
+                if draft && actual != (note.replaceDraft?[key] ?? approved) { continue }
+                if actual != note.reduced[key] {
+                    projected.append(.init(path: edit.path, before: old, after: edit.after))
+                }
+            }
+            guard try WorkspaceDirectory.preservesMetadata(projected, folder: folder)
+            else { throw WorkspaceError.conflict(projected.map(\.path)) }
+        }
+    }
+    #endif
 
     /// Replay only paths that were approved. A restart can see either copy
     /// already updated, but may never promote a new version of the round.
@@ -452,6 +502,12 @@ struct KeptTaskChanges {
                 // The original task copy must still prove a reviewed version.
                 let member = try version(after[path])
                 guard member == approved || member == note.reduced[key] else {
+                    // A third version chosen during review might have been
+                    // superseded while the baseline was still over capacity.
+                    // Preserve both copies instead of applying that old choice.
+                    if member == note.replaceDraft?[key] || member == note.keepDraft?[key] {
+                        throw Overlap(paths: [path], cause: .conflict([path]))
+                    }
                     throw WorkspaceError.conflict([path])
                 }
                 start = after[path]
@@ -475,7 +531,8 @@ struct KeptTaskChanges {
             }
             // If a reduction was only partly installed, keep the paths still
             // present. Never replace a proposal the member has since revised.
-            if desired != approved, try version(after[path]) == approved {
+            let draftVersion = note.replaceDraft?[key] ?? approved
+            if desired != draftVersion, try version(after[path]) == draftVersion {
                 sync.append(.init(path: path, before: after[path], after: start))
             }
         }
@@ -573,7 +630,8 @@ struct KeptTaskChanges {
                 throw WorkspaceError.conflict([edit.path])
             }
             if draft {
-                guard planned == note.reduced[key], try version(edit.before) == note.paths[key]
+                guard planned == note.reduced[key] || note.replaceDraft?[key] != nil,
+                      try version(edit.before) == (note.replaceDraft?[key] ?? note.paths[key])
                 else { throw WorkspaceError.conflict([edit.path]) }
             }
             #if os(Windows)

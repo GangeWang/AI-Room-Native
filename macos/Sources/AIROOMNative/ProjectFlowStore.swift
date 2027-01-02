@@ -47,6 +47,9 @@ final class ProjectFlowStore: ObservableObject {
     var flowRunning: Bool { activity.flowRunning }
     var canDeleteFlow: Bool { coordinator.canDelete }
     func canDeleteFlow(_ id: UUID) -> Bool { canDeleteFlow && !hasPendingWrite(id) }
+    func deletionNotice(_ id: UUID) -> String {
+        ProjectDeletionPresentation(language: language).notice(coordinator.retainedBackups(id))
+    }
     func hasPendingWrite(_ id: UUID) -> Bool { coordinator.hasPendingWrite(id) }
     func writeCheck(_ id: UUID) -> ProjectWriteCheck? { coordinator.writeCheck(id) }
     func resolveWrite(_ notice: ProjectWriteNotice, manual: Bool) throws {

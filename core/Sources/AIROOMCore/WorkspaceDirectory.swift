@@ -199,15 +199,46 @@ final class WorkspaceDirectory {
         #endif
     }
 
+    #if os(Windows)
+    /// Replacing contents cannot change the destination's download streams.
+    /// A rejected deletion must not leave a permanently retired question.
+    static func preservesMetadata(_ edits: [Edit], folder: URL) throws -> Bool {
+        let root = try workspaceIO { try WorkspaceRoot(folder) }
+        for edit in edits {
+            guard let before = edit.before else { continue }
+            if let after = edit.after {
+                guard try RecoveryIntegrity.undoDetails(before) == RecoveryIntegrity.undoDetails(after)
+                else { return false }
+            } else if try workspaceIO({ try root.protection(edit.path, before: before) }) != nil {
+                return false
+            }
+        }
+        return true
+    }
+    #endif
+
+    /// Copy a reviewed version without authorizing replacement or deletion.
+    func archive(_ path: String, from expected: URL?, to destination: URL,
+                 captured: Set<String> = []) throws -> URL? {
+        guard let expected else {
+            guard try holds(nil, at: path) else { throw WorkspaceError.conflict([path]) }
+            return nil
+        }
+        if captured.contains(destination.lastPathComponent) { return destination }
+        try workspaceIO { try root.saveOriginal(path, expected: expected, to: destination, checkPermissions: true) }
+        return destination
+    }
+
     /// Capture the on-disk original and the exact replacement before exposing a recovery record.
     func snapshot(_ edits: [Edit], inside folder: URL, preserveUnchangedPermissions: Bool,
-                  preserveReplacementMetadata: Bool = false) throws -> [Edit] {
+                  preserveReplacementMetadata: Bool = false, captured: Set<String> = []) throws -> [Edit] {
         try preflight(edits)
         return try edits.enumerated().map { index, edit in
             var before: URL?
             if let expected = edit.before {
                 let saved = folder.appendingPathComponent("before-\(index)")
                 try workspaceIO {
+                    if captured.contains(saved.lastPathComponent) { return }
                     #if os(Windows)
                     let capture = (preserveUnchangedPermissions && !edit.previouslyAdded) || edit.addedDownload != nil
                     try root.saveOriginal(edit.path, expected: expected, to: saved, checkPermissions: edit.checkPermissions,
@@ -225,6 +256,7 @@ final class WorkspaceDirectory {
             if let replacement = edit.after {
                 let saved = folder.appendingPathComponent("after-\(index)")
                 try workspaceIO {
+                    if captured.contains(saved.lastPathComponent) { return }
                     #if os(Windows)
                     // Rebasing an internal task needs the exact reviewed file, including download metadata.
                     let restore = preserveReplacementMetadata || (!preserveUnchangedPermissions && edit.before == nil)

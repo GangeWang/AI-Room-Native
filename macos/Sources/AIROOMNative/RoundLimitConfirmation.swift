@@ -9,24 +9,35 @@ final class RoundLimitConfirmation: NSObject {
     let selectAllButton: NSButton
     let backup = NSTextView.scrollableTextView()
     private let count = NSTextField(labelWithString: "")
-    private let uncertain: Bool
+    private let primary, secondary: RoundLimitReview.Action?
 
     init(_ panel: RoundLimitPresentation.Panel, language: InterfaceLanguage) {
-        uncertain = panel.uncertain
-        table = RoundLimitTable(panel.choices, allowsReduction: !panel.uncertain)
+        if panel.conflicted == true {
+            primary = panel.canUseRound == true ? .useRound : nil
+            secondary = panel.secondary == nil ? nil : .useProposal
+        } else {
+            primary = panel.uncertain ? .keep : .reduce
+            secondary = panel.uncertain ? .withdraw : nil
+        }
+        let allowsReduction = primary == .reduce
+        table = RoundLimitTable(panel.choices, allowsReduction: allowsReduction)
         selectAllButton = NSButton(checkboxWithTitle: StudioI18n.t("全選", "Select All", language), target: nil, action: nil)
         super.init()
         alert.alertStyle = .warning
         alert.messageText = panel.title
         alert.informativeText = panel.message
         let cancel = alert.addButton(withTitle: panel.cancel)
-        alert.addButton(withTitle: panel.primary).isEnabled = uncertain
+        alert.addButton(withTitle: panel.primary).isEnabled = primary != nil && !allowsReduction
         if let secondary = panel.secondary { alert.addButton(withTitle: secondary) }
+        // Start on Cancel and keep Escape available. A repeating Return
+        // from the editor must never authorize a choice.
         alert.window.defaultButtonCell = nil
         cancel.keyEquivalent = "\u{1b}"
 
-        let width: CGFloat = 440
-        let list = RoundLimitScrollView(frame: NSRect(x: 0, y: 0, width: width, height: 214))
+        // Leave room for the longer explanation and three version labels.
+        let width: CGFloat = panel.conflicted == true ? 540 : 440
+        let listHeight: CGFloat = panel.conflicted == true ? 142 : 214
+        let list = RoundLimitScrollView(frame: NSRect(x: 0, y: 0, width: width, height: listHeight))
         list.hasVerticalScroller = true
         list.hasHorizontalScroller = true
         list.autohidesScrollers = true
@@ -34,7 +45,7 @@ final class RoundLimitConfirmation: NSObject {
         list.documentView = table
         table.sizeToFitContent(minimumWidth: list.contentSize.width)
 
-        let top = list.frame.maxY + (uncertain ? 6 : 32)
+        let top = list.frame.maxY + (allowsReduction ? 32 : 6)
         let accessory = NSView(frame: NSRect(x: 0, y: 0, width: width, height: top + 54))
         backup.frame = NSRect(x: 0, y: top, width: width, height: 54)
         backup.drawsBackground = false
@@ -49,7 +60,7 @@ final class RoundLimitConfirmation: NSObject {
         }
         accessory.addSubview(backup)
         accessory.addSubview(list)
-        if !uncertain {
+        if allowsReduction {
             selectAllButton.allowsMixedState = true
             selectAllButton.isEnabled = !panel.choices.isEmpty
             selectAllButton.target = self
@@ -81,9 +92,9 @@ final class RoundLimitConfirmation: NSObject {
     }
 
     func answer(_ response: NSApplication.ModalResponse) -> (RoundLimitReview.Action, [Int])? {
-        if response == .alertThirdButtonReturn, uncertain { return (.withdraw, []) }
-        guard response == .alertSecondButtonReturn else { return nil }
-        if uncertain { return (.keep, []) }
+        if response == .alertThirdButtonReturn, let secondary { return (secondary, []) }
+        guard response == .alertSecondButtonReturn, let primary else { return nil }
+        if primary != .reduce { return (primary, []) }
         let selected = table.checkedRows
         return selected.isEmpty ? nil : (.reduce, Array(selected))
     }
