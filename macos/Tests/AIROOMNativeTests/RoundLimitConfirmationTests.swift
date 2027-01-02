@@ -25,7 +25,11 @@ final class RoundLimitConfirmationTests: XCTestCase {
         for name in ["a", "b", "c"] { try Data(name.utf8).write(to: work.appendingPathComponent(name)) }
         let recovery = ProjectLimitRecovery(flow: flow, workspace: ws, root: root)
         let review = try XCTUnwrap(recovery.review())
-        let ui = RoundLimitConfirmation(RoundLimitPresentation(language: .english).panel(review), language: .english)
+        let panel = RoundLimitPresentation(language: .english).panel(review)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(panel)) as? [String: Any])
+        XCTAssertNil(wire["conflicted"])
+        XCTAssertNil(wire["canUseRound"])
+        let ui = RoundLimitConfirmation(panel, language: .english)
         XCTAssertEqual(ui.alert.messageText, "Reduce this round’s working copy")
         XCTAssertNil(ui.alert.window.defaultButtonCell)
         XCTAssertEqual(ui.alert.buttons[0].keyEquivalent, "\u{1b}")
@@ -47,6 +51,116 @@ final class RoundLimitConfirmationTests: XCTestCase {
         try recovery.resolve(review, action: selection.0, indices: selection.1)
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: work.path).sorted(), ["a", "c"])
         XCTAssertTrue(try fm.contentsOfDirectory(atPath: owner.path).isEmpty)
+    }
+
+    /// The two copies each fit. Merging the pending additions would exceed
+    /// three files. Replacing a proposed deletion would also overfill the draft.
+    private func conflict(at root: URL, deleting: Bool = false) throws
+        -> (recovery: ProjectLimitRecovery, live: URL, proposal: URL) {
+        let fm = FileManager.default
+        let owner = root.appendingPathComponent("owner")
+        try fm.createDirectory(at: owner, withIntermediateDirectories: true)
+        let path = "變更.txt"
+        try Data("A".utf8).write(to: owner.appendingPathComponent(path))
+        let rounds = try WorkspaceStaging(storage: root.appendingPathComponent("rounds"), maximumFiles: 3)
+        let tasks = try WorkspaceStaging(storage: root.appendingPathComponent("tasks"), maximumFiles: 3)
+        let ws = ProjectWorkspace(rounds: rounds, tasks: tasks)
+        var flow = ProjectFlow(title: "test", folder: owner.path, members: [.codex])
+        flow.step = .executing
+        var round = FlowRound(key: "r", title: "round", goal: "edit")
+        round.status = .executing
+        var task = FlowTask(key: "t", roundKey: round.key, title: "task", member: .codex, goal: "edit")
+        task.status = .running
+        flow.plan = FlowPlan(objective: "test", scope: "", deliverables: [], acceptance: [], rounds: [round], tasks: [task])
+        let work = try ws.roundFolder(round.id, original: owner.path)
+        let draft = try ws.taskFolder(task.id, round: round.id)
+        let live = work.appendingPathComponent(path), proposal = draft.appendingPathComponent(path)
+        try Data("CCC".utf8).write(to: live)
+        if deleting {
+            try fm.removeItem(at: proposal)
+            try Data().write(to: draft.appendingPathComponent("extra"))
+        } else {
+            try Data("BB".utf8).write(to: proposal)
+        }
+        for copy in [work, draft] { try Data().write(to: copy.appendingPathComponent("same")) }
+        try Data().write(to: work.appendingPathComponent("sibling"))
+        try Data().write(to: draft.appendingPathComponent("pending"))
+        try Data().write(to: tasks.stageDirectory(task.id).appendingPathComponent("write-back.json"))
+        return (ProjectLimitRecovery(flow: flow, workspace: ws, root: root), live, proposal)
+    }
+
+    func testConflictShowsThreeVersionsAndOnlyAcceptsExplicitGroupChoices() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let data = try conflict(at: root)
+        let review = try XCTUnwrap(data.recovery.review())
+        let panel = RoundLimitPresentation(language: .zhTW).panel(review)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(panel)) as? [String: Any])
+        XCTAssertEqual(wire["conflicted"] as? Bool, true)
+        XCTAssertEqual(wire["canUseRound"] as? Bool, true)
+        XCTAssertTrue(panel.uncertain)
+        XCTAssertEqual(panel.choices, [
+            "[本輪與提案相同] \"same\"   本輪 0 B   任務起點 無   提案 0 B",
+            "[衝突] \"變更.txt\"   本輪 3 B   任務起點 1 B   提案 2 B"
+        ])
+        let ui = RoundLimitConfirmation(panel, language: .zhTW)
+        ui.alert.layout()
+        ui.alert.window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(ui.alert.buttons.map(\.title), ["取消", "以本輪版本續做", "以提案版本續做"])
+        XCTAssertTrue(ui.alert.buttons.allSatisfy(\.isEnabled))
+        XCTAssertNil(ui.alert.window.defaultButtonCell)
+        XCTAssertTrue(ui.alert.window.initialFirstResponder === ui.alert.buttons[0])
+        XCTAssertEqual(ui.alert.buttons[0].keyEquivalent, "\u{1b}")
+        XCTAssertTrue(ui.alert.informativeText.contains("files.json"))
+        XCTAssertTrue(ui.alert.informativeText.contains("驗收前不會修改原專案"))
+        XCTAssertTrue(ui.alert.informativeText.contains("等成員再合入"))
+        XCTAssertEqual((ui.backup.documentView as? NSTextView)?.string, review.backup.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: review.backup.appendingPathComponent("files.json").path))
+        XCTAssertNil(ui.selectAllButton.superview)
+        XCTAssertFalse(ui.table.allowsMultipleSelection)
+        XCTAssertNil(try visibleCell(1, in: ui).box.superview)
+        XCTAssertNil(ui.answer(.alertFirstButtonReturn))
+        XCTAssertNil(ui.answer(.abort))
+        let round = try XCTUnwrap(ui.answer(.alertSecondButtonReturn))
+        let proposal = try XCTUnwrap(ui.answer(.alertThirdButtonReturn))
+        XCTAssertEqual(round.0, .useRound)
+        XCTAssertEqual(proposal.0, .useProposal)
+        XCTAssertEqual(round.1, [])
+        XCTAssertEqual(proposal.1, [])
+        // A same-length change after opening the panel invalidates both answers.
+        try Data("DD".utf8).write(to: data.proposal)
+        XCTAssertThrowsError(try data.recovery.resolve(review, action: round.0, indices: round.1))
+        XCTAssertThrowsError(try data.recovery.resolve(review, action: proposal.0, indices: proposal.1))
+        XCTAssertEqual(try Data(contentsOf: data.live), Data("CCC".utf8))
+        XCTAssertEqual(try Data(contentsOf: data.proposal), Data("DD".utf8))
+    }
+
+    func testOverfullDraftDisablesTheRoundButStillAllowsTheProposedDeletion() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let data = try conflict(at: root, deleting: true)
+        let review = try XCTUnwrap(data.recovery.review())
+        let panel = RoundLimitPresentation(language: .english).panel(review)
+        XCTAssertEqual(panel.canUseRound, false)
+        XCTAssertEqual(panel.choices, [
+            "[Round matches proposal] \"same\"   Round 0 B   Task start absent   Proposal 0 B",
+            "[Conflict] \"變更.txt\"   Round 3 B   Task start 1 B   Proposal absent"
+        ])
+        XCTAssertTrue(panel.message.contains("would exceed the task limit"))
+        XCTAssertTrue(panel.message.contains("stays in the backup"))
+        XCTAssertTrue(panel.message.contains("still use the proposal"))
+        XCTAssertTrue(panel.message.contains("unmerged drafts"))
+        let ui = RoundLimitConfirmation(panel, language: .english)
+        XCTAssertEqual(ui.alert.buttons.map(\.title), ["Cancel", "Use round version", "Use proposal"])
+        XCTAssertFalse(ui.alert.buttons[1].isEnabled)
+        XCTAssertTrue(ui.alert.buttons[2].isEnabled)
+        XCTAssertNil(ui.answer(.alertSecondButtonReturn))
+        let proposal = try XCTUnwrap(ui.answer(.alertThirdButtonReturn))
+        XCTAssertEqual(proposal.0, .useProposal)
+        XCTAssertEqual(proposal.1, [])
+        try data.recovery.resolve(review, action: proposal.0, indices: proposal.1)
+        XCTAssertEqual(try Data(contentsOf: data.live), Data("CCC".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: data.proposal.path))
     }
 
     private func sample(count: Int, uncertain: Bool = false, long: String = "") -> RoundLimitConfirmation {

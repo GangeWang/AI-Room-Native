@@ -26,6 +26,7 @@
     <Compile Include="..\AIROOMDesktop\Shell\SidebarAvatars.cs" Link="SidebarAvatars.cs" />
     <Compile Include="..\AIROOMDesktop\Controls\RoundtableDrafts.cs" Link="RoundtableDrafts.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectDraftBook.cs" Link="ProjectDraftBook.cs" />
+    <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectDeletionReview.cs" Link="ProjectDeletionReview.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\RoundReopening.cs" Link="RoundReopening.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\RoundLimit.cs" Link="RoundLimit.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Projects\PlanRequest.cs" Link="PlanRequest.cs" />

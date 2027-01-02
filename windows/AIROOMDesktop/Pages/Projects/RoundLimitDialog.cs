@@ -1,3 +1,4 @@
+using AIROOM.Desktop.Backend;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -11,13 +12,13 @@ internal static class RoundLimitDialog
             && state.Project is { CanContinue: true, Step: "executing" } opened && opened.Id == id;
         return state.Limit.Run(Current,
             () => state.Ask<RoundLimit.Prompt>("reviewLimit", project => new { project }),
-            panel => Choose(panel, root),
+            panel => Choose(panel, root, Current),
             (number, choice) => state.Do("resolveLimit", project => new { project, number, action = choice.Action, indices = choice.Indices }),
             number => state.Station.Do("projects.cancelLimit", new { number }),
             () => state.Do("resume"));
     }
 
-    static async Task<RoundLimit.Selection?> Choose(RoundLimit.Panel panel, XamlRoot root)
+    static async Task<RoundLimit.Selection?> Choose(RoundLimit.Panel panel, XamlRoot root, Func<bool> current)
     {
         var body = new StackPanel { Spacing = 8 };
         body.Children.Add(new TextBlock { Text = panel.Message, TextWrapping = TextWrapping.Wrap });
@@ -33,21 +34,23 @@ internal static class RoundLimitDialog
         body.Children.Add(files);
         var dialog = new ContentDialog
         {
-            XamlRoot = root, Title = panel.Title,
+            Title = panel.Title,
             Content = new ScrollViewer { Content = body, MaxHeight = 420 },
-            PrimaryButtonText = panel.Primary,
+            PrimaryButtonText = panel.PrimaryLabel,
             SecondaryButtonText = panel.Secondary ?? "",
             CloseButtonText = panel.Cancel,
             DefaultButton = ContentDialogButton.Close,
-            IsPrimaryButtonEnabled = panel.Uncertain
+            IsPrimaryButtonEnabled = panel.WholePrimary is not null,
+            IsSecondaryButtonEnabled = panel.WholeSecondary is not null
         };
-        files.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = panel.Uncertain || files.SelectedItems.Count > 0;
-        var result = await dialog.ShowAsync();
+        if (!panel.Uncertain)
+            files.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = files.SelectedItems.Count > 0;
+        var result = await Dialogs.Show(dialog, root, current);
         if (result == ContentDialogResult.Primary)
         {
-            if (panel.Uncertain) return new("keep", []);
+            if (panel.Uncertain) return panel.WholePrimary;
             return new("reduce", files.SelectedItems.Cast<string>().Select(item => Array.IndexOf(panel.Choices, item)).ToArray());
         }
-        return result == ContentDialogResult.Secondary && panel.Uncertain ? new("withdraw", []) : null;
+        return result == ContentDialogResult.Secondary ? panel.WholeSecondary : null;
     }
 }

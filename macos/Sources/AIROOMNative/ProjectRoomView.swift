@@ -12,7 +12,6 @@ struct ProjectRoomView: View {
     var initialProjectID: UUID? = nil
     @State private var creating = false
     @State private var showingLegacy = false
-    @State private var confirmDelete: UUID?
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     private var selected: ProjectFlow? {
@@ -52,8 +51,10 @@ struct ProjectRoomView: View {
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
-                                Button(t("刪除專案紀錄", "Delete project record"), role: .destructive) { confirmDelete = flow.id }
-                                    .disabled(!store.canDeleteFlow(flow.id))
+                                Button(t("刪除專案紀錄", "Delete project record"), role: .destructive) {
+                                    ProjectDeletionConfirmation.request(flow, in: store)
+                                }
+                                .disabled(!store.canDeleteFlow(flow.id))
                             }
                         }
                     }
@@ -91,11 +92,6 @@ struct ProjectRoomView: View {
             .frame(minWidth: 960, idealWidth: 960, maxWidth: .infinity,
                    minHeight: 640, idealHeight: 680, maxHeight: .infinity)
             .background(StudioTheme.background(scheme))
-        }
-        .confirmationDialog(t("刪除這個專案的紀錄？副本會移到垃圾桶，原始資料夾不受影響。", "Delete this project's record? Its copies go to the Trash; the original folder is untouched."),
-                            isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
-            Button(t("刪除", "Delete"), role: .destructive) { if let id = confirmDelete { store.deleteFlow(id) } }
-                .disabled(!(confirmDelete.map { store.canDeleteFlow($0) } ?? false))
         }
     }
 }

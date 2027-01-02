@@ -6,7 +6,8 @@ struct TaskConflictBackup {
     let tasks: WorkspaceStaging
     let root: URL
 
-    func save(_ flow: ProjectFlow, round: UUID, task: UUID) throws -> URL {
+    func save(_ flow: ProjectFlow, round: UUID, task: UUID,
+              beforeCompletion: () throws -> Void = {}) throws -> URL {
         let parent = root.appendingPathComponent("round-recovery", isDirectory: true)
         let copies = tasks.copies
         guard !copies.overlaps(parent.resolvingSymlinksInPath(),
@@ -21,11 +22,9 @@ struct TaskConflictBackup {
         let edits = Set(draft.keys).union(changed).sorted().map { path in
             WorkspaceDirectory.Edit(path: path, before: draft[path], after: changed.contains(path) ? start[path] : nil)
         }
-        let saved = try RoundFileArchive.retainedTask(in: parent, project: flow.id, round: round, task: task,
-                                                      edits: edits, copies: copies)
-            ?? RoundFileArchive(location: parent.appendingPathComponent(UUID().uuidString, isDirectory: true),
-                                project: flow.id, round: round, task: task, work: work, edits: edits,
-                                copies: copies, preserveReplacementMetadata: true)
+        let saved = try RoundFileArchive(location: parent.appendingPathComponent(UUID().uuidString, isDirectory: true),
+                                         project: flow.id, round: round, task: task, work: work, edits: edits,
+                                         copies: copies, preserveReplacementMetadata: true, beforeCompletion: beforeCompletion)
         guard try tasks.inventory(work) == draft else { throw WorkspaceError.invalidPhase }
         try saved.check(in: WorkspaceDirectory(work, copies: copies))
         return saved.folder

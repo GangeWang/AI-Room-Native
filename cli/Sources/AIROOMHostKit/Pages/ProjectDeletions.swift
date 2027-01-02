@@ -1,4 +1,5 @@
 import AIROOMCore
+import AIROOMWording
 import Foundation
 
 /// Deleting a project, and deletions that were cut off between saving and moving the copies away.
@@ -34,9 +35,16 @@ final class ProjectDeletions {
     var problem: String? { _ = look(); return found?.problem }
 
     func add(to commands: HostCommands, changed: @escaping () -> Void) {
+        // Inspect only the project the owner asked to delete. Cancellation
+        // needs no host call and opening the project list needs no scan.
+        commands.onAsk("projects.deletionNotice") { [self] (with: Which) in
+            let flow = try idleForDeletion(with.project)
+            try door.requireClearWrite(flow.id)
+            let backups = host.projectFlow.retainedBackups(flow.id)
+            return ProjectDeletionPresentation(language: door.words.language).notice(backups)
+        }
         commands.on("projects.delete") { [self] (with: Which) in
-            let flow = try door.idle(with.project)
-            guard host.projectFlow.canDelete else { throw HostError("notSaving", door.words.project(.storageUnavailable)) }
+            let flow = try idleForDeletion(with.project)
             var isDone = false
             defer { found = nil; changed() }
             try door.requireClearWrite(flow.id)
@@ -62,6 +70,12 @@ final class ProjectDeletions {
             do { try host.projectFlow.dismissInterruptedProject(item) }
             catch { throw HostError("failed", door.words.projectDismissal(error)) }
         }
+    }
+
+    private func idleForDeletion(_ id: UUID) throws -> ProjectFlow {
+        let flow = try door.idle(id)
+        guard host.projectFlow.canDelete else { throw HostError("notSaving", door.words.project(.storageUnavailable)) }
+        return flow
     }
 
     private func free() throws {
