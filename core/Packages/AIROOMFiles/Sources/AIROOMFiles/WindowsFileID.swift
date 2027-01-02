@@ -5,7 +5,7 @@ import WinSDK
 
 /// FILE_ID_INFO contains a 64-bit volume serial and 16 opaque ID bytes.
 /// Keep both halves, including a zero upper half on a volume of unknown type.
-struct WindowsFileID: Hashable {
+struct WindowsFileID: Hashable, Codable {
     let volume: UInt64
     let low: UInt64
     let high: UInt64

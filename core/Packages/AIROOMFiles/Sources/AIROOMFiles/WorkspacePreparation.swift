@@ -23,6 +23,7 @@ public final class WorkspacePreparation {
 
     let directory: URL
     let identity: TransactionFiles.Entry
+    let originals: OriginalRetention
     private let id: UUID
     private let destinations: [String: String]
     private let files: TransactionFiles
@@ -30,8 +31,11 @@ public final class WorkspacePreparation {
     private let receipt: URL
     private var preserved: URL { directory.appendingPathComponent("preserved.json") }
 
+    public typealias StreamDigest = (_ read: (_ consume: (Data) -> Void) throws -> Void) throws -> Data
+
     public init(directory: URL, transaction: UUID, destinations: [String: String],
-                files: TransactionFiles = TransactionFiles(), onCreate: ((String) throws -> Void)? = nil) throws {
+                files: TransactionFiles = TransactionFiles(), digest: StreamDigest? = nil,
+                onCreate: ((String) throws -> Void)? = nil) throws {
         guard directory.lastPathComponent == "transaction-\(transaction.uuidString)",
               let entry = try files.entry(at: directory), entry.kind == .directory else {
             throw WorkspaceFileError.unsafeFile(directory.path)
@@ -41,6 +45,8 @@ public final class WorkspacePreparation {
         self.id = transaction
         self.destinations = destinations
         self.files = files
+        self.originals = OriginalRetention(directory: directory, identity: entry, transaction: transaction,
+                                          destinations: destinations, files: files, digest: digest)
         self.onCreate = onCreate
         let standard = directory.appendingPathComponent("preparing.json")
         #if os(macOS)
@@ -106,6 +112,20 @@ public final class WorkspacePreparation {
 
     public func validateReceipt() throws {
         _ = try pending()
+        #if os(Windows)
+        _ = try originals.pending()
+        #endif
+    }
+
+    /// Never archive the last record of an unresolved original, including
+    /// when a damaged snapshot prevents automatic recovery.
+    public static func requireNoOriginals(in directory: URL, files: TransactionFiles = TransactionFiles()) throws {
+        try OriginalRetention.requireClear(in: directory, files: files)
+    }
+
+    public func requireNoOriginals() throws {
+        guard try files.entry(at: directory) == identity else { throw WorkspaceFileError.unsafeFile(directory.path) }
+        try Self.requireNoOriginals(in: directory, files: files)
     }
 
     func pending() throws -> (receipt: Receipt, path: String, source: URL)? {

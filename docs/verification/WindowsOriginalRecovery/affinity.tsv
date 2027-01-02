@@ -1,0 +1,13 @@
+step	job_mask	logical_pairs	child_samples	exit
+checkdocs535	255	0/1 2/3 4/5 6/7	1	0
+descriptor535	255	0/1 2/3 4/5 6/7	1	0
+descriptorctl	255	0/1 2/3 4/5 6/7	1	0
+descriptorhidden	255	0/1 2/3 4/5 6/7	1	0
+job-focus1	255	0/1 2/3 4/5 6/7	814	1
+job-focus2	255	0/1 2/3 4/5 6/7	96	1
+job-focus3	255	0/1 2/3 4/5 6/7	194	1
+job-focus4	255	0/1 2/3 4/5 6/7	163	0
+job-native1	255	0/1 2/3 4/5 6/7	202	0
+job-replay1	255	0/1 2/3 4/5 6/7	238	0
+seed6	255	0/1 2/3 4/5 6/7	70	0
+tree535	255	0/1 2/3 4/5 6/7	43	0

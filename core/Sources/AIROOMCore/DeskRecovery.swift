@@ -184,6 +184,11 @@ final class DeskRecovery {
             guard try journalSnapshot(journal).revision == revision else { throw WorkspaceError.recoveryRequired(journal.path) }
             return try trash(item)
         }
+        #if os(Windows)
+        if let record = try? JSONDecoder().decode(Record.self, from: snapshot.data) {
+            try workspaceIO { try WorkspacePreparation.requireNoOriginals(in: transactionFolder(record.id, beside: journal)) }
+        }
+        #endif
         if let incompleteStage, incompleteStage.path == directory.path {
             return moveToTrash([incompleteStage], copies: copies, trash: trashConfirmed)
         }
@@ -335,21 +340,26 @@ final class DeskRecovery {
         if !record.rolledBack {
             try verifyTransaction(record)
             let destination = try WorkspaceDirectory(folder, copies: copies)
-            let edits = try destination.recoveryEdits(fileEdits(record, transaction))
+            let preparation = try preparation(for: record)
+            let returning = try destination.restorableOriginals(preparation)
+            let edits = try destination.recoveryEdits(fileEdits(record, transaction).filter { !returning.contains($0.path) })
             let snapshots = try snapshotsToRestore(record, transaction)
             if let revision, try Self.journalSnapshot(journal).revision != revision {
                 throw WorkspaceError.recoveryRequired(journal.path)
             }
             // The current file may not have changed yet. An interrupted
             // preparation is still ours even when no reverse edits are needed.
-            let preparation = try preparation(for: record)
-            try destination.recoverPreparation(preparation)
+            let restored = try destination.recoverPreparation(preparation, restoring: true)
+            guard restored == returning else { throw WorkspaceError.recoveryRequired(journal.path) }
             kept = try preparation?.retainedPaths(in: folder) ?? []
             try destination.recover(edits, preparation: preparation)
             try restoreSnapshots(snapshots, in: transaction)
             record.rolledBack = true
             try copies.snapshots.write(JSONEncoder().encode(record), to: journal, atomic: true)
         }
+        #if os(Windows)
+        try workspaceIO { try WorkspacePreparation.requireNoOriginals(in: transaction) }
+        #endif
         if record.legacyCleanup == true {
             let directory = journal.deletingLastPathComponent()
             return Self.moveToTrash([directory.appendingPathComponent("baseline-previous"),
@@ -403,6 +413,9 @@ final class DeskRecovery {
     /// writes of a rollback. Older journals never authorize removing a sibling.
     private func preparation(for record: Record) throws -> WorkspacePreparation? {
         guard record.tracksPreparation == true, record.digests != nil else {
+            #if os(Windows)
+            try workspaceIO { try WorkspacePreparation.requireNoOriginals(in: transactionFolder(record.id)) }
+            #endif
             // A pre-digest journal can still restore its originals, but never
             // use an unverified sidecar to authorize removing another file.
             if record.tracksPreparation == true,
@@ -417,7 +430,12 @@ final class DeskRecovery {
             if edit.after { paths["after-\(index)"] = edit.path }
         }
         return try workspaceIO {
-            try WorkspacePreparation(directory: transactionFolder(record.id), transaction: record.id, destinations: paths, onCreate: onCreate)
+            try WorkspacePreparation(directory: transactionFolder(record.id), transaction: record.id, destinations: paths,
+                                     digest: { read in
+                                         let stream = ContentHash.sha256Stream()
+                                         try read(stream.update)
+                                         return stream.finalize()
+                                     }, onCreate: onCreate)
         }
     }
 

@@ -9,7 +9,7 @@ public final class WorkspaceRoot {
     private let root: URL
     private let directories: [Handle]
 
-    private final class Handle {
+    final class Handle {
         let value: HANDLE
         private var closed = false
         init(_ value: HANDLE) { self.value = value }
@@ -78,12 +78,12 @@ public final class WorkspaceRoot {
 
     private static func failure(_ code: DWORD) -> NSError { WindowsFileCalls.failure(code) }
 
-    private static func native(_ url: URL) throws -> String {
+    static func native(_ url: URL) throws -> String {
         guard let native = try WindowsLandingPath.extended(url) else { throw WorkspaceFileError.unsafeFile(url.path) }
         return native
     }
 
-    private static func open(_ url: URL, directory: Bool = false, removing: Bool = false) throws -> Handle? {
+    static func open(_ url: URL, directory: Bool = false, removing: Bool = false, restoringDate: Bool = false) throws -> Handle? {
         return try native(url).withCString(encodedAs: UTF16.self) { name in
             let flags = DWORD(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
             // FILE_READ_ATTRIBUTES alone does not participate in rename exclusion.
@@ -92,7 +92,8 @@ public final class WorkspaceRoot {
                 access = DWORD(GENERIC_READ) | DWORD(DELETE)
                 share = 0
             } else {
-                access = directory ? DWORD(FILE_LIST_DIRECTORY) | DWORD(FILE_READ_ATTRIBUTES) : DWORD(GENERIC_READ)
+                access = directory ? DWORD(FILE_LIST_DIRECTORY) | DWORD(FILE_READ_ATTRIBUTES)
+                    : DWORD(GENERIC_READ) | (restoringDate ? DWORD(FILE_WRITE_ATTRIBUTES) : 0)
                 share = directory ? DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE) : DWORD(FILE_SHARE_READ)
             }
             let raw = CreateFileW(name, access, share, nil, DWORD(OPEN_EXISTING), flags, nil)
@@ -113,7 +114,7 @@ public final class WorkspaceRoot {
         }
     }
 
-    private static func required(_ file: URL) throws -> Handle {
+    static func required(_ file: URL) throws -> Handle {
         guard let handle = try open(file) else { throw WorkspaceFileError.missing(file.path) }
         return handle
     }
@@ -153,7 +154,7 @@ public final class WorkspaceRoot {
         return bytes
     }
 
-    private static func same(_ a: Handle, _ b: Handle) throws -> Bool {
+    static func same(_ a: Handle, _ b: Handle) throws -> Bool {
         while true {
             let left = try chunk(a)
             guard try chunk(b) == left else { return false }
@@ -510,29 +511,6 @@ public final class WorkspaceRoot {
         }
     }
 
-    /// Only the content changes. The file keeps the owner's access rules, its
-    /// attributes and its creation date, so accepting or undoing a change never
-    /// alters who may open it, and there is nothing of that kind to compare.
-    private static func exchange(_ file: URL, for prepared: URL) throws {
-        // Without a second name Windows could lose the old file when it fails halfway.
-        let retained = file.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())")
-        try native(file).withCString(encodedAs: UTF16.self) { old in
-            try native(prepared).withCString(encodedAs: UTF16.self) { new in
-                try native(retained).withCString(encodedAs: UTF16.self) { kept in
-                    guard ReplaceFileW(old, new, kept, 0, nil, nil) else {
-                        let code = GetLastError()
-                        // The one failure that leaves the old file under its second name.
-                        if code == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2, !MoveFileExW(kept, old, 0) {
-                            throw WorkspaceFileError.recoveryRequired(retained.path)
-                        }
-                        throw failure(code)
-                    }
-                    DeleteFileW(kept)
-                }
-            }
-        }
-    }
-
     /// A deleted file has more than its default stream: access rules, alternate
     /// streams, attributes and timestamps. Keep the NTFS entry itself until the
     /// whole write has succeeded. Closing a handle alone never requests deletion.
@@ -543,16 +521,19 @@ public final class WorkspaceRoot {
             let revision: WindowsRemoval.Revision
             let originalAccess: WindowsUndoMetadata.Access?
             let pins: [Handle]
+            let record: OriginalRetention.Item?
         }
 
         private let owner: WorkspaceRoot
         private let journal: URL
+        private let ledger: OriginalRetention?
         private var staging: WorkspaceRoot?
         private var held: [Held] = []
 
-        public init(in owner: WorkspaceRoot, beside journal: URL) {
+        public init(in owner: WorkspaceRoot, beside journal: URL, preparation: WorkspacePreparation? = nil) {
             self.owner = owner
             self.journal = journal
+            ledger = preparation?.originals
         }
 
         public func hold(_ path: String, expected: URL, verifyingSnapshot: Bool = false) throws {
@@ -569,25 +550,32 @@ public final class WorkspaceRoot {
                 if verifyingSnapshot {
                     try WindowsUndoMetadata.verify(file.value, at: original, against: snapshot.value, at: expected)
                 }
-                let name = ".airoom-retained-\(UUID())"
-                var retained = storage.root.appendingPathComponent(name, isDirectory: false)
+                let record = try ledger?.begin(WindowsOriginals.proof(file.value, at: original, digest: ledger?.digest),
+                                               path: path, snapshot: expected)
+                let name = record?.receipt.name ?? ".airoom-retained-\(UUID())"
+                let location = record?.receipt.besideTarget == true ? original.deletingLastPathComponent() : storage.root
+                var retained = location.appendingPathComponent(name, isDirectory: false)
                 do { try WindowsRemoval.move(file.value, to: retained) }
-                catch let error as NSError where error.domain == "Win32" && error.code == Int(ERROR_NOT_SAME_DEVICE) {
+                catch let error as NSError where record == nil && error.domain == "Win32" && error.code == Int(ERROR_NOT_SAME_DEVICE) {
                     // Keep the exact same entry on its own volume. The worktree
                     // already ignores private .airoom-UUID temporary files.
                     // Never identify a retained original by its name alone.
                     retained = original.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())", isDirectory: false)
                     try WindowsRemoval.move(file.value, to: retained)
+                } catch {
+                    if let record { try ledger?.finish(record) }
+                    throw error
                 }
                 let revision: WindowsRemoval.Revision
                 do { revision = try WindowsRemoval.Revision(file.value) }
                 catch {
                     do { try WindowsRemoval.move(file.value, to: original) }
                     catch { throw WorkspaceFileError.recoveryRequired(retained.path) }
+                    if let record { try ledger?.finish(record) }
                     throw error
                 }
                 return Held(file: file, expected: snapshot, original: original, retained: retained, snapshot: expected, revision: revision,
-                            originalAccess: access, pins: pins)
+                            originalAccess: access, pins: pins, record: record)
             }
             guard let item else { throw WorkspaceFileError.conflict([path]) }
             held.append(item)
@@ -610,6 +598,12 @@ public final class WorkspaceRoot {
                           try WindowsRemoval.Revision(item.file.value) == item.revision else {
                         throw WorkspaceFileError.conflict([item.original.path])
                     }
+                    if let record = item.record {
+                        try ledger?.requireActive(record)
+                        guard try WindowsOriginals.proof(item.file.value, at: item.retained, digest: ledger?.digest) == record.receipt.original else {
+                            throw WorkspaceFileError.recoveryRequired(item.retained.path)
+                        }
+                    }
                     if removing {
                         if let access = item.originalAccess {
                             try WindowsUndoMetadata.verify(item.file.value, at: item.retained,
@@ -619,6 +613,7 @@ public final class WorkspaceRoot {
                     } else {
                         try WindowsRemoval.move(item.file.value, to: item.original)
                     }
+                    if let record = item.record { try ledger?.finish(record) }
                 } catch {
                     // A newer file at the old name stays there. Give the owner
                     // the exact place of every original that could not go back.
@@ -655,6 +650,24 @@ public final class WorkspaceRoot {
             try Self.removalCandidate($0, path: path, expected: frozen, frozen: frozen != nil)
         }
         if checked == nil { throw WorkspaceFileError.conflict([path]) }
+    }
+
+    /// Reopen only the recorded entries with their real target parents pinned.
+    public func settleOriginals(_ preparation: WorkspacePreparation, restoring: Bool, checking: Bool = false) throws -> Set<String> {
+        let ledger = preparation.originals
+        var restored = Set<String>()
+        let pending = try ledger.pending()
+        guard !pending.isEmpty else { return restored }
+        let storage = try WorkspaceRoot(ledger.directory)
+        try withExtendedLifetime(storage) {
+            for item in pending {
+                guard let moved = try withParent(item.path, create: false, { target in
+                    try WindowsOriginals.settle(item, target: target, ledger: ledger, restoring: restoring, checking: checking)
+                }) else { throw WorkspaceFileError.recoveryRequired(item.location(for: root.appendingPathComponent(item.path)).path) }
+                if moved { restored.insert(item.path) }
+            }
+        }
+        return restored
     }
 
     /// Keep the target directory pinned and remove only the exact regular
@@ -724,8 +737,10 @@ public final class WorkspaceRoot {
                     }
                     prepared = true
                     guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
-                    if expected == nil { try Self.install(temporary, as: file, path) }
-                    else { try Self.exchange(file, for: temporary) }
+                    if let expected {
+                        try WindowsOriginals.exchange(file, for: temporary, expected: expected, replacement: replacement,
+                                                      path: path, preparation: preparation)
+                    } else { try Self.install(temporary, as: file, path) }
                 } catch {
                     if let preparation {
                         if registered { try recoverPreparation(preparation) }
