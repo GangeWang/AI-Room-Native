@@ -405,7 +405,8 @@ final class WorkstationHostTests: XCTestCase {
         var attempts = 0
         private let key = BackupTestProtector()
         func seal(_ plaintext: Data) throws -> Data {
-            attempts += 1
+            // Count account writes independently of private staging receipts.
+            if (try? JSONDecoder().decode(SavedState.self, from: plaintext)) != nil { attempts += 1 }
             if refusesWrite { throw CocoaError(.fileWriteNoPermission) }
             return try key.seal(plaintext)
         }

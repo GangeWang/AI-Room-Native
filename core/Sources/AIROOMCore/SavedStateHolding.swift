@@ -11,7 +11,7 @@ public protocol SavedStateHolding: AnyObject {
     var canEdit: Bool { get }
     /// The sealed store attachments live in, when there is one.
     var persistence: LocalStateStore? { get }
-    /// Saves `archive` now, reporting a failure to the owner.
+    /// Requests a save of this snapshot in order, reporting failures to the owner.
     func persist()
     /// Saves like `persist()` and tells whether this very save is known to be written. Only then may something go
     /// that the state saved before it still refers to.

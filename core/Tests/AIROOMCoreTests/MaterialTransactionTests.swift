@@ -74,6 +74,7 @@ final class MaterialTransactionTests: XCTestCase {
         })
         XCTAssertThrowsError(try blocked.recover()) { error in
             let remaining = (error as? AttachmentRollbackError)?.remaining
+            XCTAssertEqual((error as? AttachmentRollbackError)?.blockedPaths, [])
             XCTAssertEqual(remaining?.count, 1)
             XCTAssertTrue(remaining?.first?.contains(self.first.uuidString) == true)
         }

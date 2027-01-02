@@ -1,4 +1,4 @@
-import AIROOMCore
+@testable import AIROOMCore
 @testable import AIROOMHostKit
 import AIROOMIdentity
 import Foundation
@@ -172,7 +172,7 @@ final class HostSessionTests: XCTestCase {
             try call(4, "commandRooms.send", ["room": room.id.uuidString, "text": "queue-1707"])
             // No pause for the ordinary save timer.
             if quit { XCTAssertFalse(try call(5, "quit", ["force": false])) }
-            else { session.clientLeft() }
+            else { await session.clientLeft() }
             let saved = try XCTUnwrap(store().load().commandRooms.rooms.first)
             XCTAssertEqual(saved.budget.limit, 10)
             XCTAssertEqual(saved.entries.last?.body, "queue-1707")
@@ -191,7 +191,106 @@ final class HostSessionTests: XCTestCase {
         try await start()
         try call(3, "desk.draft", ["agent": MemberID.claude.rawValue, "text": "第二次", "edit": 1])
         client.leave()
-        session.clientLeft()
+        await session.clientLeft()
         XCTAssertEqual(try store().load().conversations.first?.draft, "第二次")
+    }
+
+    private func holdLock(at location: URL? = nil, seconds: Int = 3) throws -> DispatchSemaphore {
+        let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let root = try location ?? store().root
+        DispatchQueue(label: "AIROOM busy host archive").async {
+            do {
+                try MaterialTransaction(root: root).locked {
+                    entered.signal()
+                    _ = release.wait(timeout: .now() + .seconds(seconds))
+                }
+            } catch { XCTFail("Lock failed: \(error)") }
+        }
+        guard entered.wait(timeout: .now() + 5) == .success else { throw CancellationError() }
+        return release
+    }
+
+    func testTwoSecondExportWaitStillLetsTheOwnerChangePagesAndStopAnActiveReply() async throws {
+        var initial = SampleTestCase.empty()
+        initial.conversations = [Conversation(agent: .claude)]
+        let bench = try await DeskBench(initial, exportCrypto: PlainExportCrypto())
+        defer { bench.close() }
+        try await bench.desk("draft", ["text": "開始", "edit": 1])
+        try await bench.desk("submit")
+        try await bench.wait("active request") { bench.runner.calls.count == 1 }
+        let file = bench.root.appendingPathComponent("queued.airoomexport")
+        let password = "synthetic-only"
+        let start = ContinuousClock.now
+        let release = try holdLock(at: bench.data, seconds: 2)
+        defer { release.signal() }
+        let export = Task { try await bench.call("settings.export", ["path": file.path, "password": password]) }
+        try await wait("export queued") { bench.host.writesPending }
+        try await bench.call("open", ["view": "settings", "key": ""])
+        try await bench.desk("stop")
+        try await bench.wait("stopped") { bench.list("messages").last?["state"] as? String == "failed" }
+        try await bench.desk("draft", ["text": "最新", "edit": 2])
+        try await bench.wait("draft") { bench.object("draft")["text"] as? String == "最新" }
+        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        let result = try await export.value
+        XCTAssertNotNil(result["words"])
+        XCTAssertGreaterThanOrEqual(start.duration(to: .now), .seconds(2))
+        let disk = try XCTUnwrap(bench.host.state.persistence)
+        let copy = try disk.openPortable(file, password: password)
+        XCTAssertEqual(copy.state.conversations.first?.draft, "")
+        try await bench.call("quit", ["force": false])
+        XCTAssertEqual(try disk.load().conversations.first?.draft, "最新")
+    }
+
+    func testAWaitingBackupLeavesDraftPageAndStopCallsAvailableAndDefersQuit() async throws {
+        _ = try saved(1)
+        try await start()
+        let release = try holdLock()
+        defer { release.signal() }
+        let start = ContinuousClock.now
+        try call(3, "settings.setOwnerName", ["value": "first"])
+        try call(4, "settings.backUp")
+        try call(5, "desk.draft", ["agent": MemberID.claude.rawValue, "text": "最後的草稿", "edit": 1])
+        try call(6, "open", ["view": "desk", "key": MemberID.claude.rawValue])
+        try call(7, "stopAll")
+        try call(8, "settings.setOwnerName", ["value": "last"])
+        XCTAssertTrue(try call(9, "quit", ["force": false]))
+        try await wait("editing and stop") { [3, 5, 6, 7, 8].allSatisfy { client.answer($0)?["ok"] != nil } }
+        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+        XCTAssertNil(client.answer(4))
+        XCTAssertNil(client.answer(9))
+        release.signal()
+        try await wait("backup and quit") { client.answer(4) != nil && client.answer(9) != nil }
+        XCTAssertNotNil((client.answer(4)?["ok"] as? [String: Any])?["words"])
+        let answer = try XCTUnwrap(client.answer(9)?["ok"] as? [String: Any])
+        XCTAssertNil(answer["reason"])
+        let disk = try store()
+        XCTAssertEqual(try disk.load().settings.userName, "last")
+        XCTAssertEqual(try disk.load().conversations.first?.draft, "最後的草稿")
+        let backup = try XCTUnwrap(disk.backups().first)
+        XCTAssertEqual(try disk.preview(backup.url).ownerName, "first")
+        await session.finishAfterEOF()
+    }
+
+    func testEOFWaitsForTheLastAcceptedDraftWhenTheArchiveIsBusy() async throws {
+        _ = try saved(1)
+        try await start()
+        let release = try holdLock(seconds: 9)
+        defer { release.signal() }
+        try call(3, "settings.setOwnerName", ["value": "queued"])
+        try call(4, "settings.backUp")
+        try call(5, "desk.draft", ["agent": MemberID.claude.rawValue, "text": "斷線前", "edit": 1])
+        var ended = false
+        let end = Task { await session.finishAfterEOF(); ended = true }
+        // Past the six-second visible timeout there is no owner to consent
+        // to abandoning the last edit. A manual copy gets no such extension.
+        try await Task.sleep(for: .milliseconds(6300))
+        XCTAssertFalse(ended)
+        release.signal()
+        await end.value
+        let disk = try store()
+        XCTAssertEqual(try disk.load().conversations.first?.draft, "斷線前")
+        XCTAssertEqual(try disk.load().settings.userName, "queued")
+        XCTAssertTrue(disk.backups().isEmpty)
     }
 }

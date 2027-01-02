@@ -78,6 +78,11 @@ final class SettingsBench {
         let answer = switch commands.handler(for: name) {
         case .now(let body): try body(line)
         case .later(let body): try await body(line)
+        case .queued(let body):
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<any Encodable, Error>) in
+                do { try body(line) { continuation.resume(with: $0) } }
+                catch { continuation.resume(throwing: error) }
+            }
         case nil: throw HostError.unknownCall
         }
         struct Box: Encodable { let answer: WireValue }

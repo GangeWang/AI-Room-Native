@@ -71,6 +71,8 @@ struct HostWords: BilingualPresentation {
     /// establish a wrong key, and decoding errors can include private values.
     func archiveFailure(_ reason: any Error) -> String {
         switch reason {
+        case is AttachmentRollbackError:
+            return pick("無法開啟本機存檔，已停止寫入。\n", "Could not open the local archive. Saving stopped.\n") + failure(reason)
         case is DecodingError:
             return pick("已讀取本機存檔，但無法解析內容，已停止寫入。存檔可能來自較新的版本。請更新 AI Room 或從備份還原。",
                         "AI Room opened the local archive but could not read its contents. Saving stopped. A newer version may have created it. Update AI Room or restore a backup.")
@@ -101,7 +103,7 @@ struct HostWords: BilingualPresentation {
         // This notice already names Windows. Do not translate a supplied file name.
         if error is WindowsCopyBudget { return failure(error) }
         #endif
-        if error is WorkspaceTypeChange { return failure(error) }
+        if error is WorkspaceTypeChange || error is AttachmentRollbackError { return failure(error) }
         return onWindows(failure(error))
     }
 

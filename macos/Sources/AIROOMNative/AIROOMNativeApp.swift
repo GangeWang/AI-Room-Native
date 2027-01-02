@@ -11,21 +11,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var workbench: WorkbenchModel?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        attemptToQuit(activate: { sender.activate(ignoringOtherApps: true) }, confirm: QuitConfirmation.ask)
+        attemptToQuit(activate: { sender.activate(ignoringOtherApps: true) }, confirm: QuitConfirmation.ask,
+                      reply: { sender.reply(toApplicationShouldTerminate: $0) })
     }
 
-    func attemptToQuit(activate: () -> Void, confirm: (QuitConfirmation.Reason, InterfaceLanguage) -> Bool)
+    func attemptToQuit(activate: @escaping () -> Void,
+                       confirm: @escaping (QuitConfirmation.Reason, InterfaceLanguage) -> Bool,
+                       reply: ((Bool) -> Void)? = nil)
         -> NSApplication.TerminateReply {
         guard let workbench else { return .terminateNow }
         let lifecycle = workbench.lifecycle
         guard !lifecycle.confirmingQuit else { return .terminateCancel }
         lifecycle.confirmingQuit = true
-        defer { lifecycle.confirmingQuit = false }
-        guard lifecycle.host.prepareToQuit() != nil else { return .terminateNow }
-        activate()
-        // Activation may itself have completed a save. Recheck without writing twice.
-        guard let reason = workbench.lifecycle.host.quitReason else { return .terminateNow }
-        return confirm(reason, workbench.archiveStore.archive.settings.language) ? .terminateNow : .terminateCancel
+        func mayLeave() -> Bool {
+            defer { lifecycle.confirmingQuit = false }
+            guard lifecycle.host.quitReason != nil else { return true }
+            activate()
+            // Activation may itself have completed a save. Recheck without writing twice.
+            guard let reason = lifecycle.host.quitReason else { return true }
+            return confirm(reason, workbench.archiveStore.archive.settings.language)
+        }
+        _ = lifecycle.host.prepareToQuit()
+        guard lifecycle.host.writesPending else { return mayLeave() ? .terminateNow : .terminateCancel }
+        guard let reply else {
+            lifecycle.confirmingQuit = false
+            return .terminateCancel
+        }
+        Task {
+            await lifecycle.host.finishPendingWrites()
+            reply(mayLeave())
+        }
+        return .terminateLater
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

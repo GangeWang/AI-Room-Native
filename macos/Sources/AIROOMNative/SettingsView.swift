@@ -268,7 +268,7 @@ private struct BackupsPanel: View {
                 Button { reload() } label: { Label(t("重新整理", "Refresh"), systemImage: "arrow.clockwise") }.buttonStyle(.borderless)
             }
             HStack(spacing: 12) {
-                Button(t("立即備份", "Create Backup")) { model.backup(); reload() }
+                Button(t("立即備份", "Create Backup")) { model.backup(then: reload) }
                     .buttonStyle(.studioPrimary).disabled(!archiveStore.storage.canPersist)
                 Button(t("從其他檔案恢復…", "Restore from a file…")) { chooseFile() }
                     .disabled(!lifecycle.host.canRestore)
@@ -423,7 +423,7 @@ private struct PortableExportPanel: View {
                               title: t("設定匯出密碼", "Set an Export Password"),
                               message: t("至少 \(PortableExportCodec.minimumPasswordLength) 個字。匯入時要輸入同一組密碼。", "At least \(PortableExportCodec.minimumPasswordLength) characters. You'll need it to import."),
                               action: t("匯出", "Export")) { password in
-                    model.exportPortable(to: url, password: password) ? nil : notices.message
+                    lifecycle.host.desk.backups.requestExport(to: url, password: password) == false ? notices.message : nil
                 }
             case .unlock(let url):
                 PasswordSheet(language: archiveStore.archive.settings.language, confirming: false,

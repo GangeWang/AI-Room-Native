@@ -13,6 +13,16 @@ package struct ErrorPresentation: BilingualPresentation {
         case let error as RecycleFailure: error.message(english: language == .english)
         case let error as WindowsUndoRefusal: originalKept(error)
         #endif
+        case ArchiveWriteError.busy:
+            pick("資料仍在寫入或使用中。請先保留目前的修改，等寫入完成後再試。",
+                 "The data is being saved or used elsewhere. Keep your edits and try again when saving finishes.")
+        case ArchiveWriteError.timedOut:
+            pick("等待附件資料夾的時間過長。請保持 AI Room 開啟，等其他程式完成讀寫後再試。",
+                 "Timed out waiting for the attachment folder. Keep AI Room open and try again once other apps finish using it.")
+        case ArchiveWriteError.interrupted:
+            pick("寫入時有其他操作正在使用資料，無法確認寫入成功。請保留目前的修改，確認檔案後再試。",
+                 "Another operation was using the data during the write. Keep your edits and check the files before trying again.")
+        case let error as AttachmentRollbackError: attachmentRollback(error)
         case let error as LocalBackupError: backup(error)
         case let error as PortableExportError: export(error)
         case let error as RosterError: roster(error)
@@ -22,6 +32,28 @@ package struct ErrorPresentation: BilingualPresentation {
         case let error as WorkflowError: workflow(error)
         default: failure(error.localizedDescription)
         }
+    }
+
+    /// Only the direct error has verified blocking files. A general repair
+    /// notice or an unreadable receipt must never advise moving a file.
+    private func attachmentRollback(_ error: AttachmentRollbackError) -> String {
+        guard !error.blockedPaths.isEmpty else { return failure(error.localizedDescription) }
+        let steps = pick(
+            """
+            下列位置有 AI Room 無法辨識的檔案，已原樣保留。附件撤回完成前，無法從本機備份還原。
+            1. 結束 AI Room 和使用這些檔案的程式。先備份包含 attachments 的整個資料夾，確認寫入權限和可用空間。
+            2. 在同一磁碟的 AI Room 資料夾外建立空資料夾，只將下列檔案移到那裡保留。不要刪除或覆寫，其他檔案請留在原處。
+            3. 重新開啟 AI Room。程式會嘗試放回原本的加密附件，成功後可再從本機備份還原。本機備份不含附件。若附件仍損壞，請重新匯入包含這些附件的完整密碼匯出檔。
+            若檔案已變動或無法確認，請保留現場並尋求協助。
+            """,
+            """
+            AI Room left the unrecognized files listed below untouched. Restoring a local backup is blocked until attachment rollback finishes.
+            1. Quit AI Room and close other apps using these files. Back up the entire data folder. Check write permissions and free space.
+            2. Create an empty folder on the same drive outside the AI Room data folder. Move only the listed files there for safekeeping. Do not delete, overwrite or move any other files.
+            3. Reopen AI Room. It will try to put back the original encrypted attachments. Once that succeeds, you can restore a local backup. Local backups do not include attachments. If attachments are still damaged, reimport a complete password-protected export containing them.
+            If the files have changed or you are unsure, leave everything in place and seek assistance.
+            """)
+        return steps + "\n\n" + error.blockedPaths.joined(separator: "\n")
     }
 
     #if os(Windows)

@@ -26,7 +26,7 @@ struct AttachmentVault {
 
     func store(_ data: Data, id: UUID) throws {
         try prepareDirectory()
-        try files.write(try files.seal(data), to: file(id))
+        try files.write(try files.seal(data), to: file(id), tracking: .attachment(id))
     }
 
     func load(id: UUID) throws -> Data { try files.open(Data(contentsOf: FileAccessPath.url(file(id)))) }

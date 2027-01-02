@@ -158,7 +158,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
         defer { if !picks.isEmpty { state.afterMaterialTransaction(rollbackFailed: rollbackFailed) } }
         if !picks.isEmpty {
             guard let store = state.persistence else { return false }
-            do { try store.save(next, adding: picks) }
+            do { try store.saveCandidate(next, adding: picks) }
             catch let failure as AttachmentRollbackError {
                 rollbackFailed = true
                 services.report(.imageCleanupFailed(remaining: failure.remaining))
