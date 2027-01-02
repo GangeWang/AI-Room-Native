@@ -1,0 +1,13 @@
+案例	起點	提案	本輪	最終備份數	取消時呼叫次數	補充送出次數	驗收前原始專案	驗收結果
+1-broken-useProposal	before	after	third	1	0	1	未變	after
+1-broken-useRound	before	after	third	1	0	1	未變	third
+1-full-useProposal	before	after	third	1	0	1	未變	after
+1-full-useRound	before	after	third	1	0	1	未變	third
+2-broken-useProposal	before	after	third	1	0	1	未變	after
+2-broken-useRound	before	after	third	1	0	1	未變	third
+2-full-useProposal	before	after	third	1	0	1	未變	after
+2-full-useRound	before	after	third	1	0	1	未變	third
+3-broken-useProposal	before	after	third	1	0	1	未變	after
+3-broken-useRound	before	after	third	1	0	1	未變	third
+3-full-useProposal	before	after	third	1	0	1	未變	after
+3-full-useRound	before	after	third	1	0	1	未變	third
