@@ -170,7 +170,7 @@ public sealed class RealBodyTests : IDisposable
     [HostFact]
     public async Task ClosingTheRoomInterruptsAnOutstandingAvatarRequestEvenWithOpenMcpInput()
     {
-        using var avatar = new BodyAvatarPeer(deadline.Token);
+        await using var avatar = new BodyAvatarPeer(deadline.Token);
         await using var pipe = Room();
         using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
         var process = await Join(pipe, reader, avatar.Port);
@@ -195,6 +195,7 @@ public sealed class RealBodyTests : IDisposable
                 await avatar.FinishSetup(first);
                 Assert.Contains("connected", (await Next(reader)).GetProperty("text").GetString());
             }
+            avatar.ExpectConnection();
             await first.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", deadline.Token);
         }
         Assert.Contains("reconnecting", (await Next(reader)).GetProperty("text").GetString());
@@ -204,7 +205,7 @@ public sealed class RealBodyTests : IDisposable
     [HostFact]
     public async Task DroppingDuringSetupRestartsWithoutFalseSuccessOrRepeatedApproval()
     {
-        using var avatar = new BodyAvatarPeer(deadline.Token);
+        await using var avatar = new BodyAvatarPeer(deadline.Token);
         await using var pipe = Room();
         using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
         var process = await Join(pipe, reader, avatar.Port);
@@ -213,13 +214,14 @@ public sealed class RealBodyTests : IDisposable
         await avatar.SignIn(again, issued, first: false);
         await avatar.FinishSetup(again);
         Assert.Contains("connected", (await Next(reader)).GetProperty("text").GetString());
+        Assert.False(avatar.Pending);
         await LeaveWithoutClosingStdin(process, pipe);
     }
 
     [HostFact]
     public async Task ReconnectingUsesTheIssuedTokenAndAnExpiredGrantStopsWithoutAnotherPrompt()
     {
-        using var avatar = new BodyAvatarPeer(deadline.Token);
+        await using var avatar = new BodyAvatarPeer(deadline.Token);
         await using var pipe = Room();
         using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
         var process = await Join(pipe, reader, avatar.Port);
