@@ -81,6 +81,42 @@ final class HostWordsTests: SampleTestCase {
         }
     }
 
+    func testBlockedLocalAttachmentNamesAreVerbatimInOwnerRecoveryInstructionsOnly() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("recover-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let paths = ["這台 Mac", "this Mac", "to Trash"].map { "\($0)/資料 🍵+/attachments/\(UUID()).aesgcm" }
+        let privateText = ".material-private/airoom-repair-ready"
+        let cause = NSError(domain: "fixture", code: 1, userInfo: [NSLocalizedDescriptionKey: privateText])
+        let blocked = AttachmentRollbackError(cause: cause, remaining: [privateText], blockedPaths: paths)
+        let unverified = AttachmentRollbackError(cause: cause, remaining: [privateText], blockedPaths: [])
+        for language in [InterfaceLanguage.zhTW, .english] {
+            try HostBench.store(folder).save(Self.studio(language))
+            let host = try HostBench.workstation(folder)
+            try await wait { host.isLoaded }
+            let words = HostWords(host)
+            let english = language == .english
+            let messages = [words.archiveFailure(blocked), words.error(blocked),
+                            words.backup(.restoreFailed(blocked, previousLanguage: language)),
+                            words.backup(.backupFailed(blocked)), words.backup(.exportFailed(blocked))]
+            for text in messages {
+                XCTAssertTrue(text.hasSuffix("\n" + paths.joined(separator: "\n")), text)
+                XCTAssertTrue(text.contains(english ? "Move only the listed files" : "只將下列檔案移到"), text)
+                XCTAssertTrue(text.contains(english ? "same drive" : "同一磁碟"), text)
+                XCTAssertTrue(text.contains(english ? "Reopen AI Room" : "重新開啟 AI Room"), text)
+                XCTAssertTrue(text.contains(english ? "original encrypted attachments" : "原本的加密附件"), text)
+                XCTAssertTrue(text.contains(english ? "Local backups do not include attachments" : "本機備份不含附件"), text)
+                XCTAssertTrue(text.contains(english ? "complete password-protected export" : "完整密碼匯出檔"), text)
+                XCTAssertFalse(text.contains(privateText))
+            }
+            XCTAssertTrue(words.archiveFailure(blocked).contains(english ? "Saving stopped" : "已停止寫入"))
+            for text in [words.archiveFailure(unverified), words.error(unverified), blocked.localizedDescription] {
+                XCTAssertFalse(text.contains(privateText))
+                XCTAssertFalse(text.contains("aesgcm"))
+                XCTAssertFalse(text.contains(english ? "Move only the listed files" : "只將下列檔案移到"))
+            }
+        }
+    }
+
     func testRedirectedAttachmentFolderExplainsWhereToMoveTheFilesInBothLanguages() async throws {
         for language in [InterfaceLanguage.zhTW, .english] {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("attachment-words-\(UUID())", isDirectory: true)

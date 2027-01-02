@@ -298,6 +298,20 @@ public final class WorkstationHost: Sendable {
         return quitReason
     }
 
+    package var writesPending: Bool { state.writesPending }
+
+    /// A last edit may arrive while the material lock belongs to another
+    /// process. Fold it in too, but never loop on a failed write.
+    package func finishPendingWrites(afterDisconnect: Bool = false) async {
+        while writesPending {
+            await state.persistence?.writes.waitUntilIdle(afterDisconnect: afterDisconnect)
+            if ready {
+                state.saveBeforeQuit(desk.editing.drafts, commandsPending: commands.takePendingSaveForQuit(),
+                                     retryFailure: false)
+            }
+        }
+    }
+
     public func backup() { desk.backups.backup() }
 
     public func restore(from source: StateRestorer.Source) {

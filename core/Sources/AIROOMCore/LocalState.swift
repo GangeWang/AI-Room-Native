@@ -99,6 +99,7 @@ public struct SavedState: Codable, Equatable, Sendable {
 /// portable exports. It owns the order in which they change; each part's files are its own type's.
 public final class LocalStateStore {
     public let root: URL
+    @MainActor private(set) lazy var writes = ArchiveWriteQueue()
     private let files: SealedFiles
     private let exportCrypto: (any PortableExportCryptography)?
     private var protectedState: URL { root.appendingPathComponent("state.aesgcm") }
@@ -144,7 +145,9 @@ public final class LocalStateStore {
 
     private func load(under transaction: MaterialTransaction) throws -> SavedState {
         try transaction.recover(openingState: true)
-        return try readState() ?? SavedState()
+        let state = try readState() ?? SavedState()
+        ArchiveWriteRecovery(root: root, protector: files.protector).reopen()
+        return state
     }
 
     private func hasStateFile(_ file: URL) throws -> Bool {
@@ -184,12 +187,44 @@ public final class LocalStateStore {
     }
 
     public func save(_ state: SavedState) throws {
-        try MaterialTransaction(root: root).locked { try writeState(state) }
+        try save(state, waiting: !Thread.isMainThread)
+    }
+
+    /// Background storage clients may wait in the kernel. Interactive
+    /// clients explicitly opt out even on hosts without a main UI thread.
+    private func writing<T>(waiting: Bool, _ body: (MaterialTransaction) throws -> T) throws -> T {
+        let transaction = MaterialTransaction(root: root)
+        var entered = false
+        do {
+            return try transaction.locked(waiting: waiting) {
+                entered = true
+                return try body(transaction)
+            }
+        } catch TransactionFiles.AccessError.busy where !entered {
+            throw ArchiveWriteError.busy
+        } catch ArchiveWriteError.busy where entered {
+            // A nested operation or an injected writer can report contention
+            // too. Never run the outer publication a second time for it.
+            throw ArchiveWriteError.interrupted
+        }
+    }
+
+    func save(_ state: SavedState, waiting: Bool, verifying: Bool = false) throws {
+        try writing(waiting: waiting) { _ in
+            if verifying { try verifyBeforeFlush() }
+            try writeState(state)
+        }
+    }
+
+    @MainActor func saveCandidate(_ state: SavedState, adding added: [PickedMaterial]? = nil) throws {
+        try writes.requireIdle()
+        if let added { try save(state, adding: added, waiting: false) }
+        else { try save(state, waiting: false) }
     }
 
     /// Only inside the material lock or in a private, unpublished stage.
     private func writeState(_ state: SavedState) throws {
-        try files.write(try files.seal(state), to: protectedState)
+        try files.write(try files.seal(state), to: protectedState, tracking: .state)
     }
 
     var projectJournal: ProjectDeletionJournal {
@@ -241,9 +276,9 @@ public final class LocalStateStore {
 
     /// Read only the publication receipts. No attachment or user data is
     /// included in the result, even if the state itself cannot be opened.
-    func pendingAttachmentRepairs() throws -> AttachmentRepairs {
+    func pendingAttachmentRepairs(waiting: Bool = true) throws -> AttachmentRepairs {
         let transaction = MaterialTransaction(root: root)
-        return try transaction.locked { try transaction.pendingRepairs() }
+        return try transaction.locked(waiting: waiting) { try transaction.pendingRepairs() }
     }
 
     /// The existing query describes copied repairs requiring an export.
@@ -257,9 +292,8 @@ public final class LocalStateStore {
     /// Finish encryption and permissions in a private directory on the same volume.
     /// Only files installed by this attempt may be rolled back. The final rename is
     /// the commit point, so a failure can never remove files referenced by the new state.
-    func save(_ state: SavedState, adding added: [PickedMaterial]) throws {
-        let transaction = MaterialTransaction(root: root)
-        try transaction.locked {
+    func save(_ state: SavedState, adding added: [PickedMaterial], waiting: Bool = !Thread.isMainThread) throws {
+        try writing(waiting: waiting) { transaction in
             _ = try commit(state, additions: added.map { ($0.attachment.id, $0.data) }, under: transaction)
         }
     }
@@ -300,7 +334,7 @@ public final class LocalStateStore {
         } catch let failure {
             do { try transaction.finish(directory) }
             catch let error as AttachmentRollbackError {
-                throw AttachmentRollbackError(cause: failure, remaining: error.remaining)
+                throw AttachmentRollbackError(cause: failure, remaining: error.remaining, blockedPaths: error.blockedPaths)
             }
             throw failure
         }
@@ -335,18 +369,15 @@ public final class LocalStateStore {
     }
 
     public func backup(beforeRestore: Bool = false) throws -> URL {
-        let transaction = MaterialTransaction(root: root)
-        return try transaction.locked {
-            try backupShelf(under: transaction).make(beforeRestore: beforeRestore)
-        }
+        try backup(drafts: nil, beforeRestore: beforeRestore, waiting: !Thread.isMainThread)
     }
 
     /// A manual copy must not introduce a missing or withheld attachment.
-    func backup(drafts: BackupDrafts?) throws -> URL {
-        guard let drafts else { return try backup() }
-        let transaction = MaterialTransaction(root: root)
-        return try transaction.locked {
-            try backupShelf(under: transaction).make(beforeRestore: false, drafts: drafts) { [self] added in
+    func backup(drafts: BackupDrafts?, beforeRestore: Bool = false, waiting: Bool = !Thread.isMainThread) throws -> URL {
+        try writing(waiting: waiting) { transaction in
+            let shelf = backupShelf(under: transaction)
+            guard let drafts else { return try shelf.make(beforeRestore: beforeRestore) }
+            return try shelf.make(beforeRestore: beforeRestore, drafts: drafts) { [self] added in
                 for id in added {
                     try transaction.checkAccess(to: id)
                     _ = try attachments.load(id: id)
@@ -388,10 +419,10 @@ public final class LocalStateStore {
         try exportPortable(password: password, rounds: rounds, drafts: nil)
     }
 
-    private func exportPortable(password: String, rounds: UInt32, drafts: BackupDrafts?) throws -> Data {
+    private func exportPortable(password: String, rounds: UInt32, drafts: BackupDrafts?,
+                                waiting: Bool = !Thread.isMainThread) throws -> Data {
         guard let exportCrypto else { throw PortableExportError.cryptoUnavailable }
-        let transaction = MaterialTransaction(root: root)
-        let export = try transaction.locked {
+        let export = try writing(waiting: waiting) { transaction in
             try transaction.recover()
             let disk = try readState()
             let state = drafts?.merging(into: disk) ?? disk ?? SavedState()
@@ -413,9 +444,9 @@ public final class LocalStateStore {
     }
 
     func exportPortable(to file: URL, password: String, rounds: UInt32 = PortableExportCodec.defaultRounds,
-                        drafts: BackupDrafts?) throws {
+                        drafts: BackupDrafts?, waiting: Bool = !Thread.isMainThread) throws {
         let output = try FileAccessPath.url(file)
-        try exportPortable(password: password, rounds: rounds, drafts: drafts).write(to: output, options: .atomic)
+        try exportPortable(password: password, rounds: rounds, drafts: drafts, waiting: waiting).write(to: output, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: output.path)
     }
 
@@ -472,7 +503,8 @@ extension MaterialTransaction.Transferred: LocalizedError {
 }
 
 extension AttachmentRollbackError: LocalizedError {
-    var errorDescription: String? { FailureNote.unpublishedAttachment.text() }
+    // Keep saved messages and general warnings free of owner-only paths.
+    package var errorDescription: String? { FailureNote.unpublishedAttachment.text() }
 }
 
 extension MaterialTransaction.Unpublished: LocalizedError {

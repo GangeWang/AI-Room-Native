@@ -26,6 +26,8 @@ package final class HostSession {
     private let views: HostViews
     private var host: WorkstationHost?
     private var watch: HostWatch?
+    private var waitingToQuit = false
+    private struct QuitAnswer: Encodable { let reason: String? }
 
     package init(output: HostOutput, version: String, studio: @escaping @MainActor () -> HostStudio? = { nil },
                  launch: @escaping Launch) {
@@ -54,19 +56,26 @@ package final class HostSession {
             case "start": try start(HostWire.decode(HostWire.With<HostStart>.self, from: line).with); reply(call.id, Nothing())
             case "quit":
                 struct Quit: Decodable { let force: Bool }
-                struct Answer: Encodable { let reason: String? }
                 let force = try HostWire.decode(HostWire.With<Quit>.self, from: line).with.force
-                // The force flag is consent to lose unsaved edits, not consent
-                // to leave a recording or stream running in another process.
-                if host?.live.isRunning == true || studio?.obs.showInProgress == true {
-                    reply(call.id, Answer(reason: host?.live.isRunning == true ? "liveActive" : "obsPending"))
+                guard !waitingToQuit else { throw HostError("busy") }
+                if let reason = showBlockingQuit {
+                    reply(call.id, QuitAnswer(reason: reason))
                     return true
                 }
-                let reason = prepareToQuit()
-                let ends = force || reason == nil
-                reply(call.id, Answer(reason: ends ? nil : reason.map(Self.name)))
-                if ends { host = nil }
-                return !ends
+                _ = prepareToQuit()
+                if let host, host.writesPending {
+                    waitingToQuit = true
+                    Task {
+                        await host.finishPendingWrites()
+                        guard self.host === host else { return }
+                        // On a successful answer the client closes stdin.
+                        // Keep processing other calls until the save finishes.
+                        waitingToQuit = false
+                        _ = answerQuit(call.id, force: force)
+                    }
+                    return true
+                }
+                return answerQuit(call.id, force: force)
             default: try carryOut(call, line)
             }
         } catch { fail(call.id, error) }
@@ -74,10 +83,28 @@ package final class HostSession {
     }
 
     /// The client is gone without a word: keep what was typed.
-    package func clientLeft() { _ = prepareToQuit(); host = nil }
+    package func clientLeft() async {
+        _ = prepareToQuit()
+        await host?.finishPendingWrites(afterDisconnect: true)
+        host = nil
+    }
 
     private func prepareToQuit() -> QuitConfirmation.Reason? {
         host?.prepareToQuit()
+    }
+
+    /// Check again after suspension. Consent to lose unsaved edits never
+    /// covers a recording or stream that may have started in the meantime.
+    private var showBlockingQuit: String? {
+        if host?.live.isRunning == true { return "liveActive" }
+        return studio?.obs.showInProgress == true ? "obsPending" : nil
+    }
+
+    private func answerQuit(_ id: Int, force: Bool) -> Bool {
+        let reason = showBlockingQuit ?? (force ? nil : host?.quitReason.map(Self.name))
+        reply(id, QuitAnswer(reason: reason))
+        if reason == nil { host = nil }
+        return reason != nil
     }
 
     /// A disconnected client cannot answer a prompt. Request only the stops
@@ -100,7 +127,7 @@ package final class HostSession {
                 try? await Task.sleep(for: .milliseconds(40))
             }
         }
-        clientLeft()
+        await clientLeft()
     }
 
     private func start(_ request: HostStart) throws {
@@ -144,6 +171,10 @@ package final class HostSession {
         switch known.handler(for: call.call) {
         case nil: throw host == nil ? HostError.notStarted : HostError("unknownCall", call.call)
         case .now(let body): reply(call.id, try body(line))
+        case .queued(let body):
+            try body(line) { [self] result in
+                do { reply(call.id, try result.get()) } catch { fail(call.id, error) }
+            }
         case .later(let body):
             Task {
                 do { reply(call.id, try await body(line)) } catch { fail(call.id, error) }

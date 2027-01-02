@@ -40,8 +40,8 @@ private struct ReviewedBackup {
     }
 }
 
-/// Everything that goes through the core's backups. It answers with a report, at once; when it
-/// stays silent it did nothing, and that must not look like success.
+/// Restores report synchronously. A manual copy can also wait for the
+/// archive and returns its own report to the original caller.
 @MainActor
 final class BackupActions {
     /// Without words the restore waits for the owner's answer, which every page asks for.
@@ -61,6 +61,16 @@ final class BackupActions {
     func carryOut(_ act: () -> Void) throws -> Done {
         let heard = reports.during(act) { if case .backup(let report) = $0 { report } else { nil } }
         guard let report = heard.last else { throw HostError("notDone") }
+        return try answer(report)
+    }
+
+    func copy(_ request: BackupCenter.Copy, reply: @escaping HostCommands.Reply) {
+        host.desk.backups.copy(request) { [self] report in
+            reply(Result { try answer(report) })
+        }
+    }
+
+    private func answer(_ report: BackupReport) throws -> Done {
         if case .needsConfirmation = report { return Done(words: nil) }
         let words = HostWords(host).backup(report)
         guard !HostWords.isProblem(report) else { throw HostError("failed", words) }
@@ -218,9 +228,13 @@ final class BackupSettings {
             return try body()
         }
         commands.on("settings.refreshBackups") { [self] (_: Nothing) in reload(); changed() }
-        commands.onAsk("settings.backUp") { [host, actions] (_: Nothing) in
+        commands.onQueued("settings.backUp") { [self, host, actions] (_: Nothing, reply) in
             try host.mustBePersistent()
-            return try act { try actions.carryOut(host.backup) }
+            actions.copy(.backup) { [self] result in
+                reload()
+                changed()
+                reply(result)
+            }
         }
         commands.on("settings.previewBackup") { [self] (with: Which) in
             let file = try file(with.id)

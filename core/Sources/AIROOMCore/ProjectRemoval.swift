@@ -29,7 +29,7 @@ struct ProjectRemoval {
     func restore(_ id: UUID) throws {
         guard let store = writableStore else { throw CocoaError(.fileWriteNoPermission) }
         let updated = try store.projectJournal.restoring(id, into: archive)
-        try store.save(updated)
+        try store.saveCandidate(updated)
         archive = updated
         try? store.projectJournal.clear(id)
     }
@@ -47,6 +47,7 @@ struct ProjectRemoval {
         let hasCopies: Bool
         let flow = archive.projectFlows[index]
         do {
+            try store.writes.requireIdle()
             try ProjectWriteRecovery(root: store.root, flow: flow).requireClear()
             hasCopies = try journal.begin(flow, room: archive.rooms.first { $0.id == flow.roomID }, in: archive)
         } catch {
@@ -56,7 +57,7 @@ struct ProjectRemoval {
         var updated = archive
         let removed = updated.projectFlows.remove(at: index)
         if let roomID = removed.roomID { updated.rooms.removeAll { $0.id == roomID } }
-        do { try store.save(updated) }
+        do { try store.saveCandidate(updated) }
         catch {
             if hasCopies { try? journal.clear(id) }
             report(.savingDeletionFailed(error))
@@ -66,7 +67,7 @@ struct ProjectRemoval {
             if hasCopies { try moveToTrash(journal.verifiedCopies(id)) }
         } catch let moveError {
             // The in-memory archive still holds the project and its room.
-            do { try store.save(archive) }
+            do { try store.saveCandidate(archive) }
             catch {
                 report(.restoringDeletionFailed(copies: copies, cause: error))
                 return false

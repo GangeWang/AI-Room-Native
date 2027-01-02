@@ -1,0 +1,25 @@
+// swift-tools-version: 5.10
+import PackageDescription
+
+// Private test package. The product source files and their two libraries are copied byte for byte.
+let package = Package(
+    name: "QA543",
+    dependencies: [.package(path: "core/Packages/AIROOMFiles"), .package(path: "core/Packages/AIROOMCrypto")],
+    targets: [
+        .target(name: "AIROOMIdentity", path: "core/Sources/AIROOMIdentity"),
+        .target(name: "AIROOMStage", dependencies: ["AIROOMIdentity", "AIROOMTransport"], path: "core/Sources/AIROOMStage"),
+        .target(name: "AIROOMTransport", path: "core/Sources/AIROOMTransport"),
+        .target(name: "AIROOMCommandWire", dependencies: ["AIROOMTransport"], path: "core/Sources/AIROOMCommandWire"),
+        .target(name: "AIROOMProcesses", path: "core/Sources/AIROOMProcesses"),
+        .target(name: "AIROOMGit", dependencies: ["AIROOMProcesses"], path: "core/Sources/AIROOMGit"),
+        .target(name: "AIROOMCore", dependencies: [
+            "AIROOMIdentity", "AIROOMStage", "AIROOMProcesses", "AIROOMGit", "AIROOMTransport", "AIROOMCommandWire",
+            .product(name: "AIROOMFiles", package: "AIROOMFiles"),
+            .product(name: "AIROOMCrypto", package: "AIROOMCrypto")
+        ], path: "core/Sources/AIROOMCore"),
+        .executableTarget(name: "Probe543", dependencies: ["AIROOMCore",
+            .product(name: "AIROOMFiles", package: "AIROOMFiles"),
+            .product(name: "AIROOMCrypto", package: "AIROOMCrypto")
+        ], path: "driver")
+    ]
+)

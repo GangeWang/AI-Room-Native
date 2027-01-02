@@ -1,0 +1,9 @@
+point	writer	moved	temporaryObjects	firstWithout	secondWithout	checkWithout	unexpectedForCleanup	matchingIDAndHash	firstRestored	secondRestored	checkRestored	temporaryAfter	primary	archiveAndAttachment	failure	restored
+save	-9	1	2	0	0	3	2	yes	0	0	0	0	QA543-v1	verified	FAIL save temporary entries still present 2	PASS save all selected temporary entries absent
+save-published	-9	1	1	0	0	3	1	yes	0	0	0	0	QA543-v2	verified	FAIL save-published temporary entries still present 1	PASS save-published all selected temporary entries absent
+backup	-9	1	1	0	0	3	1	yes	0	0	0	0	QA543-v1	verified	FAIL backup temporary entries still present 1	PASS backup all selected temporary entries absent
+restore-backup	-9	1	1	0	0	3	1	yes	0	0	0	0	QA543-v1	verified	FAIL restore-backup temporary entries still present 1	PASS restore-backup all selected temporary entries absent
+restore-write	-9	1	2	0	0	3	2	yes	0	0	0	0	QA543-v1	verified	FAIL restore-write temporary entries still present 2	PASS restore-write all selected temporary entries absent
+draft-write	-9	2	3	0	0	3	3	yes	0	0	0	0	QA543-v1	verified	FAIL draft-write temporary entries still present 3	PASS draft-write all selected temporary entries absent
+draft-published	-9	2	2	0	0	3	2	yes	0	0	0	0	QA543-v1	verified	FAIL draft-published temporary entries still present 2	PASS draft-published all selected temporary entries absent
+attachment	-9	1	2	0	0	3	2	yes	0	0	0	0	QA543-v1	verified	FAIL attachment temporary entries still present 2	PASS attachment all selected temporary entries absent

@@ -32,8 +32,8 @@ final class PortableSettings {
     func close() { opened = nil }
 
     func add(to commands: HostCommands, changed: @escaping @MainActor () -> Void) {
-        commands.onAsk("settings.export") { [host, actions] (with: Sealed) in
-            try actions.carryOut { _ = host.desk.backups.exportPortable(to: URL(fileURLWithPath: with.path), password: with.password) }
+        commands.onQueued("settings.export") { [actions] (with: Sealed, reply) in
+            actions.copy(.portable(URL(fileURLWithPath: with.path), password: with.password), reply: reply)
         }
         commands.on("settings.openExport") { [self, host] (with: Sealed) in
             close()

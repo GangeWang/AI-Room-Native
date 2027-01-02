@@ -22,7 +22,7 @@ cp -R Sources/{AIROOMCore,AIROOMIdentity,AIROOMStage,AIROOMProcesses,AIROOMTrans
 for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostTests ModelCatalogLoaderTests \
              FakeCLIRunner TestProgram CLIPlatformTests AccountProbeTests \
              CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests DeskFolderSwitchTests StreamOutputCompatibilityTests ChatDraftBookTests \
-             InterruptedRepairTests ConcurrentMaterialAccessTests StateOnlyRecoveryTests TransferredRepairTests \
+             InterruptedRepairTests ConcurrentMaterialAccessTests ArchiveWriteTests ArchiveWriteRecoveryTests StateOnlyRecoveryTests TransferredRepairTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandLockPublicationTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests DeskUndoCleanupTests \
              StateRestorerTests ManualBackupDraftTests MemberRosterActionsTests UpdateRemindersTests \
@@ -106,6 +106,10 @@ for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
             QuotaAndStateTests/testCallObserverDropsQueuedEventsAfterHostRelease \
             RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelectionChanges \
             WorkstationHostTests/testQuitSavesTheLastCommandMessageWithoutAnEditorAndWithoutAnExtraWrite \
+            ArchiveWriteTests/testTwoSecondLockKeepsEditsResponsiveAndCopiesInTheirOriginalOrder \
+            ArchiveWriteTests/testQueuedEditCannotAuthorizeACommitOrOverwriteARestore \
+            ArchiveWriteRecoveryTests/testOnlyRegisteredNamesAreCollectedAndReopeningAgainIsQuiet \
+            ArchiveWriteRecoveryTests/testAStoppedDraftBeforeAndAfterPublicationCleansBothTemporaryNames \
             WorkstationHostTests/testQuitRecoversAnUnflushedCommandAfterDamageToTheLoadedFile \
             WorkstationHostTests/testQuitRecoversAPendingDraftAfterDamageToTheLoadedFile \
             WorkstationHostTests/testQuitRetriesAFailedSaveAfterDamageToTheLoadedFileWithoutAnotherEdit \

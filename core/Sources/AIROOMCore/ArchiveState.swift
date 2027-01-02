@@ -113,40 +113,37 @@ public final class ArchiveState: SavedStateHolding, AttachmentRepairTracking {
         guard !checkingRepairs else { return }
         checkingRepairs = true
         defer { checkingRepairs = false }
-        pendingAttachmentRepair = try? store.pendingAttachmentRepairs()
+        pendingAttachmentRepair = try? store.pendingAttachmentRepairs(waiting: false)
     }
     /// Independent of write eligibility. Only a successful write of the live
     /// archive (or accepting a new archive) makes it safe to forget this failure.
     public private(set) var lastSaveFailed = false {
         willSet { if newValue != lastSaveFailed { changes.send() } }
     }
+    /// A later confirmed write may fail while an earlier edit is waiting.
+    /// Completing the older edit cannot then clear the newer failure.
+    private var latestWrite = UUID()
+    var writesPending: Bool { persistence?.writes.isBusy == true }
 
     package func quitReason(restoreQuestionPending: Bool) -> QuitConfirmation.Reason? {
         if let reason = QuitConfirmation.reason(storage: storage, restoreQuestionPending: restoreQuestionPending) {
             return reason
         }
-        return lastSaveFailed ? .saveFailed : nil
+        return lastSaveFailed || writesPending ? .saveFailed : nil
     }
 
     /// One write per quit request. A failed timer save already copied the draft
     /// into the live archive, so retry it even without another keystroke.
-    package func saveBeforeQuit(_ drafts: ChatDraftBook, commandsPending: Bool = false) {
-        guard storageAvailable, drafts.flushPending() || commandsPending || lastSaveFailed else { return }
+    package func saveBeforeQuit(_ drafts: ChatDraftBook, commandsPending: Bool = false, retryFailure: Bool = true) {
+        guard storageAvailable, drafts.flushPending() || commandsPending || (retryFailure && lastSaveFailed) else { return }
         // After a successful load the live archive may be the only readable copy.
         // Use the ordinary write path. Quit confirmation handles a failed attempt.
-        try? saveArchive()
+        enqueueSave(verifying: false, reportFailure: false)
     }
 
     /// Backup, export and restore must see a damaged primary before any forced write.
     func saveBeforeCopy() {
-        guard storage.canPersist, let persistence else { return }
-        do {
-            try persistence.verifyBeforeFlush()
-            try saveArchive()
-        } catch {
-            lastSaveFailed = true
-            report(error, archive.settings.language)
-        }
+        enqueueSave(verifying: true)
     }
 
     /// The attached host must execute through the same instance that records usage.
@@ -199,7 +196,23 @@ public final class ArchiveState: SavedStateHolding, AttachmentRepairTracking {
         storageAvailable = true
     }
 
-    public func persist() { _ = persistConfirmed() }
+    public func persist() { enqueueSave(verifying: false) }
+
+    private func enqueueSave(verifying: Bool, reportFailure: Bool = true) {
+        guard storage.canPersist, let persistence else { return }
+        let snapshot = archive, revision = UUID()
+        latestWrite = revision
+        persistence.writes.submit { [self] in
+            guard storage.canPersist else { throw CocoaError(.fileWriteNoPermission) }
+            try persistence.save(snapshot, waiting: false, verifying: verifying)
+            if latestWrite == revision { lastSaveFailed = false }
+        } onFailure: { [self] error in
+            // A backup between this failure and a later queued edit must
+            // rescue the snapshot it saw, not copy the stale disk revision.
+            lastSaveFailed = true
+            if reportFailure { report(error, snapshot.settings.language) }
+        }
+    }
 
     public func persistConfirmed() -> Bool {
         guard storage.canPersist, persistence != nil else { return false }
@@ -217,11 +230,12 @@ public final class ArchiveState: SavedStateHolding, AttachmentRepairTracking {
         // A transaction can write a candidate before adopting it. A rejected
         // candidate is not a failed save of the current edits.
         if let state {
-            try persistence.save(state)
+            try persistence.saveCandidate(state)
             return
         }
+        latestWrite = UUID()
         do {
-            try persistence.save(archive)
+            try persistence.saveCandidate(archive)
             lastSaveFailed = false
         } catch {
             lastSaveFailed = true

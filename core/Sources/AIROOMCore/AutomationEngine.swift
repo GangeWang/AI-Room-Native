@@ -154,7 +154,7 @@ public final class AutomationEngine: SavedStateBacked {
     /// Keep the previous occurrence (including its retry state) if the write fails.
     private func commitScheduleChange(_ next: SavedState, id: UUID) -> Bool {
         if state.storageAvailable, let store = state.persistence {
-            do { try store.save(next) }
+            do { try store.saveCandidate(next) }
             catch {
                 services.report(.scheduleSaveFailed(error))
                 return false

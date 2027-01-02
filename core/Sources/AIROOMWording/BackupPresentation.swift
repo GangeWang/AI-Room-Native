@@ -27,7 +27,15 @@ package struct BackupPresentation: BilingualPresentation {
 
     package func text(_ report: BackupReport, adapting: (String) -> String = { $0 }) -> String {
         // Translate platform names before adding the owner's unmodified path.
-        let message = adapting(summary(report))
+        let original = summary(report)
+        // Local rollback instructions already work on each platform. The
+        // owner's directory may itself contain a phrase such as "this Mac".
+        switch report {
+        case .restoreFailed(is AttachmentRollbackError, _), .backupFailed(is AttachmentRollbackError),
+             .exportFailed(is AttachmentRollbackError): return original
+        default: break
+        }
+        let message = adapting(original)
         guard case let .restored(.repairedAttachments(folder, _), previous, _) = report else { return message }
         let detail = previous == .english ? "The original encrypted attachments are in" : "原本的加密附件已保留在"
         return message + "\n" + detail + "\n" + folder.path

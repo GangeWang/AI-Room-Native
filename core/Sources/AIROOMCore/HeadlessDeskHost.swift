@@ -45,6 +45,15 @@ public final class HeadlessDeskHost {
         return quitReason
     }
 
+    public func prepareToQuitAfterSaving() async -> QuitConfirmation.Reason? {
+        _ = prepareToQuit()
+        while state.writesPending {
+            await state.persistence?.writes.waitUntilIdle()
+            if ready { state.saveBeforeQuit(session.editing.drafts, retryFailure: false) }
+        }
+        return quitReason
+    }
+
     public init(store: LocalStateStore?, runner: any CLIRunning, activity: ActivityState? = nil,
                 scheduler: (any DraftSaveScheduling)? = nil, fileAccess: (any ScopedFileAccess)? = nil,
                 obsShowInProgress: @escaping @MainActor () -> Bool = { false },

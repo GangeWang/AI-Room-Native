@@ -1,0 +1,61 @@
+version	case	iteration	entry	kind	mode	payload	fileMode	bytes	decoded	sha256	afterTwoOpens
+62ccc07c	interrupt-save	1	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v2	f991241399d53e35f4daf401760757d857e399dfde28d11b429cf8aff44aa296	True
+62ccc07c	interrupt-save	2	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v2	437a7307d5949876972fe72497fee7cd3a2d9d157953a3bd0e812c19576d04b6	True
+62ccc07c	interrupt-save	3	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v2	7d16d2a9c39c81788654d31ea3d046a211d3a31ec6e3e27eaa187e5c1e0ca886	True
+62ccc07c	interrupt-save-published	1	.write-<UUID>	folder	0o700	-	-	0	-	-	True
+62ccc07c	interrupt-save-published	2	.write-<UUID>	folder	0o700	-	-	0	-	-	True
+62ccc07c	interrupt-save-published	3	.write-<UUID>	folder	0o700	-	-	0	-	-	True
+62ccc07c	interrupt-backup	1	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	65817a3ead9224eccc47e5b0f101ae6e7980ad33c74fc16930df567c2fa6e3ff	True
+62ccc07c	interrupt-backup	2	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	03869082a9d691b73648c1540b12168fb7856b01b38d7df129e1d78fbc9a91be	True
+62ccc07c	interrupt-backup	3	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	cd1ceac3b4e1dbaa0ebf40bfbb7658785cede1ce62363fff1a533e5b3c857e2a	True
+62ccc07c	interrupt-restore-backup	1	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	898563701139795aa4ae8fd43302247d42c4acfe567965cd72aaa355c9389120	True
+62ccc07c	interrupt-restore-backup	2	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2755	QA543-v1	30d9a2592e6270ac5daa081825b992c5234465d216af844ede0e83593405656a	True
+62ccc07c	interrupt-restore-backup	3	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	53e0698b2be874c28d0d933ca5a7146bc80f63dd5faee42f08784dd2e1d932f2	True
+62ccc07c	interrupt-restore-write	1	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v0	880a3a1c453c0090af149b72f20a759c29da94533d1169c1b7688a8b51b6cf0e	True
+62ccc07c	interrupt-restore-write	2	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v0	8a866f7543ff99fbc14c914d5995256b5106140a5a3ba967cedf02efe8f7a5ad	True
+62ccc07c	interrupt-restore-write	3	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v0	77cb4a3f23f51a275ee083013a003cbd8a363d9cb2a2aece0679f66f2ffd585d	True
+62ccc07c	interrupt-draft-write	1	backups/.write-<UUID>	folder	0o700	.backup-<UUID>	0o600	2756	QA543-v2	fe0bed3c8c39dd83bcb6c524cbace7a0b7148b3a9b8a0053db657388278dfcf1	True
+62ccc07c	interrupt-draft-write	1	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	cb67d86e8b923d5c465d9be3e248a8b52d3df497faa5b5f768e9bd5e7d6278bb	True
+62ccc07c	interrupt-draft-write	2	backups/.write-<UUID>	folder	0o700	.backup-<UUID>	0o600	2756	QA543-v2	11ee2e3e5ede19e81c2d8bbce34ae61f87e354ec2fb76310f6599cb322c19a46	True
+62ccc07c	interrupt-draft-write	2	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	096b1059816d2ec3128a93b1f5e8aa390b005fffbcf5d67ccc9ab80a24a30928	True
+62ccc07c	interrupt-draft-write	3	backups/.write-<UUID>	folder	0o700	.backup-<UUID>	0o600	2756	QA543-v2	03ef5ecfbe1570d3fba5606a18a8dd0beafa31486cc5fffcc894938f6328aaf0	True
+62ccc07c	interrupt-draft-write	3	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	4d7f97d133fc8b5e38218cd846bf423196c764e0471a653a10dbab16c77c7a52	True
+62ccc07c	interrupt-draft-published	1	backups/.write-<UUID>	folder	0o700	-	-	0	-	-	True
+62ccc07c	interrupt-draft-published	1	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2755	QA543-v2	dfeb2a8ea5b8836988546cb4cb965447313aef2dd4664cab7002e16e6f49491c	True
+62ccc07c	interrupt-draft-published	2	backups/.write-<UUID>	folder	0o700	-	-	0	-	-	True
+62ccc07c	interrupt-draft-published	2	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v2	fedf82d55507973c10575fcdeacaac0d11fdb629b1bc096af8beb9ae26c6e502	True
+62ccc07c	interrupt-draft-published	3	backups/.write-<UUID>	folder	0o700	-	-	0	-	-	True
+62ccc07c	interrupt-draft-published	3	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v2	ab2fd924f30e02241c0d131220221257500210ad1343c1843955a5a63df3b88f	True
+62ccc07c	interrupt-attachment	1	attachments/.write-<UUID>	folder	0o700	<UUID>.aesgcm	0o600	60	synthetic attachment v2	eae97f26d117b0c527317d05c0d8a5cfbc0d2a0e55d41aab8e909110fe63b4c2	True
+62ccc07c	interrupt-attachment	2	attachments/.write-<UUID>	folder	0o700	<UUID>.aesgcm	0o600	60	synthetic attachment v2	0e587ca66a8b699966738d7f98b184203cfc0e7a9d0931c59bb18b62c7ff0949	True
+62ccc07c	interrupt-attachment	3	attachments/.write-<UUID>	folder	0o700	<UUID>.aesgcm	0o600	60	synthetic attachment v2	16a58bfc2d273e7199274b92a880c6f1efa83b6f96c7c0726e91029a1f9829ea	True
+dd16a5ac	interrupt-save	1	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v2	67c9b387c14fce4a3604c795f72cd7425e84cafba277b589c7ca703f4ec98fdd	True
+dd16a5ac	interrupt-save	2	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v2	dd123c5468ec98e4275fd763e55ac4ed5e82a874031d614c6c22ceff550ac16e	True
+dd16a5ac	interrupt-save	3	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2753	QA543-v2	bbe20d80d651b7ca632e65524b85e079571ebdde6508fa423718e4d80b75622f	True
+dd16a5ac	interrupt-save-published	1	.write-<UUID>	folder	0o700	-	-	0	-	-	True
+dd16a5ac	interrupt-save-published	2	.write-<UUID>	folder	0o700	-	-	0	-	-	True
+dd16a5ac	interrupt-save-published	3	.write-<UUID>	folder	0o700	-	-	0	-	-	True
+dd16a5ac	interrupt-backup	1	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	eebc9470dc5bfcff3a5466d38b06d75acc99a393e37f724205b110066dc8cd1d	True
+dd16a5ac	interrupt-backup	2	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	7962a6d46b7a8c598656b2fdbc14c572900b4c8f303a99e507bf8a432958af58	True
+dd16a5ac	interrupt-backup	3	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	ba0b9005f4c2ffbbca0dc9913fe8d698f2f031bd2d45c9cc7c892fea13a70d3e	True
+dd16a5ac	interrupt-restore-backup	1	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	fb096a672456a234ee2fa43f7ce81ab93b272c4ce60e58d6aaf691f8ad628e3d	True
+dd16a5ac	interrupt-restore-backup	2	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	a1999d0f04fab2f4374138d8672bf4ac21e5b8afc3629f849da08e86276e33a9	True
+dd16a5ac	interrupt-restore-backup	3	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	782d67a2ff4eed350480b1e4674e0285d33a490af2acfda6c65f7681a785b3e1	True
+dd16a5ac	interrupt-restore-write	1	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v0	29220710b78ab47bb6880560ff111125b4deb00d58583bb2611e3add75eba908	True
+dd16a5ac	interrupt-restore-write	2	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v0	e647d176afb797d763f229cb46a204cde349f79f564e95fc876f3bc7d167b807	True
+dd16a5ac	interrupt-restore-write	3	.write-<UUID>	folder	0o700	state.aesgcm	0o600	2756	QA543-v0	1083f2354c1e1b8be312ad7d98fbd92668d8920bdd2036465d0b640f351246bb	True
+dd16a5ac	interrupt-draft-write	1	backups/.write-<UUID>	folder	0o700	.backup-<UUID>	0o600	2756	QA543-v2	92c8d90650334822a5e586362981aa2df7a01e6a03fe1b413e75c6a8c48ad684	True
+dd16a5ac	interrupt-draft-write	1	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	8d3c03148a686dac2202eda05bfef73dbf3a2070d1754e95027d687e2dae3372	True
+dd16a5ac	interrupt-draft-write	2	backups/.write-<UUID>	folder	0o700	.backup-<UUID>	0o600	2756	QA543-v2	137c6b6cdcecfe9ba2e721edbc145131eec37d676eaba3f794656ebd1e71f82e	True
+dd16a5ac	interrupt-draft-write	2	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v1	4ea19a02e3a55bde4fc48eeca91271b1b79a4c0d5d65ece514e969bdc815b56d	True
+dd16a5ac	interrupt-draft-write	3	backups/.write-<UUID>	folder	0o700	.backup-<UUID>	0o600	2756	QA543-v2	2ff1812fdaa02be2cb551403f4286e369cfaa1b0d193d65dd5b3dfe90f2650d2	True
+dd16a5ac	interrupt-draft-write	3	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2755	QA543-v1	98116365985666804fdeb8ad7f70fb434a2aa4b4690fae84f9cad7bf27d9a54d	True
+dd16a5ac	interrupt-draft-published	1	backups/.write-<UUID>	folder	0o700	-	-	0	-	-	True
+dd16a5ac	interrupt-draft-published	1	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2755	QA543-v2	9a1a357d2296cd3b9ad5272ef5daf7a26f7d4b1c059df3febd0d7c353f90e815	True
+dd16a5ac	interrupt-draft-published	2	backups/.write-<UUID>	folder	0o700	-	-	0	-	-	True
+dd16a5ac	interrupt-draft-published	2	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v2	c15313e86dc24cbccabc8f2da5ed740ff7976c745ed78f9da7e00edd2891ea78	True
+dd16a5ac	interrupt-draft-published	3	backups/.write-<UUID>	folder	0o700	-	-	0	-	-	True
+dd16a5ac	interrupt-draft-published	3	backups/.backup-<UUID>	file	0o600	.backup-<UUID>	0o600	2756	QA543-v2	d2c866e988203e73261f032af99d9fc682b87ad435f3b03228cde9a4ef78a9f9	True
+dd16a5ac	interrupt-attachment	1	attachments/.write-<UUID>	folder	0o700	<UUID>.aesgcm	0o600	60	synthetic attachment v2	5ba4dae0dff1c6685512049de4dcf072ea295cc06f132565a40d15bcfed80d6f	True
+dd16a5ac	interrupt-attachment	2	attachments/.write-<UUID>	folder	0o700	<UUID>.aesgcm	0o600	60	synthetic attachment v2	7b8303819cd71c4143db23fee8de71b9ac9bd3b8ca9e2f5c62c38a491a1b7ebe	True
+dd16a5ac	interrupt-attachment	3	attachments/.write-<UUID>	folder	0o700	<UUID>.aesgcm	0o600	60	synthetic attachment v2	e20663d0534638a5d8bcd8f293b15f1f51ded59b3b2fd786d897ecc4a8d62926	True

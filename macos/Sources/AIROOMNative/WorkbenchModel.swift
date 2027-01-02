@@ -174,7 +174,7 @@ final class WorkbenchModel: ObservableObject {
         }
     }
 
-    func backup() { lifecycle.host.backup() }
+    func backup(then refresh: @escaping @MainActor () -> Void = {}) { backups.backup(then: refresh) }
     func backupFiles() -> [BackupFile] { backups.backupFiles() }
     func previewBackup(_ file: URL) -> Result<BackupSummary, Error> { backups.previewBackup(file) }
     func deleteBackup(_ file: URL) { backups.deleteBackup(file) }

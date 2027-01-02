@@ -1,17 +1,17 @@
 import AppKit
 import SwiftUI
 import XCTest
-import AIROOMCore
+@testable import AIROOMCore
 @testable import AIROOMNative
 
 /// Mount real SwiftUI roots in CI without screenshots, external accounts or the user's archive.
 @MainActor
 final class WorkbenchEnvironmentTests: XCTestCase {
-    private func loaded() async throws -> WorkbenchModel {
+    private func loaded(protector: TestStateProtector = TestStateProtector()) async throws -> WorkbenchModel {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-ui-\(UUID())")
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        let disk = try LocalStateStore(root: root, protector: TestStateProtector())
+        let disk = try LocalStateStore(root: root, protector: protector)
         try disk.save(SavedState(settings: NativeSettings(language: .zhTW), conversations: [Conversation(agent: .claude)]))
         let model = WorkbenchModel(store: disk, startsBackgroundWork: false, runner: FakeCLIRunner([:]))
         try await waitUntil { model.lifecycle.host.isLoaded }
@@ -503,6 +503,58 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         XCTAssertNotEqual(try store.load().conversations.first?.draft, "last keystroke")
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
         XCTAssertEqual(try store.load().conversations.first?.draft, "last keystroke")
+    }
+
+    private func holdArchive(_ root: URL) throws -> DispatchSemaphore {
+        let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        DispatchQueue(label: "AIROOM busy app archive").async {
+            do {
+                try MaterialTransaction(root: root).locked {
+                    entered.signal()
+                    _ = release.wait(timeout: .now() + 3)
+                }
+            } catch { XCTFail("Lock failed: \(error)") }
+        }
+        guard entered.wait(timeout: .now() + 5) == .success else { throw CancellationError() }
+        return release
+    }
+
+    func testDelegateDefersQuitUntilTheBackupAndLastDraftReachDisk() async throws {
+        let protector = TestStateProtector()
+        let model = try await loaded(protector: protector)
+        let host = model.lifecycle.host
+        let store = try XCTUnwrap(model.archiveStore.persistence)
+        let delegate = AppDelegate()
+        delegate.workbench = model
+        let release = try holdArchive(store.root)
+        defer { release.signal() }
+        var refreshed = false, answers = [Bool]()
+        host.setDraft("at backup", for: .claude)
+        host.draftChanged(.claude)
+        model.backup { refreshed = true }
+        host.setDraft("at quit", for: .claude)
+        host.draftChanged(.claude)
+        let reply = delegate.attemptToQuit(activate: { XCTFail("No failure to present") }, confirm: { _, _ in
+            XCTFail("Waiting for the lock must not prompt for data loss.")
+            return false
+        }, reply: { answers.append($0) })
+        XCTAssertEqual(reply, .terminateLater)
+        XCTAssertTrue(model.lifecycle.confirmingQuit)
+        host.setDraft("while waiting", for: .claude)
+        host.draftChanged(.claude)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(answers.isEmpty)
+        XCTAssertFalse(refreshed)
+        release.signal()
+        try await waitUntil { !answers.isEmpty }
+        XCTAssertEqual(answers, [true])
+        XCTAssertTrue(refreshed)
+        XCTAssertFalse(model.lifecycle.confirmingQuit)
+        XCTAssertNil(host.quitReason)
+        XCTAssertEqual(try store.load().conversations.first?.draft, "while waiting")
+        let reader = try LocalStateStore(root: store.root.appendingPathComponent("reader"), protector: protector)
+        let copy = try reader.restore(from: XCTUnwrap(store.backups().first?.url))
+        XCTAssertEqual(copy.conversations.first?.draft, "at backup")
     }
 
     func testCancellingQuitDoesNotReportAnotherFailureOnActivation() async throws {

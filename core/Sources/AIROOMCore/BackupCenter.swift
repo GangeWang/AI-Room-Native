@@ -75,6 +75,12 @@ import Foundation
     private func replace(from source: StateRestorer.Source, in store: LocalStateStore,
                          using host: any RestoreHost, confirmedCopy: URL?) {
         let pending = draftsForCopy
+        // Flushing a pending command can itself enqueue a write. Never
+        // install a different account underneath an older snapshot.
+        guard !store.writes.isBusy else {
+            report(.restoreFailed(ArchiveWriteError.busy, previousLanguage: state.archive.settings.language))
+            return
+        }
         switch restorer.replace(from: source, in: store, drafts: pending, confirmedUnverifiedCopy: confirmedCopy) {
         case .restored(let restored, let paused, let completion):
             let previousLanguage = state.archive.settings.language
@@ -112,16 +118,62 @@ import Foundation
         return BackupDrafts(unsaved: state.archive, pending: pending)
     }
 
-    public func backup() {
-        guard state.storage.canPersist, let store = state.persistence else { return }
-        // A backup of an old plaintext account performs migration first.
-        do {
-            let file = try store.backup(drafts: draftsForCopy)
+    package enum Copy {
+        case backup
+        case portable(URL, password: String)
+    }
+
+    /// Take drafts once at the click, without resetting the editing timer.
+    /// A preceding queued write can still fail before this request runs.
+    package func copy(_ request: Copy, mayWait: Bool = true, complete: @escaping @MainActor (BackupReport) -> Void) {
+        guard state.storage.canPersist, let store = state.persistence else {
+            switch request {
+            case .backup: complete(.backupFailed(CocoaError(.fileWriteNoPermission)))
+            case .portable: complete(.exportUnavailable)
+            }
+            return
+        }
+        let pending = draftsForCopy, snapshot = state.archive
+        let attempt = { [state] in
+            guard state.storage.canPersist else { throw CocoaError(.fileWriteNoPermission) }
+            let drafts = state.lastSaveFailed ? BackupDrafts(unsaved: snapshot, pending: pending) : pending
+            let result: BackupReport
+            switch request {
+            case .backup:
+                result = .backedUp(try store.backup(drafts: drafts, waiting: false))
+            case .portable(let file, let password):
+                try store.exportPortable(to: file, password: password, drafts: drafts, waiting: false)
+                result = .exported(file)
+            }
             state.afterMaterialTransaction()
-            report(.backedUp(file))
-        } catch {
-            state.afterMaterialTransaction(rollbackFailed: error is AttachmentRollbackError)
-            report(.backupFailed(error))
+            complete(result)
+        }
+        let failed = { [state] (error: Error) in
+            if !(error is ArchiveWriteError) {
+                state.afterMaterialTransaction(rollbackFailed: error is AttachmentRollbackError)
+            }
+            switch request {
+            case .backup: complete(.backupFailed(error))
+            case .portable: complete(.exportFailed(error))
+            }
+        }
+        if mayWait {
+            store.writes.submit(kind: .copy, attempt, onFailure: failed)
+        } else {
+            do {
+                try store.writes.requireIdle()
+                try attempt()
+            } catch { failed(error) }
+        }
+    }
+
+    public func backup() { backup(then: {}) }
+
+    package func backup(then refresh: @escaping @MainActor () -> Void) {
+        guard state.storage.canPersist, state.persistence != nil else { return }
+        copy(.backup, mayWait: true) { [report] result in
+            report(result)
+            refresh()
         }
     }
 
@@ -149,20 +201,19 @@ import Foundation
     }
 
     public func exportPortable(to file: URL, password: String) -> Bool {
-        guard state.storage.canPersist, let store = state.persistence else {
-            report(.exportUnavailable)
-            return false
+        requestExport(to: file, password: password, mayWait: false) == true
+    }
+
+    /// Nil means the password sheet may dismiss. Only a completion report
+    /// announces a successful export.
+    package func requestExport(to file: URL, password: String, mayWait: Bool = true) -> Bool? {
+        var success: Bool?
+        copy(.portable(file, password: password), mayWait: mayWait) { [report] result in
+            if case .exported = result { success = true }
+            else { success = false }
+            report(result)
         }
-        do {
-            try store.exportPortable(to: file, password: password, drafts: draftsForCopy)
-            state.afterMaterialTransaction()
-            report(.exported(file))
-            return true
-        } catch {
-            state.afterMaterialTransaction(rollbackFailed: error is AttachmentRollbackError)
-            report(.exportFailed(error))
-            return false
-        }
+        return success
     }
 
     public func openPortable(_ file: URL, password: String) -> Result<PortableExport, Error> {

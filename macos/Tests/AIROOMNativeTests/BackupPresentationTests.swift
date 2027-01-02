@@ -41,6 +41,22 @@ final class BackupPresentationTests: XCTestCase {
         }
     }
 
+    func testBusyAndTimedOutWritesExplainTheNextStepInBothLanguages() {
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let words = BackupPresentation(language: language)
+            let busy = words.saveFailure(ArchiveWriteError.busy)
+            XCTAssertTrue(busy.contains(language == .english ? "Keep your edits" : "保留目前的修改"), busy)
+            let interrupted = words.saveFailure(ArchiveWriteError.interrupted)
+            XCTAssertTrue(interrupted.contains(language == .english ? "check the files" : "確認檔案"), interrupted)
+            let timeout = ArchiveWriteError.timedOut
+            for text in [words.saveFailure(timeout), words.text(.backupFailed(timeout)), words.text(.exportFailed(timeout))] {
+                XCTAssertTrue(text.contains(language == .english ? "attachment folder" : "附件資料夾"), text)
+                XCTAssertTrue(text.contains(language == .english ? "Keep AI Room open" : "保持 AI Room 開啟"), text)
+                XCTAssertTrue(text.contains(language == .english ? "try again" : "再試"), text)
+            }
+        }
+    }
+
     func testLocalRollbackFailureReportsHowToRecoverAndClearsAfterRecovery() async throws {
         let device = TestStateProtector()
         let active = try LocalStateStore(root: root, protector: device)
@@ -71,7 +87,12 @@ final class BackupPresentationTests: XCTestCase {
         let notice = try XCTUnwrap(archive.attachmentRepairNotice)
         XCTAssertTrue(notice.contains("write permissions"))
         XCTAssertTrue(notice.contains("free space"))
-        XCTAssertTrue(try XCTUnwrap(status.message).contains("write permissions"))
+        let detail = try XCTUnwrap(status.message)
+        XCTAssertTrue(detail.contains("write permissions"))
+        XCTAssertTrue(detail.contains("Move only the listed files"))
+        XCTAssertTrue(detail.hasSuffix("\n" + file.path))
+        XCTAssertFalse(detail.contains("external change"))
+        XCTAssertFalse(detail.contains(".material-"))
         XCTAssertFalse(notice.contains("reimport"))
         XCTAssertFalse(notice.contains(id.uuidString))
         XCTAssertFalse(notice.contains(root.path))
@@ -80,7 +101,16 @@ final class BackupPresentationTests: XCTestCase {
         let loaded = await withCheckedContinuation { continuation in
             reopened.state.loadInBackground { result in continuation.resume(returning: result) }
         }
-        XCTAssertThrowsError(try loaded.get()) { XCTAssertTrue($0 is AttachmentRollbackError) }
+        XCTAssertThrowsError(try loaded.get()) { error in
+            XCTAssertTrue(error is AttachmentRollbackError)
+            for language in [InterfaceLanguage.zhTW, .english] {
+                let text = ArchiveLoadMessage(language: language).text(error)
+                XCTAssertTrue(text.hasSuffix("\n" + file.path))
+                XCTAssertTrue(text.contains(language == .english ? "Restoring a local backup is blocked" : "無法從本機備份還原"))
+                XCTAssertFalse(text.contains(".material-"))
+                XCTAssertFalse(text.contains("external change"))
+            }
+        }
         XCTAssertTrue(try XCTUnwrap(reopened.attachmentRepairNotice).contains("寫入權限"))
         XCTAssertFalse(reopened.storageAvailable)
         XCTAssertEqual(try Data(contentsOf: file), foreign)

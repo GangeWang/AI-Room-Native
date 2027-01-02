@@ -91,6 +91,9 @@ struct StateBackups {
     /// The encrypted state file being protected.
     let state: URL
     let files: SealedFiles
+    var applyMetadata: (URL, [FileAttributeKey: Any]) throws -> Void = { file, attributes in
+        try FileManager.default.setAttributes(attributes, ofItemAtPath: file.path)
+    }
     /// Turns a state from before encryption into the encrypted file, if that is all there is.
     let migrate: () throws -> Void
 
@@ -122,9 +125,22 @@ struct StateBackups {
         let suffix = ".airoombackup"
         let file = directory.appendingPathComponent(name + suffix, isDirectory: false)
         try migrate() // Before making an encrypted backup.
-        let temporary = directory.appendingPathComponent(".backup-\(UUID())", isDirectory: false)
+        // Foundation can round the birth time differently while setting
+        // attributes. Use a prescribed whole millisecond that round-trips.
+        let created = Date(timeIntervalSince1970: (now.timeIntervalSince1970 * 1_000).rounded(.down) / 1_000)
+        let output = ArchiveWriteRecovery.Output.backup(UUID(), creation: created)
+        let temporary = directory.appendingPathComponent(output.name, isDirectory: false)
         let staged = try FileAccessPath.url(temporary)
-        defer { try? fm.removeItem(at: staged) }
+        let ownership = ArchiveWriteRecovery(root: state.deletingLastPathComponent(), protector: files.protector)
+        var ticket: ArchiveWriteRecovery.Ticket?
+        defer { ticket?.finish() }
+        // Establish ownership before changing attributes. Replacing a draft
+        // changes file identity even though the temporary name stays put.
+        func registered() {
+            let previous = ticket
+            ticket = ownership.track(output)
+            previous?.finish(superseded: true)
+        }
         #if os(Windows)
         // Inaccessible state must not be mistaken for a new account with no state.
         let copyFromDisk = try !currentAlreadyPreserved && disk.entry(at: state) != nil
@@ -138,10 +154,12 @@ struct StateBackups {
                 throw LocalBackupError.invalidBackupFile(source.lastPathComponent)
             }
             try fm.copyItem(at: source, to: staged)
+            registered()
         } else {
-            try files.write(try files.seal(drafts?.state ?? SavedState()), to: temporary)
+            try files.write(try files.seal(drafts?.state ?? SavedState()), to: temporary,
+                            tracking: output, published: registered)
         }
-        try fm.setAttributes([.posixPermissions: 0o600, .creationDate: now, .modificationDate: now], ofItemAtPath: staged.path)
+        try applyMetadata(staged, [.posixPermissions: 0o600, .creationDate: created, .modificationDate: now])
         let decoded: SavedState
         do {
             // Validate the exact bytes we will publish without re-encrypting or applying the external-file size limit.
@@ -158,8 +176,9 @@ struct StateBackups {
             try checkAddedAttachments(drafts.addedAttachmentIDs(since: copyFromDisk ? decoded : nil))
         }
         if let drafts, copyFromDisk {
-            try files.write(try files.seal(drafts.merging(into: decoded)), to: temporary)
-            try fm.setAttributes([.creationDate: now, .modificationDate: now], ofItemAtPath: staged.path)
+            try files.write(try files.seal(drafts.merging(into: decoded)), to: temporary,
+                            tracking: output, published: registered)
+            try applyMetadata(staged, [.creationDate: created, .modificationDate: now])
             _ = try files.openState(Data(contentsOf: staged, options: .mappedIfSafe))
         }
         try fm.moveItem(at: staged, to: FileAccessPath.url(file))

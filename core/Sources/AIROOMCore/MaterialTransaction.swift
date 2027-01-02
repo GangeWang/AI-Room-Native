@@ -2,9 +2,12 @@ import AIROOMFiles
 import Foundation
 
 /// Saving failed and one or more new attachments could not be rolled back.
-struct AttachmentRollbackError: Error {
+package struct AttachmentRollbackError: Error {
     let cause: Error
     let remaining: [String]
+    /// Only occupied live names for which the original still has a verified
+    /// recovery link. Never infer these from a system error or a receipt path.
+    package let blockedPaths: [String]
 }
 
 /// Local publication and a transferred repair need different instructions.
@@ -351,6 +354,10 @@ struct MaterialTransaction {
 
     struct Unpublished: Error {}
 
+    private struct Occupied: LocalizedError {
+        var errorDescription: String? { CocoaError(.fileWriteFileExists).localizedDescription }
+    }
+
     func pendingRepairs() throws -> AttachmentRepairs {
         var local = false, transferred = false
         let items = try stages()
@@ -412,17 +419,19 @@ struct MaterialTransaction {
         return copies
     }
 
+    private enum RollbackPass { case preflight, apply }
+
     /// Replaying this more than once is safe. A different live file, even
     /// one with identical bytes, belongs to somebody else and must survive.
     private func restore(_ expected: Identity, repair: Repair, recovery: URL,
-                         source: URL, target: URL, active: Bool) throws {
+                         source: URL, target: URL, active: Bool, pass: RollbackPass) throws {
         guard try identity(vault) == repair.vault else { throw CocoaError(.fileReadCorruptFile) }
         let kept = recovery.appendingPathComponent(target.lastPathComponent)
         let current = try inspect(target)
         if let current, current.kind == .regular, Identity(current) == expected {
             // The original is already in place. Neither a missing recovery
             // directory nor an inaccessible extra name requires a rollback.
-            if (try? identity(recovery)) == repair.recovery, (try? inspect(kept)) == current {
+            if pass == .apply, (try? identity(recovery)) == repair.recovery, (try? inspect(kept)) == current {
                 try? removeDuplicate(kept, target, current)
             }
             return
@@ -436,16 +445,45 @@ struct MaterialTransaction {
         }
         if let current {
             guard try inspect(source.deletingLastPathComponent())?.kind == .directory,
-                  current.kind == .regular, try inspect(source) == current else {
+                  current.kind == .regular, let staged = try inspect(source), staged.kind == .regular else {
                 throw CocoaError(.fileWriteFileExists)
             }
-            try removeLink(target)
+            guard staged == current else { throw Occupied() }
         }
+        guard pass == .apply else { return }
+        if current != nil { try removeLink(target) }
         try files.linkExclusive(from: kept, to: target)
         guard try inspect(target) == old, try inspect(kept) == old else { throw CocoaError(.fileReadCorruptFile) }
         // The actual rollback is complete. A redundant name that cannot
         // be removed must not prevent opening a healthy account.
         try? removeDuplicate(kept, target, old)
+    }
+
+    private func rollback(_ manifest: Manifest, in folder: URL, active: Bool, pass: RollbackPass) throws {
+        let recovery = recoveryFolder(manifest.id)
+        var remaining: [String] = []
+        var blocked = Set<String>()
+        for id in manifest.attachments {
+            let source = file(id, under: folder), target = file(id, under: root)
+            do {
+                if let repair = manifest.repair, let old = repair.originals[id] {
+                    try restore(old, repair: repair, recovery: recovery, source: source, target: target, active: active, pass: pass)
+                    continue
+                }
+                guard try inspect(source.deletingLastPathComponent())?.kind == .directory,
+                      try inspect(target.deletingLastPathComponent())?.kind == .directory,
+                      let original = try inspect(source), original.kind == .regular,
+                      try inspect(target) == original else { continue }
+                if pass == .apply { try removeLink(target) }
+            } catch {
+                if error is Occupied { blocked.insert(PathRules.current.native(target.path)) }
+                remaining.append("\(target.lastPathComponent) (\(error.localizedDescription))")
+            }
+        }
+        if !remaining.isEmpty {
+            throw AttachmentRollbackError(cause: CocoaError(.fileWriteUnknown), remaining: remaining,
+                                          blockedPaths: blocked.sorted())
+        }
     }
 
     func finish(_ folder: URL) throws {
@@ -455,26 +493,13 @@ struct MaterialTransaction {
         if let staged = try inspect(state) {
             guard staged.kind == .regular else { throw CocoaError(.fileReadCorruptFile) }
             let active = try inspect(ready(folder)) != nil
-            var remaining: [String] = []
-            for id in manifest.attachments {
-                let source = file(id, under: folder), target = file(id, under: root)
-                do {
-                    if let repair = manifest.repair, let old = repair.originals[id] {
-                        try restore(old, repair: repair, recovery: recovery, source: source, target: target, active: active)
-                        continue
-                    }
-                    guard try inspect(source.deletingLastPathComponent())?.kind == .directory,
-                          try inspect(target.deletingLastPathComponent())?.kind == .directory,
-                          let original = try inspect(source), original.kind == .regular,
-                          try inspect(target) == original else { continue }
-                    try removeLink(target)
-                } catch {
-                    remaining.append("\(target.lastPathComponent) (\(error.localizedDescription))")
-                }
+            // An occupied name anywhere in a repair must stop the whole batch
+            // before returning originals or dropping any newly installed links.
+            // Apply checks ownership again. Plain additions keep their existing retry behavior.
+            if active, manifest.repair != nil {
+                try rollback(manifest, in: folder, active: active, pass: .preflight)
             }
-            if !remaining.isEmpty {
-                throw AttachmentRollbackError(cause: CocoaError(.fileWriteUnknown), remaining: remaining)
-            }
+            try rollback(manifest, in: folder, active: active, pass: .apply)
             // Never let deletion of an aborted stage look like publication.
             if manifest.encrypted, try inspect(approval(folder)) != nil {
                 try files.unlinkIfPresent(approval(folder))
