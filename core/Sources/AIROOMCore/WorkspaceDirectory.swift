@@ -156,7 +156,9 @@ final class WorkspaceDirectory {
         try workspaceIO { try WorkspaceRoot.writeJournal(data, to: journal) }
     }
 
-    func applyJournaled(_ edits: [Edit], journal: URL, usingSnapshots: Bool = true, commit: () throws -> Void) throws {
+    func applyJournaled(_ edits: [Edit], journal: URL, usingSnapshots: Bool = true,
+                        preparation: WorkspacePreparation? = nil, commit: () throws -> Void) throws {
+        try workspaceIO { try preparation?.requireClear() }
         var applied: [Edit] = []
         #if os(Windows)
         let removals = WorkspaceRoot.PendingRemovals(in: root, beside: journal)
@@ -170,20 +172,22 @@ final class WorkspaceDirectory {
                     continue
                 }
                 #endif
-                try replace(edit.path, expected: edit.before, with: edit.after, checkPermissions: edit.checkPermissions)
+                try replace(edit.path, expected: edit.before, with: edit.after, checkPermissions: edit.checkPermissions, preparation: preparation)
                 applied.append(edit)
             }
             try commit()
         } catch {
             var restored = true
             for edit in applied.reversed() {
-                do { try replace(edit.path, expected: edit.after, with: edit.before, checkPermissions: edit.checkPermissions) }
+                do { try replace(edit.path, expected: edit.after, with: edit.before, checkPermissions: edit.checkPermissions, preparation: preparation) }
                 catch { restored = false }
             }
             #if os(Windows)
             try workspaceIO { try removals.rollback() }
             #endif
             if case WorkspaceError.recoveryRequired = error { throw error }
+            do { try preparation?.requireClear() }
+            catch { throw WorkspaceError.recoveryRequired(journal.path) }
             if !restored { throw WorkspaceError.recoveryRequired(journal.path) }
             try? copies.remove(journal)
             throw error
@@ -258,9 +262,14 @@ final class WorkspaceDirectory {
         return needed
     }
 
-    func recover(_ edits: [Edit]) throws {
+    func recoverPreparation(_ preparation: WorkspacePreparation?) throws {
+        guard let preparation else { return }
+        try workspaceIO { try root.recoverPreparation(preparation) }
+    }
+
+    func recover(_ edits: [Edit], preparation: WorkspacePreparation? = nil) throws {
         for edit in edits {
-            try replace(edit.path, expected: edit.before, with: edit.after, checkPermissions: edit.checkPermissions)
+            try replace(edit.path, expected: edit.before, with: edit.after, checkPermissions: edit.checkPermissions, preparation: preparation)
         }
     }
 
@@ -271,7 +280,12 @@ final class WorkspaceDirectory {
         try workspaceIO { try root.matches(path, expected, checkPermissions: checkPermissions) }
     }
 
-    private func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool) throws {
-        try workspaceIO { try root.replace(path, expected: expected, with: replacement, checkPermissions: checkPermissions) }
+    private func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool,
+                         preparation: WorkspacePreparation?) throws {
+        try workspaceIO {
+            try preparation?.requireClear()
+            try root.replace(path, expected: expected, with: replacement, checkPermissions: checkPermissions, preparation: preparation)
+            try preparation?.requireClear()
+        }
     }
 }

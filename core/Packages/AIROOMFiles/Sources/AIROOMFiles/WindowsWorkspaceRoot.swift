@@ -388,8 +388,10 @@ public final class WorkspaceRoot {
         case owner(URL, latest: Handle? = nil)
     }
 
-    private static func copy(_ source: Handle, to destination: URL, preserving metadata: CopyDetails?) throws {
+    private static func copy(_ source: Handle, to destination: URL, preserving metadata: CopyDetails?,
+                             created: (Handle) throws -> Void = { _ in }) throws {
         try create(destination) { file in
+            try created(file)
             while true {
                 let bytes = try chunk(source)
                 if bytes.isEmpty { break }
@@ -655,15 +657,83 @@ public final class WorkspaceRoot {
         if checked == nil { throw WorkspaceFileError.conflict([path]) }
     }
 
+    /// Keep the target directory pinned and remove only the exact regular
+    /// file recorded on creation. Additional streams, access rules and links
+    /// require the same protection as an original during recovery.
+    public func recoverPreparation(_ preparation: WorkspacePreparation) throws {
+        guard let (item, path, source) = try preparation.pending() else { return }
+        _ = try withParent(path, create: false) { file in
+            let url = file.deletingLastPathComponent().appendingPathComponent(item.name)
+            if item.isReservation {
+                guard let handle = try Self.open(url) else { return }
+                var info = BY_HANDLE_FILE_INFORMATION()
+                guard GetFileInformationByHandle(handle.value, &info),
+                      info.nNumberOfLinks == 1, info.nFileSizeHigh == 0, info.nFileSizeLow == 0 else {
+                    throw WorkspaceFileError.conflict([url.path])
+                }
+                // An empty default stream does not rule out other content.
+                try WindowsUndoMetadata.requireRestorable(handle.value, at: url.path)
+                try preparation.preserve(item)
+                return
+            }
+            guard let handle = try Self.open(url, removing: true) else { return }
+            let id = try WindowsFileID(handle: handle.value)
+            guard item.matches(id.entry(kind: .regular, fileSystem: nil, legacyIndex: nil)) else {
+                throw WorkspaceFileError.conflict([url.path])
+            }
+            let saved = try Self.required(source)
+            let marked = try WindowsUndoMetadata.requireRestorable(handle.value, at: url.path, savingDownload: true)
+            if marked {
+                guard try WindowsDownload.equal(url, handle.value, source, saved.value, marked: true) else {
+                    throw WorkspaceFileError.conflict([url.path])
+                }
+            }
+            while true {
+                let part = try Self.chunk(handle)
+                if part.isEmpty { break }
+                guard try Self.chunk(saved, part.count) == part else { throw WorkspaceFileError.conflict([url.path]) }
+            }
+            try WindowsRemoval.remove(handle.value)
+        }
+        try preparation.finish(item.token)
+    }
+
     public func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool) throws {
+        try replace(path, expected: expected, with: replacement, checkPermissions: checkPermissions, preparation: nil)
+    }
+
+    public func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool,
+                        preparation: WorkspacePreparation?) throws {
         let found = try withParent(path, create: replacement != nil) { file in
             if let replacement {
-                let temporary = file.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())")
+                // A new file must inherit the destination's ACL. Do not
+                // move it into place from a different private directory.
+                let token = Foundation.UUID()
+                let temporary = file.deletingLastPathComponent().appendingPathComponent(".airoom-\(token)")
                 let restoring = expected == nil && checkPermissions
-                try Self.copy(Self.required(replacement), to: temporary, preserving: restoring ? .owner(replacement) : nil)
-                defer { try? TransactionFiles().unlinkIfPresent(temporary) }
-                guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
-                if expected == nil { try Self.install(temporary, as: file, path) } else { try Self.exchange(file, for: temporary) }
+                try preparation?.reserve(token, path: path, source: replacement)
+                var registered = false
+                var prepared = false
+                do {
+                    try Self.copy(Self.required(replacement), to: temporary, preserving: restoring ? .owner(replacement) : nil) { temp in
+                        guard let preparation else { return }
+                        let id = try WindowsFileID(handle: temp.value)
+                        try preparation.record(token, file: id.entry(kind: .regular, fileSystem: nil, legacyIndex: nil))
+                        registered = true
+                        try preparation.created(path)
+                    }
+                    prepared = true
+                    guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
+                    if expected == nil { try Self.install(temporary, as: file, path) }
+                    else { try Self.exchange(file, for: temporary) }
+                } catch {
+                    if let preparation {
+                        if registered { try recoverPreparation(preparation) }
+                        else { try preparation.finish(token) }
+                    } else if prepared { try? TransactionFiles().unlinkIfPresent(temporary) }
+                    throw error
+                }
+                try preparation?.finish(token)
             } else if let expected {
                 // Check again on the same exclusive handle that removes the
                 // addition. In-process rollback also passes through here.

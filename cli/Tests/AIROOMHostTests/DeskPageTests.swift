@@ -15,6 +15,20 @@ final class DeskPageTests: XCTestCase {
 
     override func tearDown() async throws { bench?.close() }
 
+    func testCleanupNoticeDoesNotTurnACommittedUndoIntoAHostFailure() async throws {
+        try await open()
+        bench.host.state.archive.settings.language = .english
+        let words = HostWords(bench.host)
+        let remaining = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-481 this Mac to Trash 移到垃圾桶")
+        for count in [nil, 2] as [Int?] {
+            let notice = words.desk(.revertedWithSnapshot(selectionCount: count, remaining: remaining))
+            XCTAssertFalse(notice.isProblem)
+            XCTAssertTrue(notice.text.contains(count == nil ? "Restored" : "Reverted 2 selected"))
+            XCTAssertTrue(notice.text.hasSuffix(remaining.path))
+        }
+        XCTAssertTrue(words.desk(.undoFailed(CocoaError(.fileWriteNoPermission))).isProblem)
+    }
+
     private static func state(_ messages: [ChatMessage] = [], change: (inout Conversation) -> Void = { _ in }) -> SavedState {
         var state = SampleTestCase.empty(), topic = Conversation(id: SampleTestCase.id(1), agent: .claude, title: "整理發版清單", messages: messages)
         change(&topic)

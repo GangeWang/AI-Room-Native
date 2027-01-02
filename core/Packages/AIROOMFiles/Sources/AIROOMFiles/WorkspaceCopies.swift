@@ -3,10 +3,24 @@ import Foundation
 /// The caller decides which paths belong in a copy, when to commit and how to recover.
 public struct WorkspaceCopies {
     private let manager: FileManager
+    #if os(macOS)
+    private var privateLocks: PrivateCopyLocks?
+    #endif
 
     public init(manager: FileManager = .default) { self.manager = manager }
 
     public var snapshots: WorkspaceSnapshots { WorkspaceSnapshots(manager: manager) }
+
+    /// Opt in at the owner of private storage, never on a general write-back.
+    public func managingPrivateCopies(under root: URL, containers: Set<String>) throws -> Self {
+        #if os(macOS)
+        var result = self
+        result.privateLocks = try PrivateCopyLocks(under: root, containers: containers)
+        return result
+        #else
+        return self
+        #endif
+    }
 
     public func create(_ folder: URL, privateRoot: Bool = false) throws {
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -100,9 +114,27 @@ public struct WorkspaceCopies {
         try WindowsTree.copy(source, to: destination, keepDates: keepDates)
     }
     public func remove(_ item: URL) throws { try WindowsTree.remove(item) }
+    public func permitsSharedDeletion(_ item: URL) -> Bool { WindowsTree.permitsSharedDeletion(item) }
     #else
-    public func copy(_ source: URL, to destination: URL) throws { try manager.copyItem(at: source, to: destination) }
-    public func remove(_ item: URL) throws { try manager.removeItem(at: item) }
+    public func copy(_ source: URL, to destination: URL) throws {
+        try manager.copyItem(at: source, to: destination)
+        #if os(macOS)
+        _ = try privateLocks?.clear(in: destination)
+        #endif
+    }
+
+    public func remove(_ item: URL) throws {
+        #if os(macOS)
+        do { try manager.removeItem(at: item) }
+        catch {
+            // Also retire snapshots written by versions that kept Finder locks.
+            guard (try? privateLocks?.clear(in: item)) == true else { throw error }
+            try manager.removeItem(at: item)
+        }
+        #else
+        try manager.removeItem(at: item)
+        #endif
+    }
     #endif
     public func move(_ source: URL, to destination: URL) throws { try manager.moveItem(at: source, to: destination) }
 }

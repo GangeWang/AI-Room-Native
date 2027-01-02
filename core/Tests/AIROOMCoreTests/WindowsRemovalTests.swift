@@ -22,28 +22,12 @@ final class WindowsRemovalTests: XCTestCase {
         try files.createDirectory(at: project, withIntermediateDirectories: true)
         try files.createDirectory(at: side, withIntermediateDirectories: true)
         for file in [original, before] { try Data("old".utf8).write(to: file) }
-        _ = try stream(original, write: true)
+        _ = try WindowsFileFixture.sampleStream(original, write: true)
         try WindowsFileFixture.setRules("D:P(A;;FA;;;SY)(A;;FA;;;OW)", on: original)
         try WindowsFileFixture.setAttributes(original, readOnly: false, hidden: true)
     }
 
     override func tearDownWithError() throws { if let base { try WorkspaceCopies().remove(base) } }
-
-    /// Foundation treats a colon specially. Exercise the actual second stream.
-    private func stream(_ file: URL, write: Bool = false) throws -> UInt8 {
-        let name = PathRules.windows.native(file.path) + ":sample"
-        let raw = name.withCString(encodedAs: UTF16.self) {
-            CreateFileW($0, write ? DWORD(GENERIC_WRITE) : DWORD(GENERIC_READ), 0, nil,
-                        write ? DWORD(CREATE_NEW) : DWORD(OPEN_EXISTING), 0, nil)
-        }
-        guard let raw, raw != INVALID_HANDLE_VALUE else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
-        defer { CloseHandle(raw) }
-        var byte: UInt8 = write ? 42 : 0
-        var count: DWORD = 0
-        let ok = write ? WriteFile(raw, &byte, 1, &count, nil) : ReadFile(raw, &byte, 1, &count, nil)
-        guard ok, count == 1 else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
-        return byte
-    }
 
     private func checkOriginal(_ url: URL, id: WorkspaceIdentity, created: Date, rules: String) throws {
         let kept = try WorkspaceRoot.readRegularFile(url)
@@ -52,7 +36,7 @@ final class WindowsRemovalTests: XCTestCase {
         XCTAssertEqual(try WindowsFileFixture.rules(of: url), rules)
         XCTAssertTrue(try WindowsFileFixture.isHidden(url))
         XCTAssertEqual(try files.attributesOfItem(atPath: url.path)[.creationDate] as? Date, created)
-        XCTAssertEqual(try stream(url), 42)
+        XCTAssertEqual(try WindowsFileFixture.sampleStream(url), 42)
     }
 
     func testSecondFileInUseRollsBackTheExactDeletedEntry() throws {

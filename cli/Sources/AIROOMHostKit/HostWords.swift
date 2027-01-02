@@ -41,6 +41,7 @@ struct HostWords: BilingualPresentation {
                 // The retained path itself may contain a phrase such as “to Trash”.
                 if case .movingCopiesFailed = $0 { return problem(text) }
                 #endif
+                if case .retainedPreparations = $0 { return problem(text) }
                 return problem(onWindows(text))
             }
         case .legacyProject(let report):
