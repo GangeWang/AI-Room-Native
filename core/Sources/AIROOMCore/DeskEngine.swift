@@ -530,18 +530,24 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         let topic = archive.conversations[index]
         guard topic.id == topicID else { return }
         do {
-            try desk.undoRound(topic: topic.id, agent: agent, original: topic.workFolder, reviewedPaths: reviewedPaths)
-            if let reviewedPaths {
+            let remaining = try desk.undoReportingCleanup(topic: topic.id, agent: agent, original: topic.workFolder,
+                                                          reviewedPaths: reviewedPaths)
+            if reviewedPaths != nil {
                 let note = pick("使用者已撤銷選取檔案的變更，請先核對工作資料夾。",
                                 "The user reverted selected file changes. Check the working folder before continuing.")
                 archive.conversations[index].noteUndo(note)
-                services.report(.revertedSelection(count: reviewedPaths.count))
             } else {
                 if let last = archive.conversations[index].messages.lastIndex(where: { $0.role == .assistant }) {
                     archive.conversations[index].messages[last].body += "\n\n" + SystemNote.changesUndone.text()
                 }
                 // The CLI conversation still remembers those edits; tell it before the next message.
                 archive.conversations[index].noteUndo("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）")
+            }
+            if let remaining {
+                services.report(.revertedWithSnapshot(selectionCount: reviewedPaths?.count, remaining: remaining))
+            } else if let reviewedPaths {
+                services.report(.revertedSelection(count: reviewedPaths.count))
+            } else {
                 services.report(.revertedRound)
             }
             persist()

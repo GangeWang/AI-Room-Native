@@ -34,6 +34,8 @@ public final class DeskWorkspace {
     public struct DiscardResult: Equatable, Sendable {
         public let trashedSnapshots: [URL]
         public let remainingSnapshots: [URL]
+        /// Empty siblings with a reservation but no recorded file identity.
+        public internal(set) var retainedPreparations: [URL] = []
         #if os(Windows)
         /// A move the shell could not verify is reported, never listed as retained.
         package var refusals: [URL: RecycleFailure] = [:]
@@ -43,7 +45,7 @@ public final class DeskWorkspace {
             #if os(Windows)
             if !refusals.isEmpty { return true }
             #endif
-            return !trashedSnapshots.isEmpty || !remainingSnapshots.isEmpty
+            return !trashedSnapshots.isEmpty || !remainingSnapshots.isEmpty || !retainedPreparations.isEmpty
         }
     }
 
@@ -74,16 +76,16 @@ public final class DeskWorkspace {
         self.root = root.standardizedFileURL
         self.checkTrash = checkTrash
         self.trashSnapshot = trashSnapshot
-        #if os(Windows)
-        self.copies = copies.keepingFileDates()
-        #else
-        self.copies = copies
-        #endif
         try Self.requirePrivateDirectory(self.root)
         try Self.requirePrivateDirectory(self.root.appendingPathComponent("copies", isDirectory: true))
         try copies.create(self.root, privateRoot: true)
-        staging = try WorkspaceStaging(storage: self.root.appendingPathComponent("copies", isDirectory: true),
-                                       copies: copies, shortNames: true)
+        let managed = try copies.managingPrivateCopies(under: self.root, containers: ["copies", "rounds"])
+        #if os(Windows)
+        self.copies = managed.keepingFileDates()
+        #else
+        self.copies = managed
+        #endif
+        staging = try WorkspaceStaging(storage: self.root.appendingPathComponent("copies", isDirectory: true), copies: managed, shortNames: true)
     }
 
     public func personalFolder(_ agent: MemberID) throws -> URL {
@@ -177,6 +179,27 @@ public final class DeskWorkspace {
 
     func roundDirectory(_ topic: UUID) -> URL {
         WorkspacePaths.folder(root.appendingPathComponent("rounds", isDirectory: true), topic)
+    }
+
+    private func undoReceipt(_ topic: UUID) -> URL {
+        #if os(Windows)
+        // If renaming the containing folder later fails, the existing
+        // inactive marker also makes this receipt discoverable for retry.
+        roundDirectory(topic).appendingPathComponent("retained")
+        #else
+        roundDirectory(topic).appendingPathComponent("undone.json")
+        #endif
+    }
+
+    private func retainedRound(_ topic: UUID) -> URL {
+        let round = roundDirectory(topic)
+        var name = "retained-\(topic)-\(UUID())"
+        #if os(Windows)
+        if WorkspacePaths.short(round.lastPathComponent) {
+            name = "keep-\(round.lastPathComponent)-\(UUID().uuidString.suffix(12))"
+        }
+        #endif
+        return round.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true)
     }
 
     private func exists(_ url: URL) -> Bool { copies.exists(url) }
@@ -312,6 +335,7 @@ public final class DeskWorkspace {
     public func canUndo(topic: UUID) -> Bool {
         let round = roundDirectory(topic)
         guard (try? checkJournal(topic)) != nil, (try? isActive(round)) == true,
+              !exists(undoReceipt(topic)),
               !exists(round.appendingPathComponent("applied.json")),
               isRegularDirectory(round.appendingPathComponent("work")) else { return false }
         if isRegularDirectory(round.appendingPathComponent("baseline")) { return hasCompleteCopy(topic: topic) }
@@ -337,13 +361,7 @@ public final class DeskWorkspace {
         let parent = round.deletingLastPathComponent()
         // A rebuilt copy must never make snapshots from an older copy eligible again.
         if exists(round), !canUndo(topic: topic) {
-            var name = "retained-\(topic)-\(UUID())"
-            #if os(Windows)
-            if WorkspacePaths.short(round.lastPathComponent) {
-                name = "keep-\(round.lastPathComponent)-\(UUID().uuidString.suffix(12))"
-            }
-            #endif
-            try copies.move(round, to: parent.appendingPathComponent(name))
+            try copies.move(round, to: retainedRound(topic))
         }
         let pending = parent.appendingPathComponent("pending-\(UUID().uuidString)")
         try copies.create(pending)
@@ -374,7 +392,7 @@ public final class DeskWorkspace {
     public func recoverInterruptedRound(topic: UUID, agent: MemberID, original: String) throws {
         guard original.isEmpty, !runningPersonalRounds.contains(topic) else { return }
         try checkTopicPaths(topic)
-        guard existingJournal(topic) == nil else { return }
+        guard existingJournal(topic) == nil, !exists(undoReceipt(topic)) else { return }
         let round = roundDirectory(topic)
         guard try isActive(round), exists(round.appendingPathComponent("work")), !exists(round.appendingPathComponent("personal-after")),
               !exists(round.appendingPathComponent("baseline")) else { return }
@@ -460,6 +478,12 @@ public final class DeskWorkspace {
     }
 
     public func undoRound(topic: UUID, agent: MemberID, original: String, reviewedPaths: Set<String>? = nil) throws {
+        _ = try undoReportingCleanup(topic: topic, agent: agent, original: original, reviewedPaths: reviewedPaths)
+    }
+
+    /// Returns the location of a retired snapshot if its cleanup needs attention.
+    /// Only a failure of the restore or its durable commit throws.
+    func undoReportingCleanup(topic: UUID, agent: MemberID, original: String, reviewedPaths: Set<String>? = nil) throws -> URL? {
         try checkJournal(topic)
         try recoverInterruptedRound(topic: topic, agent: agent, original: original)
         guard canUndo(topic: topic) else { throw WorkspaceError.invalidPhase }
@@ -496,8 +520,29 @@ public final class DeskWorkspace {
             }
             record = try transaction.prepare(edits, preservePermissions: false) { _, _ in [.work: work, .baseline: baseline] }
         }
-        try transaction.apply(record)
-        try copies.remove(round)
+        try transaction.apply(record, completingUndoAt: undoReceipt(topic))
+        // The receipt must outlive an undoable snapshot, even if cleanup
+        // fails halfway. Move it out of the active location first.
+        let retired = retainedRound(topic)
+        do {
+            do { try copies.move(round, to: retired) }
+            catch {
+                #if os(Windows)
+                // A sharing reader can allow unlink but block a folder
+                // rename. Remove the required work tree before the marker.
+                guard copies.permitsSharedDeletion(round) else { throw error }
+                try copies.remove(work)
+                try copies.remove(round)
+                return nil
+                #else
+                throw error
+                #endif
+            }
+        }
+        catch { return round }
+        do { try copies.remove(retired) }
+        catch { return retired }
+        return nil
     }
 
     private func snapshotFiles(_ folder: URL) throws -> [String: URL] {
@@ -660,7 +705,12 @@ public final class DeskWorkspace {
             }
         }
         #else
-        if exists(round) { try copies.remove(round) }
+        // Do not let a partially removed receipt revive a consumed undo point.
+        if exists(undoReceipt(topic)) {
+            let retired = retainedRound(topic)
+            try copies.move(round, to: retired)
+            try copies.remove(retired)
+        } else if exists(round) { try copies.remove(round) }
         #endif
         for snapshot in retained {
             do { trashed.append(try move(snapshot)) }

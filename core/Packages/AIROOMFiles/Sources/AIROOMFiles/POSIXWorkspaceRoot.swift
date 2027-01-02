@@ -156,17 +156,51 @@ public final class WorkspaceRoot {
     }
 
     public func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool) throws {
+        try replace(path, expected: expected, with: replacement, checkPermissions: checkPermissions, preparation: nil)
+    }
+
+    public func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool,
+                        preparation: WorkspacePreparation?) throws {
         let found = try withParent(path, create: replacement != nil) { parent, name in
             if let replacement {
-                let temporary = ".airoom-\(UUID().uuidString)"
                 guard let source = try Self.openFile(at: AT_FDCWD, path: replacement.path) else {
                     throw WorkspaceFileError.missing(replacement.path)
                 }
+                // Inherit the destination group and directory ACL at creation.
+                // A rename from a private staging directory does not reapply them.
+                let token = UUID()
+                let temporary = ".airoom-\(token)"
+                try preparation?.reserve(token, path: path, source: replacement)
                 let out = openat(parent, temporary, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-                guard out >= 0 else { throw Self.fileError(path) }
-                defer { close(out); _ = unlinkat(parent, temporary, 0) }
+                guard out >= 0 else {
+                    let error = Self.fileError(path)
+                    try preparation?.finish(token)
+                    throw error
+                }
+                defer {
+                    if Self.isOpenFile(out, at: parent, name: temporary) { _ = unlinkat(parent, temporary, 0) }
+                    var status = stat()
+                    if preparation != nil, fstatat(parent, temporary, &status, AT_SYMLINK_NOFOLLOW) < 0, errno == ENOENT {
+                        try? preparation?.finish(token)
+                    }
+                    close(out)
+                }
+                let info = try Self.preparedStatus(of: out)
+                if let preparation {
+                    let file = TransactionFiles.Entry(kind: .regular, volume: UInt64(truncatingIfNeeded: info.st_dev),
+                                                      number: UInt64(info.st_ino))
+                    let anchor = PreparationAnchor.read(parent: parent, file: out, info: info,
+                                                        source: try Self.fileStatus(source))
+                    try preparation.record(token, file: file, anchor: anchor)
+                }
+                try preparation?.created(path)
+                #if os(macOS)
+                try Self.copyForPublication(source, to: out, group: info.st_gid, path: path)
+                #else
                 try Self.copy(source, to: out, path: path)
-                guard try Self.matches(parent, name, expected, checkPermissions: supportsPermissions && checkPermissions) else {
+                #endif
+                guard Self.isOpenFile(out, at: parent, name: temporary),
+                      try Self.matches(parent, name, expected, checkPermissions: supportsPermissions && checkPermissions) else {
                     throw WorkspaceFileError.conflict([path])
                 }
                 if expected == nil {
@@ -183,6 +217,66 @@ public final class WorkspaceRoot {
             return true
         }
         if found == nil, expected != nil { throw WorkspaceFileError.conflict([path]) }
+    }
+
+    private static func isOpenFile(_ fd: Int32, at parent: Int32, name: String) -> Bool {
+        var opened = stat(), current = stat()
+        return fstat(fd, &opened) == 0 && fstatat(parent, name, &current, AT_SYMLINK_NOFOLLOW) == 0
+            && current.st_dev == opened.st_dev && current.st_ino == opened.st_ino
+    }
+
+    private static func preparedStatus(of fd: Int32) throws -> stat {
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        return info
+    }
+
+    /// Derive the sibling name from
+    /// the transaction, and its parent from a validated edit under the root.
+    public func recoverPreparation(_ preparation: WorkspacePreparation) throws {
+        guard let (item, path, source) = try preparation.pending() else { return }
+        _ = try withParent(path, create: false) { parent, target in
+            guard let file = try Self.openFile(at: parent, path: item.name) else { return }
+            let info = try Self.fileStatus(file)
+            let location = String(path.dropLast(target.count)) + item.name
+            if item.isReservation {
+                guard info.st_size == 0, info.st_nlink == 1 else { throw WorkspaceFileError.conflict([location]) }
+                try preparation.preserve(item)
+                return
+            }
+            guard let saved = try Self.openFile(at: AT_FDCWD, path: source.path) else {
+                throw WorkspaceFileError.conflict([location])
+            }
+            let frozen = try Self.fileStatus(saved)
+            let entry = TransactionFiles.Entry(kind: .regular, volume: UInt64(truncatingIfNeeded: info.st_dev),
+                                               number: UInt64(info.st_ino))
+            if let expected = item.anchor {
+                guard entry.number == item.number, entry.upperNumber == item.upper,
+                      let actual = PreparationAnchor.read(parent: parent, file: file.fileDescriptor, info: info, source: frozen),
+                      expected.matches(actual, sameDevice: item.volume == entry.volume, complete: info.st_size == frozen.st_size)
+                else { throw WorkspaceFileError.conflict([location]) }
+            } else if !item.matches(entry) {
+                throw WorkspaceFileError.conflict([location])
+            }
+            // A hard link is allowed solely in the linkat-to-unlink interval
+            // of publishing a new file. Never unlink an unrelated extra name.
+            if info.st_nlink == 2 {
+                guard Self.isOpenFile(file.fileDescriptor, at: parent, name: target),
+                      try Self.equal(file, saved, checkPermissions: false) else {
+                    throw WorkspaceFileError.conflict([location])
+                }
+            } else {
+                guard info.st_nlink == 1 else { throw WorkspaceFileError.conflict([location]) }
+                while let data = try file.read(upToCount: 65_536), !data.isEmpty {
+                    guard try saved.read(upToCount: data.count) == data else { throw WorkspaceFileError.conflict([location]) }
+                }
+            }
+            guard Self.isOpenFile(file.fileDescriptor, at: parent, name: item.name),
+                  unlinkat(parent, item.name, 0) == 0 else { throw WorkspaceFileError.recoveryRequired(item.name) }
+        }
+        try preparation.finish(item.token)
     }
 
     private func installNewFile(parent: Int32, temporary: String, name: String, prepared: Int32, path: String) throws {
@@ -291,6 +385,28 @@ public final class WorkspaceRoot {
         defer { close(out) }
         try copy(source, to: out, path: file.path)
     }
+
+    #if os(macOS)
+    // COPYFILE_STAT can replace the inherited group with that of a private
+    // snapshot. The writer may have access to the folder without belonging
+    // to its group, so changing the group back is not always permitted.
+    private static func copyForPublication(_ source: FileHandle, to output: Int32, group: gid_t, path: String) throws {
+        let attributes = try fileStatus(source)
+        let parts = copyfile_flags_t(COPYFILE_DATA | COPYFILE_XATTR | COPYFILE_ACL)
+        let times = [attributes.st_atimespec, attributes.st_mtimespec]
+        guard fcopyfile(source.fileDescriptor, output, nil, parts) == 0,
+              fchmod(output, attributes.st_mode & 0o777) == 0,
+              futimens(output, times) == 0 else { throw fileError(path) }
+
+        // Preserve user metadata without importing snapshot locks or replacing
+        // filesystem-managed flags on the prepared file.
+        let current = try preparedStatus(of: output)
+        let mask = UInt32(UF_HIDDEN | UF_NODUMP)
+        let flags = (current.st_flags & ~mask) | (attributes.st_flags & mask)
+        if flags != current.st_flags, fchflags(output, flags) != 0 { throw fileError(path) }
+        guard current.st_gid == group else { throw WorkspaceFileError.unsafeFile(path) }
+    }
+    #endif
 
     private static func copy(_ source: FileHandle, to output: Int32, path: String) throws {
         #if canImport(Darwin)

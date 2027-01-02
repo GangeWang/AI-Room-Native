@@ -40,6 +40,7 @@ final class DeskRecovery {
         var digests: [String: Data]? = nil
         var rolledBack = false
         var legacyCleanup: Bool? = nil
+        var tracksPreparation: Bool? = nil
     }
 
     struct JournalRevision: Equatable, Sendable {
@@ -52,14 +53,16 @@ final class DeskRecovery {
     private let targets: [Target: URL]
     private let copies: WorkspaceCopies
     private let files: any ProjectWriteFiles
+    private let onCreate: ((String) throws -> Void)?
 
     init(folder: URL, journal: URL, targets: [Target: URL], copies: WorkspaceCopies = WorkspaceCopies(),
-         files: any ProjectWriteFiles = TransactionFiles()) {
+         files: any ProjectWriteFiles = TransactionFiles(), onCreate: ((String) throws -> Void)? = nil) {
         self.folder = folder
         self.journal = journal
         self.targets = targets
         self.copies = copies
         self.files = files
+        self.onCreate = onCreate
     }
 
     func transactionFolder(_ id: UUID) -> URL {
@@ -89,6 +92,7 @@ final class DeskRecovery {
             let saved = try files.map(FileEdit.freezing)
             var record = Record(id: id, destination: folder.standardizedFileURL.path, edits: saved,
                                 snapshots: changes, project: project)
+            record.tracksPreparation = true
             record.digests = try integrity.capture(frozenItems(record, transaction))
             try WorkspaceDirectory.writeJournal(JSONEncoder().encode(record), to: journal)
             return record
@@ -98,13 +102,14 @@ final class DeskRecovery {
         }
     }
 
-    func apply(_ record: Record, commit: () throws -> Void = {}) throws {
+    func apply(_ record: Record, completingUndoAt receipt: URL? = nil, commit: () throws -> Void = {}) throws {
         let transaction = transactionFolder(record.id)
         defer { if !copies.exists(journal) { try? copies.remove(transaction) } }
         try record.project?.validate(folder, journal: journal, files: files)
         try verifyTransaction(record)
         let destination = try WorkspaceDirectory(folder, copies: copies)
-        try destination.applyJournaled(fileEdits(record, transaction), journal: journal) {
+        let preparation = try preparation(for: record)
+        try destination.applyJournaled(fileEdits(record, transaction), journal: journal, preparation: preparation) {
             do {
                 for snapshot in record.snapshots {
                     let target = try targetURL(snapshot.target)
@@ -131,7 +136,12 @@ final class DeskRecovery {
                 throw error
             }
         }
-        do { try copies.remove(journal) }
+        do {
+            // Publish completion in the same directory before any best-effort
+            // snapshot cleanup. Until then the recovery journal stays live.
+            if let receipt { try copies.move(journal, to: receipt) }
+            else { try copies.remove(journal) }
+        }
         catch { throw WorkspaceError.recoveryRequired(journal.path) }
     }
 
@@ -199,7 +209,12 @@ final class DeskRecovery {
         guard let record = try? decodeJournal(data) else { return .inspectUnavailable }
         switch record {
         case .current(let current):
-            return current.rolledBack || (try? verifyTransaction(current)) != nil ? .recover : .inspectUnavailable
+            if current.rolledBack { return .recover }
+            do {
+                try verifyTransaction(current)
+                try preparation(for: current)?.validateReceipt()
+                return .recover
+            } catch { return .inspectUnavailable }
         case .legacy:
             if (try? legacySnapshots()) != nil { return .recover }
             return isWriteBack ? .inspectLegacyWriteBack : .inspectLegacyUndo
@@ -266,9 +281,27 @@ final class DeskRecovery {
         return try WorkspaceStaging.matchesReceiptUpdate(edits, prior: prior, next: next)
     }
 
+    /// Manual acceptance can skip restoring the target. When there is a
+    /// verified preparation, settle it before retiring its only evidence.
+    func settlePreparation(revision: JournalRevision) throws -> [URL] {
+        let snapshot = try Self.journalSnapshot(journal)
+        guard snapshot.revision == revision, case .current(let record) = try decodeJournal(snapshot.data),
+              let identity = record.project, !record.rolledBack else {
+            throw WorkspaceError.recoveryRequired(journal.path)
+        }
+        guard let preparation = try preparation(for: record) else { return [] }
+        try identity.validate(folder, journal: journal, files: files)
+        try verifyTransaction(record)
+        guard try Self.journalSnapshot(journal).revision == revision else {
+            throw WorkspaceError.recoveryRequired(journal.path)
+        }
+        try WorkspaceDirectory(folder, copies: copies).recoverPreparation(preparation)
+        return try preparation.retainedPaths(in: folder)
+    }
+
     /// Install the verified private receipt, never the working copy or a fresh
     /// snapshot of the owner's files. Leave the journal in place on failure.
-    func recordCompletedWrite(revision: JournalRevision) throws {
+    func recordCompletedWrite(revision: JournalRevision) throws -> [URL] {
         let snapshot = try Self.journalSnapshot(journal)
         guard snapshot.revision == revision, case .current(let record) = try decodeJournal(snapshot.data),
               let identity = record.project, record.legacyCleanup != true else {
@@ -280,7 +313,12 @@ final class DeskRecovery {
             throw WorkspaceError.recoveryRequired(journal.path)
         }
         let transaction = transactionFolder(record.id)
+        let destination = try WorkspaceDirectory(folder, copies: copies)
+        let preparation = try preparation(for: record)
+        try destination.recoverPreparation(preparation)
+        let kept = try preparation?.retainedPaths(in: folder) ?? []
         try replaceSnapshot(.written, with: snapshotURL(.written, before: false, transaction), in: transaction)
+        return kept
     }
 
     func recover(revision: JournalRevision? = nil, trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
@@ -293,6 +331,7 @@ final class DeskRecovery {
         }
         try record.project?.validate(folder, journal: journal, files: files)
         let transaction = transactionFolder(record.id)
+        var kept: [URL] = []
         if !record.rolledBack {
             try verifyTransaction(record)
             let destination = try WorkspaceDirectory(folder, copies: copies)
@@ -301,7 +340,12 @@ final class DeskRecovery {
             if let revision, try Self.journalSnapshot(journal).revision != revision {
                 throw WorkspaceError.recoveryRequired(journal.path)
             }
-            try destination.recover(edits)
+            // The current file may not have changed yet. An interrupted
+            // preparation is still ours even when no reverse edits are needed.
+            let preparation = try preparation(for: record)
+            try destination.recoverPreparation(preparation)
+            kept = try preparation?.retainedPaths(in: folder) ?? []
+            try destination.recover(edits, preparation: preparation)
             try restoreSnapshots(snapshots, in: transaction)
             record.rolledBack = true
             try copies.snapshots.write(JSONEncoder().encode(record), to: journal, atomic: true)
@@ -311,14 +355,18 @@ final class DeskRecovery {
             return Self.moveToTrash([directory.appendingPathComponent("baseline-previous"),
                                      directory.appendingPathComponent("baseline-next"), journal], copies: copies, trash: trash)
         }
+        var result: DeskWorkspace.DiscardResult
         if revision != nil {
             let saved = try Self.journalSnapshot(journal)
             guard let finished = try? JSONDecoder().decode(Record.self, from: saved.data),
                   finished.id == record.id, finished.rolledBack else { throw WorkspaceError.recoveryRequired(journal.path) }
-            return try Self.archiveManualRecovery(journal: journal, revision: saved.revision,
-                                                   incompleteStage: nil, copies: copies, trash: trash)
+            result = try Self.archiveManualRecovery(journal: journal, revision: saved.revision,
+                                                    incompleteStage: nil, copies: copies, trash: trash)
+        } else {
+            result = Self.moveToTrash([transaction, journal], copies: copies, trash: trash)
         }
-        return Self.moveToTrash([transaction, journal], copies: copies, trash: trash)
+        result.retainedPreparations = kept
+        return result
     }
 
     private var integrity: RecoveryIntegrity { RecoveryIntegrity(snapshots: copies.snapshots) }
@@ -349,6 +397,28 @@ final class DeskRecovery {
             }
         }
         #endif
+    }
+
+    /// Bind temporary files to the frozen edit slots, including the inverse
+    /// writes of a rollback. Older journals never authorize removing a sibling.
+    private func preparation(for record: Record) throws -> WorkspacePreparation? {
+        guard record.tracksPreparation == true, record.digests != nil else {
+            // A pre-digest journal can still restore its originals, but never
+            // use an unverified sidecar to authorize removing another file.
+            if record.tracksPreparation == true,
+               try files.entry(at: transactionFolder(record.id).appendingPathComponent("preparing.json")) != nil {
+                throw WorkspaceError.recoveryRequired(journal.path)
+            }
+            return nil
+        }
+        var paths: [String: String] = [:]
+        for (index, edit) in record.edits.enumerated() {
+            if edit.before { paths["before-\(index)"] = edit.path }
+            if edit.after { paths["after-\(index)"] = edit.path }
+        }
+        return try workspaceIO {
+            try WorkspacePreparation(directory: transactionFolder(record.id), transaction: record.id, destinations: paths, onCreate: onCreate)
+        }
     }
 
     private func fileEdits(_ record: Record, _ transaction: URL) -> [WorkspaceDirectory.Edit] {

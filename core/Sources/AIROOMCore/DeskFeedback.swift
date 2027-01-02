@@ -35,6 +35,7 @@ public enum DeskReport: Sendable {
     case applyFailed(any Error)
     case revertedSelection(count: Int)
     case revertedRound
+    case revertedWithSnapshot(selectionCount: Int?, remaining: URL)
     case undoFailed(any Error)
 }
 

@@ -53,16 +53,22 @@ final class GitProcessRunnerTests: XCTestCase {
     }
 
     func testDrainsBothOutputsWhileSendingInput() throws {
-        let runner = try makeRunner(script: """
-            /usr/bin/head -c 262144 /dev/zero >&2
-            /bin/cat
-            exit 7
-            """)
+        // Own both byte streams in one process. A diagnostic from sh, head
+        // or cat would otherwise be indistinguishable from Git's own stderr.
+        let runner = try installRunner("""
+            #!/usr/bin/python3 -I
+            import sys
+            sys.stderr.buffer.write(bytes(262144))
+            sys.stderr.buffer.flush()
+            sys.stdout.buffer.write(sys.stdin.buffer.read())
+            sys.exit(7)
+            """, timeout: 5)
         let input = Data(repeating: 97, count: 512 * 1024)
         let result = try runner.run([], in: runner.executable.deletingLastPathComponent(), input: input)
         XCTAssertEqual(result.status, 7)
         XCTAssertEqual(result.stdout, input)
         XCTAssertEqual(result.stderr.utf8.count, 262_144)
+        XCTAssertTrue(result.stderr.utf8.allSatisfy { $0 == 0 }, "A byte on the error pipe changed")
     }
 
     func testExitBeforeReadingInputKeepsTheProcessResult() throws {
@@ -102,9 +108,6 @@ final class GitProcessRunnerTests: XCTestCase {
     }
 
     private func makeRunner(script: String, timeout: TimeInterval = 5) throws -> GitProcessRunner {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
         var script = "#!/bin/sh\n" + script + "\n"
         #if os(Windows)
         // The shell numbers its processes itself, and gives a new one on exec.
@@ -112,6 +115,13 @@ final class GitProcessRunnerTests: XCTestCase {
             script = script.replacingOccurrences(of: own, with: windows)
         }
         #endif
+        return try installRunner(script, timeout: timeout)
+    }
+
+    private func installRunner(_ script: String, timeout: TimeInterval) throws -> GitProcessRunner {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
         let executable = try TestProgram.install(script, at: directory.appendingPathComponent("fixture"))
         return GitProcessRunner(executable: executable, timeout: timeout)
     }

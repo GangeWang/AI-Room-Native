@@ -78,9 +78,13 @@ package struct DeskPresentation: BilingualPresentation {
             let reason = LocalizedUI.text("拒絕寫入，請檢查差異及衝突", language: language)
             return "\(reason): \(failure(error))"
         case .revertedSelection(let count):
-            return pick("已撤銷選取的 \(count) 個檔案。", "Reverted \(count) selected files.")
+            return pick("已撤銷選取的 \(count) 個檔案。", count == 1 ? "Reverted 1 selected file." : "Reverted \(count) selected files.")
         case .revertedRound:
             return pick("已恢復到這一輪開始前的樣子。", "Restored the state from before this turn.")
+        case .revertedWithSnapshot(let count, let remaining):
+            let restored = text(count.map { .revertedSelection(count: $0) } ?? .revertedRound)
+            return restored + pick("舊快照未清理完畢，請檢查下列位置。", " The old snapshot could not be fully removed. Check this location.")
+                + "\n" + remaining.path
         case .undoFailed(let error):
             return pick("無法撤銷: \(failure(error))", "Could not undo: \(failure(error))")
         }
@@ -88,6 +92,7 @@ package struct DeskPresentation: BilingualPresentation {
 
     private func snapshotLines(_ result: DeskWorkspace.DiscardResult, label: (String) -> String) -> [String] {
         var lines: [String] = []
+        if !result.retainedPreparations.isEmpty { lines.append(retainedFiles(result.retainedPreparations)) }
         if !result.trashedSnapshots.isEmpty {
             #if os(Windows)
             lines.append(pick("舊快照已移到 AI Room 回收區", "Old snapshots moved to AI Room Trash"))
@@ -167,5 +172,13 @@ package struct DeskPresentation: BilingualPresentation {
         case let .reply(member, text): (pick("\(member) 回覆了", "\(member) replied"), text)
         case .unfinished(let member): (pick("\(member) 的回覆未完成", "\(member) did not finish replying"), pick("結果待核對，沒有自動重送。", "Check the result. The message was not sent again automatically."))
         }
+    }
+}
+
+extension BilingualPresentation {
+    func retainedFiles(_ files: [URL]) -> String {
+        let detail = pick("無法確認下列空檔是否由 AI Room 建立，已保留在原處。",
+                          "AI Room could not verify that it created these empty files. They were left in place.")
+        return ([detail] + files.map(\.path)).joined(separator: "\n")
     }
 }
