@@ -48,6 +48,37 @@ public sealed class BodyAvatarPeerTests
     }
 
     [Fact]
+    public async Task AnUnclaimedFailedUpgradeCannotReplaceTheOriginalAssertion()
+    {
+        var original = new Xunit.Sdk.XunitException("original assertion");
+        var failure = Task.FromException<WebSocket>(new EndOfStreamException());
+        var reported = await Record.ExceptionAsync(async () =>
+        {
+            await using var peer = new BodyAvatarPeer(CancellationToken.None, failure);
+            throw original;
+        });
+        Assert.Same(original, reported);
+    }
+
+    [Fact]
+    public async Task AcceptStillReportsTheUpgradeFailure()
+    {
+        var failure = new InvalidDataException("invalid upgrade");
+        await using var peer = new BodyAvatarPeer(CancellationToken.None, Task.FromException<WebSocket>(failure));
+        Assert.Same(failure, await Assert.ThrowsAsync<InvalidDataException>(() => peer.Accept()));
+    }
+
+    [Fact]
+    public async Task DisposingThePeerClosesAnUnclaimedSuccessfulUpgrade()
+    {
+        using var channel = new MemoryStream();
+        using var socket = WebSocket.CreateFromStream(channel, isServer: true, subProtocol: null, Timeout.InfiniteTimeSpan);
+        var peer = new BodyAvatarPeer(CancellationToken.None, Task.FromResult(socket));
+        await peer.DisposeAsync();
+        Assert.False(channel.CanRead);
+    }
+
+    [Fact]
     public async Task DisposingThePeerInterruptsAnUnclaimedIncompleteUpgrade()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));

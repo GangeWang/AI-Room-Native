@@ -16,12 +16,12 @@ internal sealed class BodyAvatarPeer : IAsyncDisposable
     readonly CancellationToken deadline;
     Task<WebSocket>? opening;
 
-    public BodyAvatarPeer(CancellationToken deadline)
+    public BodyAvatarPeer(CancellationToken deadline, Task<WebSocket>? firstUpgrade = null)
     {
         this.deadline = deadline;
         listener.Start();
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(deadline);
-        ExpectConnection();
+        opening = firstUpgrade ?? Upgrade(lifetime.Token);
     }
 
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -48,10 +48,14 @@ internal sealed class BodyAvatarPeer : IAsyncDisposable
         try
         {
             lifetime.Cancel();
-            // An earlier assertion may have failed before Accept took ownership.
-            if (opening is not null) (await opening.ConfigureAwait(false)).Dispose();
+            if (opening is not { } unclaimed) return;
+            // Only Accept reports an upgrade failure. An abandoned handshake
+            // must not replace the assertion that caused the room to unwind.
+            WebSocket socket;
+            try { socket = await unclaimed.ConfigureAwait(false); }
+            catch { return; }
+            socket.Dispose();
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         finally
         {
             listener.Stop();

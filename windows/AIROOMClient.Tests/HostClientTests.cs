@@ -1,8 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO.Pipelines;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
-using System.Threading.Channels;
 using AIROOM.Client;
 using AIROOM.Desktop.Backend;
 using AIROOM.Desktop.Shell;
@@ -54,60 +52,24 @@ public sealed class HostClientTests
         public async Task InputEnds() => Assert.Null(await calls.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
-    /// <summary>Stands in for the interface thread: one thing after another.</summary>
-    private readonly Channel<Action> queue = Channel.CreateUnbounded<Action>();
-    private int taken;
+    private readonly HostCallbackQueue queue;
     private readonly ConcurrentQueue<FakeHost> hosts = new();
     private Func<FakeHost> make = () => new FakeHost();
     private readonly HostClient client;
 
     public HostClientTests()
     {
-        client = new HostClient(() => { var host = make(); hosts.Enqueue(host); return host; }, @"C:\data",
-            action => queue.Writer.TryWrite(action));
-    }
-
-    // The fake host reads and replies on the pool. Blocking the worker that
-    // plays the UI can prevent the very callback being awaited from running.
-    private async Task RunUntil(Func<bool> until, [CallerArgumentExpression(nameof(until))] string? condition = null)
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        while (!until())
-        {
-            var action = await Dequeue(condition, deadline.Token);
-            action();
-        }
-    }
-
-    private async Task<Action> HoldNextFrame()
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        return await Dequeue("a queued frame", deadline.Token);
-    }
-
-    private async Task<Action> Dequeue(string? condition, CancellationToken deadline)
-    {
-        try
-        {
-            var action = await queue.Reader.ReadAsync(deadline);
-            taken++;
-            return action;
-        }
-        catch (OperationCanceledException error) when (deadline.IsCancellationRequested)
-        {
-            throw new TimeoutException(
-                $"Waiting for {condition}, state {client.State}, hosts {hosts.Count}, " +
-                $"callbacks taken {taken}, queued {queue.Reader.Count}. {client.Failure?.Message}", error);
-        }
+        queue = new HostCallbackQueue(TimeSpan.FromSeconds(5), () => hosts.Count);
+        client = new HostClient(() => { var host = make(); hosts.Enqueue(host); return host; }, @"C:\data", queue.Post);
     }
 
     private async Task<FakeHost> Ready(int which = 1)
     {
         if (which == 1) client.Start();
-        await RunUntil(() => hosts.Count == which);
+        await queue.RunUntil(client, () => hosts.Count == which);
         var host = hosts.Last();
         Assert.Equal("C:/data", (await host.Answer("start")).GetProperty("root").GetString());
-        await RunUntil(() => client.State == HostState.Ready);
+        await queue.RunUntil(client, () => client.State == HostState.Ready);
         return host;
     }
 
@@ -120,7 +82,7 @@ public sealed class HostClientTests
         Assert.Equal("start", start.Call);
 
         // The reply cannot be sent until the wait returns control to us.
-        var ready = RunUntil(() => client.State == HostState.Ready);
+        var ready = queue.RunUntil(client, () => client.State == HostState.Ready);
         Assert.False(ready.IsCompleted);
         host.Say($$$"""{"id":{{{start.Id}}},"ok":{}}""");
         await ready;
@@ -140,14 +102,14 @@ public sealed class HostClientTests
         host.Say("""{"view":"desk","key":"other","reset":true,"set":{"busy":true},"lists":{}}""");
         host.Say("""{"view":"desk","key":"m","set":{},"lists":{"messages":{"order":["b","c"],"put":{"c":{"body":"三"}}}}}""");
         host.Say("""{"view":"desk","key":"m","set":{"busy":true},"lists":{}}""");
-        await RunUntil(() => changes.Count == 3);
+        await queue.RunUntil(client, () => changes.Count == 3);
         Assert.Equal(["at,busy,messages", "messages", "busy"], changes);
         Assert.True(desk.Value<bool>("busy"));
         Assert.Equal(1766620800123, desk.Value<DateTimeOffset>("at").ToUnixTimeMilliseconds());
         Assert.Equal(["b", "c"], desk.Entries("messages").Select(entry => entry.Key));
         Assert.Equal(["二", "三"], desk.Entries("messages").Select(entry => entry.Value.GetProperty("body").GetString()));
         host.Say("""{"view":"desk","key":"m","gone":true,"set":{},"lists":{}}""");
-        await RunUntil(() => desk.IsGone);
+        await queue.RunUntil(client, () => desk.IsGone);
         Assert.Empty(desk.Entries("messages"));
     }
 
@@ -162,7 +124,7 @@ public sealed class HostClientTests
         host.Say("""{"view":"shell","key":"","reset":true,"set":{"storage":"saved","attachmentRepairNotice":"Repair pending"},"lists":{}}""");
         host.Say("""{"view":"shell","key":"","set":{"storage":"memoryOnly"},"lists":{}}""");
         host.Say("""{"view":"shell","key":"","set":{"storage":"saved","attachmentRepairNotice":null},"lists":{}}""");
-        await RunUntil(() => notices.Count == 3);
+        await queue.RunUntil(client, () => notices.Count == 3);
         Assert.Equal(new string?[] { "Repair pending", "Repair pending", null }, notices);
         Assert.True(shell.IsCurrent);
         Assert.Equal("saved", shell.Value<string>("storage"));
@@ -190,7 +152,7 @@ public sealed class HostClientTests
         host.Say("""{"view":"shell","key":"","set":{"attachmentRepairNotice":"尚待修復"},"lists":{}}""");
         host.Say("""{"view":"shell","key":"","set":{"attachmentRepairNotice":null},"lists":{}}""");
         host.Say("""{"view":"shell","key":"","set":{"attention":1},"lists":{}}""");
-        await RunUntil(() => updates.Count == 4);
+        await queue.RunUntil(client, () => updates.Count == 4);
         Assert.Equal((false, false, false), updates[0]);
         Assert.Equal((false, false, false), updates[1]);
         Assert.Equal((true, true, false), updates[2]);
@@ -252,11 +214,11 @@ public sealed class HostClientTests
         var desk = client.Open("desk", "m");
         await host.Answer("open");
         host.Say("""{"view":"desk","key":"m","reset":true,"set":{"n":1},"lists":{}}""");
-        await RunUntil(() => desk.IsCurrent);
+        await queue.RunUntil(client, () => desk.IsCurrent);
         var call = client.Call("desk.submit");
         await host.Next();
         host.Crash();
-        await RunUntil(() => client.State == HostState.Restarting);
+        await queue.RunUntil(client, () => client.State == HostState.Restarting);
         Assert.Equal(HostException.Gone, (await Assert.ThrowsAsync<HostException>(() => call)).Code);
         Assert.False(desk.IsCurrent);
         Assert.Equal(1, desk.Value<int>("n"));
@@ -264,7 +226,7 @@ public sealed class HostClientTests
         Assert.Equal("m", (await next.Answer("open")).GetProperty("key").GetString());
         // Nothing the old host still had to say may reach the page now.
         next.Say("""{"view":"desk","key":"m","reset":true,"set":{"n":2},"lists":{}}""");
-        await RunUntil(() => desk.IsCurrent);
+        await queue.RunUntil(client, () => desk.IsCurrent);
         Assert.Equal(2, desk.Value<int>("n"));
     }
 
@@ -273,7 +235,7 @@ public sealed class HostClientTests
     {
         make = () => { var host = new FakeHost(); host.Crash(); return host; };
         client.Start();
-        await RunUntil(() => client.State == HostState.Failed);
+        await queue.RunUntil(client, () => client.State == HostState.Failed);
         Assert.Equal("crashing", client.Failure!.Code);
         Assert.Equal(4, hosts.Count);
         make = () => new FakeHost();
@@ -286,16 +248,16 @@ public sealed class HostClientTests
     {
         make = () => new FakeHost(protocol: 99);
         client.Start();
-        await RunUntil(() => client.State == HostState.Failed);
+        await queue.RunUntil(client, () => client.State == HostState.Failed);
         Assert.Equal("protocol", client.Failure!.Code);
         await hosts.Single().InputEnds();
 
         make = () => new FakeHost();
         client.Retry();
-        await RunUntil(() => hosts.Count == 2);
+        await queue.RunUntil(client, () => hosts.Count == 2);
         var (id, _, _) = await hosts.Last().Next();
         hosts.Last().Say($$$"""{"id":{{{id}}},"error":{"code":"folderInUse","message":""}}""");
-        await RunUntil(() => client.State == HostState.Failed);
+        await queue.RunUntil(client, () => client.State == HostState.Failed);
         Assert.Equal("folderInUse", client.Failure!.Code);
     }
 
@@ -308,9 +270,9 @@ public sealed class HostClientTests
         const string reset = """{"view":"desk","key":"m","reset":true,"set":{},"lists":{"rows":{"order":["a"],"put":{"a":1}}}}""";
         const string change = """{"view":"desk","key":"m","set":{},"lists":{"rows":{"order":["a","b"],"put":{"b":2}}}}""";
         host.Say(reset);
-        await RunUntil(() => first.IsCurrent);
+        await queue.RunUntil(client, () => first.IsCurrent);
         host.Say(change);
-        var late = await HoldNextFrame();
+        var late = await queue.HoldNextFrame(client);
 
         client.Close(first);
         var second = client.Open("desk", "m");
@@ -320,10 +282,10 @@ public sealed class HostClientTests
         await host.Answer("close");
         await host.Answer("open");
         host.Say(reset);
-        await RunUntil(() => second.IsCurrent);
+        await queue.RunUntil(client, () => second.IsCurrent);
         client.Close(first);
         host.Say(change);
-        await RunUntil(() => second.Entries("rows").Count == 2);
+        await queue.RunUntil(client, () => second.Entries("rows").Count == 2);
         Assert.Equal([1, 2], second.Entries<int>("rows"));
     }
 
@@ -341,7 +303,7 @@ public sealed class HostClientTests
         if (kind == "delta")
         {
             host.Say(LiveReset);
-            await RunUntil(() => previous.IsCurrent);
+            await queue.RunUntil(client, () => previous.IsCurrent);
         }
         host.Say(kind switch
         {
@@ -349,7 +311,7 @@ public sealed class HostClientTests
             "delta" => """{"view":"live","key":"","set":{"canStart":true},"lists":{}}""",
             _ => """{"view":"live","key":"","gone":true,"set":{},"lists":{}}"""
         });
-        var late = await HoldNextFrame();
+        var late = await queue.HoldNextFrame(client);
         client.Close(previous);
         var current = client.Open("live");
         var notifications = 0;
@@ -360,7 +322,7 @@ public sealed class HostClientTests
         if (afterNewReset)
         {
             host.Say(LiveReset);
-            await RunUntil(() => current.IsCurrent);
+            await queue.RunUntil(client, () => current.IsCurrent);
         }
 
         late();
@@ -371,13 +333,13 @@ public sealed class HostClientTests
         if (!afterNewReset)
         {
             host.Say(LiveReset);
-            await RunUntil(() => current.IsCurrent);
+            await queue.RunUntil(client, () => current.IsCurrent);
         }
         Assert.Equal([1], current.Entries<int>("members"));
         host.Say("""{"view":"live","key":"","set":{"canStart":true},"lists":{}}""");
-        await RunUntil(() => current.Value<bool>("canStart"));
+        await queue.RunUntil(client, () => current.Value<bool>("canStart"));
         host.Say("""{"view":"live","key":"","gone":true,"set":{},"lists":{}}""");
-        await RunUntil(() => current.IsGone);
+        await queue.RunUntil(client, () => current.IsGone);
         Assert.Equal(3, notifications);
     }
 
@@ -401,7 +363,7 @@ public sealed class HostClientTests
         host.Say("""{"view":"live","key":"","gone":true,"set":{},"lists":{}}""");
         await host.Answer("open");
         host.Say(LiveReset);
-        await RunUntil(() => second.Entries("members").Count == 1);
+        await queue.RunUntil(client, () => second.Entries("members").Count == 1);
         Assert.Equal([false], observations);
         Assert.False(first.IsCurrent);
     }
@@ -418,7 +380,7 @@ public sealed class HostClientTests
         host.Say("""{"view":"desk","key":"one","reset":true,"set":{"busy":true},"lists":{}}""");
         await host.Answer("open");
         host.Say("""{"view":"desk","key":"two","reset":true,"set":{"busy":false},"lists":{}}""");
-        await RunUntil(() => other.IsCurrent);
+        await queue.RunUntil(client, () => other.IsCurrent);
         Assert.False(blocked.IsCurrent);
         Assert.False(other.Value<bool>("busy"));
     }
@@ -439,7 +401,7 @@ public sealed class HostClientTests
         var finished = false;
         client.Said += (name, _) => finished = name == "caughtUp";
         host.Say("""{"event":"caughtUp","with":{}}""");
-        await RunUntil(() => finished);
+        await queue.RunUntil(client, () => finished);
         Assert.True(second.IsCurrent);
         Assert.Equal([1], second.Entries<int>("members"));
     }
@@ -451,12 +413,12 @@ public sealed class HostClientTests
         var view = client.Open("live");
         await host.Answer("open");
         host.Say("""{"view":"live","key":"","gone":true,"set":{},"lists":{}}""");
-        var late = await HoldNextFrame();
+        var late = await queue.HoldNextFrame(client);
         host.Crash();
         var next = await Ready(which: 2);
         await next.Answer("open");
         next.Say(LiveReset);
-        await RunUntil(() => view.IsCurrent);
+        await queue.RunUntil(client, () => view.IsCurrent);
         late();
         Assert.Same(view, client.Open("live"));
         Assert.False(view.IsGone);
@@ -504,13 +466,13 @@ public sealed class HostClientTests
     {
         var host = await Ready();
         host.Crash();
-        await RunUntil(() => client.State == HostState.Restarting);
+        await queue.RunUntil(client, () => client.State == HostState.Restarting);
         Assert.Equal(HostException.Gone, await client.Quit());
         Assert.Equal(HostState.Restarting, client.State);
         var next = await Ready(which: 2);
         Assert.Equal(HostState.Ready, client.State);
         next.Crash();
-        await RunUntil(() => client.State == HostState.Restarting);
+        await queue.RunUntil(client, () => client.State == HostState.Restarting);
         Assert.Null(await client.Quit(force: true));
         Assert.Equal(HostState.Ended, client.State);
     }
