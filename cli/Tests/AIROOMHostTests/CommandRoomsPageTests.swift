@@ -526,17 +526,33 @@ final class CommandRoomsPageTests: XCTestCase {
     }
     #endif
 
-    func testStoppingADeliveryIsPossibleAndClosingItIsNot() async throws {
-        let gate = GatedPush()
-        bench = try await CommandBench(delivery: CommandRoomDelivery(git: gate, pullRequests: NoPullRequests(isAvailable: false)))
-        let id = try await finishedRoom(), which = ["room": id.uuidString]
+    /// A delivery that has come to its push, where `gate` holds it.
+    private func deliver(through gate: GatedPush) async throws -> (room: UUID, call: CommandBench.Request) {
+        bench = try await CommandBench(delivery: CommandRoomDelivery(worktree: CommandWorktree(git: gate), git: gate,
+                                                                     pullRequests: NoPullRequests(isAvailable: false)))
+        let id = try await finishedRoom()
         try bench.git("init", "--bare", "-q", bench.root.appendingPathComponent("origin.git").path)
         try bench.git("remote", "add", "origin", bench.root.appendingPathComponent("origin.git").path)
-        try await bench.call("commandRooms.review", which)
+        try await bench.call("commandRooms.review", ["room": id.uuidString])
         try await bench.wait("plan") { (bench.object("review")["plan"] as? [String: Any])?["canPush"] as? Bool == true }
         let call = try bench.ask("commandRooms.deliver", ["room": id.uuidString, "number": bench.object("review")["number"]!, "push": true,
                                                           "openPullRequest": false, "title": "", "body": ""])
-        try await bench.wait("push") { gate.isWaiting && bench.object("review")["isDelivering"] as? Bool == true }
+        // Git has several steps to take before it pushes. Each may use the whole wait.
+        while !gate.isWaiting {
+            let steps = gate.steps
+            try await bench.wait("push, or any step after git \(steps.last ?? [])") { gate.isWaiting || gate.steps.count > steps.count }
+        }
+        return (id, call)
+    }
+
+    func testStoppingADeliveryIsPossibleAndClosingItIsNot() async throws {
+        let gate = GatedPush()
+        defer {
+            if let failure = gate.failure { XCTFail(failure) }
+            gate.open()
+        }
+        let (id, call) = try await deliver(through: gate), which = ["room": id.uuidString]
+        try await bench.wait("delivering") { bench.object("review")["isDelivering"] as? Bool == true }
         XCTAssertEqual(bench.object("controls")["canStop"] as? Bool, true)
         try await bench.refused("closeReview", which, code: "busy")
         try await bench.refused("review", which, code: "busy")
@@ -544,10 +560,23 @@ final class CommandRoomsPageTests: XCTestCase {
         try await bench.refused("end", which, code: "busy")
         try await bench.call("commandRooms.stop", which)
         gate.open()
-        _ = try await bench.answer(call)
+        _ = try await bench.answer(call, since: .now)
         try await bench.wait("outcome") { bench.object("delivery")["problems"] is [String] }
         XCTAssertEqual(bench.object("delivery")["isPushed"] as? Bool, true)
         XCTAssertEqual(bench.object("delivery")["problems"] as? [String], [CommandLogText.deliveryStopped.text(english: false)])
+    }
+
+    /// The gate of the test above holds a thread. Left alone, it has to give up, and must not let the push through.
+    func testAGateThatNobodyOpensGivesUpWithoutPushing() async throws {
+        let gate = GatedPush(limit: 0.2)
+        let (_, call) = try await deliver(through: gate)
+        _ = try await bench.answer(call, since: .now)
+        try await bench.wait("outcome") { bench.object("delivery")["problems"] is [String] }
+        XCTAssertEqual(bench.object("delivery")["isPushed"] as? Bool, false)
+        XCTAssertEqual(try GitProcessRunner().run(["ls-remote", "origin"], in: bench.project, input: nil).output, "")
+        let failure = try XCTUnwrap(gate.failure)
+        XCTAssertTrue(failure.contains("\"push\", \"origin\""), failure)
+        XCTAssertThrowsError(try gate.run(["status"], in: bench.project, input: nil, environment: [:]), "Nothing runs after that.")
     }
 
     func testARoomWithNothingToHandBackSaysSo() async throws {
@@ -583,16 +612,31 @@ final class CommandRoomsPageTests: XCTestCase {
     }
 }
 
-/// Git that waits before it pushes.
+/// Git that waits before it pushes, until the test opens it. The page has to be looked at meanwhile, so a thread is held.
+/// The runner's own limit does not cover that, hence one here, as long as the runner's. After it no Git command runs
+/// any more: the test has failed, and a push nobody let go must not happen.
 private final class GatedPush: GitRunning, @unchecked Sendable {
-    private let lock = NSLock(), gate = DispatchSemaphore(value: 0)
-    private var waits = false
+    struct NeverOpened: LocalizedError { let errorDescription: String? }
+    private let lock = NSLock(), gate = DispatchSemaphore(value: 0), limit: TimeInterval
+    private var waits = false, taken: [[String]] = [], expired: String?
+
+    init(limit: TimeInterval = 120) { self.limit = limit }
+
     var isWaiting: Bool { lock.withLock { waits } }
+    var steps: [[String]] { lock.withLock { taken } }
+    var failure: String? { lock.withLock { expired } }
     func open() { gate.signal() }
     func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
+        lock.withLock { taken.append(arguments) }
+        if let failure { throw NeverOpened(errorDescription: failure) }
         if arguments.contains("push"), !arguments.contains("--push") {
             lock.withLock { waits = true }
-            _ = gate.wait(timeout: .now() + 20)
+            guard gate.wait(timeout: .now() + limit) == .success else {
+                let failure = "The gate before the push was not opened within \(limit) s, last command: git \(arguments)"
+                lock.withLock { expired = failure }
+                throw NeverOpened(errorDescription: failure)
+            }
+            gate.signal()
         }
         return try GitProcessRunner().run(arguments, in: directory, input: input, environment: environment)
     }

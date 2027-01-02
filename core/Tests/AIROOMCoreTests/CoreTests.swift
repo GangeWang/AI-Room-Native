@@ -700,7 +700,7 @@ final class QuotaProcessTests: XCTestCase {
         done
         """)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let result = await AccountQuotaReader().query(agent: .codex, settings: NativeSettings(codexPath: executable.path), timeout: 3)
+        let result = await AccountQuotaReader().query(agent: .codex, settings: NativeSettings(codexPath: executable.path))
         XCTAssertEqual(result.status, .ready)
         XCTAssertEqual(result.windows.first?.remainingPercent, 58)
     }
@@ -721,7 +721,7 @@ final class QuotaProcessTests: XCTestCase {
         done
         """)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let result = await AccountQuotaReader().query(agent: .claude, settings: NativeSettings(claudePath: executable.path), timeout: 3)
+        let result = await AccountQuotaReader().query(agent: .claude, settings: NativeSettings(claudePath: executable.path))
         XCTAssertEqual(result.status, .ready)
         XCTAssertEqual(result.windows.first?.remainingPercent, 87)
     }

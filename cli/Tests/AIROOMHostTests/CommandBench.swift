@@ -178,9 +178,10 @@ final class CommandBench {
         return request
     }
 
-    func answer(_ request: Request) async throws -> [String: Any] {
+    /// The time for the reply runs from the request, or from `start` when the test itself held the reply back until then.
+    func answer(_ request: Request, since start: ContinuousClock.Instant? = nil) async throws -> [String: Any] {
         let id = request.id
-        let deadline = request.entered + .seconds(30)
+        let deadline = (start ?? request.entered) + .seconds(30)
         let timer = Task {
             try await Task.sleep(until: deadline, clock: .continuous)
             client.finishObservingReply(id)

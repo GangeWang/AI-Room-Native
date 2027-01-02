@@ -13,9 +13,25 @@ final class WindowsProcessTests: XCTestCase {
         ChildProcess(executable: system.appendingPathComponent("cmd.exe"), arguments: ["/d", "/c", line], directory: directory, environment: environment)
     }
 
-    private func powershell(_ script: String) -> ChildProcess {
+    private func powershell(_ script: String, environment: [String: String]? = nil) -> ChildProcess {
         ChildProcess(executable: system.appendingPathComponent("WindowsPowerShell/v1.0/powershell.exe"),
-                     arguments: ["-NoProfile", "-NonInteractive", "-Command", script])
+                     arguments: ["-NoProfile", "-NonInteractive", "-Command", script], environment: environment)
+    }
+
+    /// Says that it is ready, then waits half a minute. Its last act is a note: `saved` if it was asked to
+    /// stop before its time was up, `expired` if nobody asked. One that is ended by force leaves none.
+    /// The path goes in as a value: in the script itself a quote in it, as in the name O'Brien, would end the text.
+    private func child(noting marker: URL) -> ChildProcess {
+        var environment = ProcessInfo.processInfo.environment
+        environment["AIROOM_TEST_MARKER"] = marker.path
+        return powershell("$end = 'saved'; try { [Console]::Out.Write('\(ReadyChildren.word)'); [Console]::Out.Flush(); Start-Sleep 30; $end = 'expired' } "
+            + "finally { [IO.File]::WriteAllText($env:AIROOM_TEST_MARKER, $end) }", environment: environment)
+    }
+
+    /// The status is the one of `WindowsProcess.terminate` when its two seconds were over.
+    private func checkThatItWasAsked(_ child: ChildProcess, noting marker: URL, _ name: String = "the child", line: UInt = #line) {
+        XCTAssertEqual(try? String(contentsOf: marker, encoding: .utf8), "saved", "\(name) was asked, and could finish its work.", line: line)
+        XCTAssertNotEqual(child.terminationStatus, 15, "\(name) went by itself, not when its time was up.", line: line)
     }
 
     private static func isAlive(_ pid: DWORD) -> Bool {
@@ -104,18 +120,14 @@ final class WindowsProcessTests: XCTestCase {
 
     /// A stop is a request first, as SIGTERM is: the child can finish its files.
     func testAStopLetsTheChildFinishItsWork() throws {
-        let marker = folder.appendingPathComponent("airoom-\(UUID().uuidString).txt")
+        let marker = folder.appendingPathComponent("airoom-it's-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: marker) }
-        let child = powershell("try { [Console]::Out.Write('ready'); [Console]::Out.Flush(); Start-Sleep 30 } finally { [IO.File]::WriteAllText('\(marker.path)', 'saved') }")
-        let output = child.output()
-        try child.run()
-        var bytes = [UInt8](repeating: 0, count: 64)
-        XCTAssertGreaterThan(ChildProcess.readAvailable(output, into: &bytes), 0)
-        let started = Date()
-        child.terminate()
-        child.waitUntilExit()
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1.8, "It went by itself, not when its time was up.")
-        XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8), "saved")
+        let child = child(noting: marker)
+        try ReadyChildren.run([child]) {
+            child.terminate()
+            child.waitUntilExit()
+        }
+        checkThatItWasAsked(child, noting: marker)
     }
 
     func testAChildThatDoesNotListenIsEndedAfterTwoSeconds() throws {
@@ -135,21 +147,22 @@ final class WindowsProcessTests: XCTestCase {
 
     /// The signal reaches everyone at the console, this process included.
     func testStoppingManyChildrenAtOnceLeavesTheAppRunning() throws {
-        let children = try (0..<12).map { _ in
-            let child = powershell("Start-Sleep 30")
-            try child.run()
-            return child
+        let markers = (0..<13).map { _ in folder.appendingPathComponent("airoom-it's-\(UUID().uuidString).txt") }
+        defer { for marker in markers { try? FileManager.default.removeItem(at: marker) } }
+        let children = markers.dropLast().map(child(noting:))
+        try ReadyChildren.run(children) {
+            DispatchQueue.concurrentPerform(iterations: children.count) { children[$0].terminate() }
+            for child in children { child.waitUntilExit(); XCTAssertFalse(child.isRunning) }
         }
-        Sleep(600)
-        DispatchQueue.concurrentPerform(iterations: children.count) { children[$0].terminate() }
-        for child in children { child.waitUntilExit(); XCTAssertFalse(child.isRunning) }
+        // Each has its own note: one that was left out would end by itself after half a minute.
+        for (number, child) in children.enumerated() { checkThatItWasAsked(child, noting: markers[number], "child \(number + 1) of 12") }
         // A child started afterwards still hears it.
-        let late = powershell("Start-Sleep 30"), started = Date()
-        try late.run()
-        Sleep(600)
-        late.terminate()
-        late.waitUntilExit()
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        let late = child(noting: markers[12])
+        try ReadyChildren.run([late]) {
+            late.terminate()
+            late.waitUntilExit()
+        }
+        checkThatItWasAsked(late, noting: markers[12], "the later child")
     }
 
     func testWhatAnEndedChildLeftBehindCanStillBeStopped() throws {

@@ -29,6 +29,8 @@ final class LiveExitTests: XCTestCase {
         let show = bench.object("show")
         try await bench.call("live.start", ["run": show["run"] ?? "", "topic": show["topic"] ?? "",
                                              "hosts": show["hosts"] ?? [], "port": 4455, "output": requested.rawValue])
+        // Until the page has the new show, it still gives the identifier of the one before.
+        try await bench.wait("the new show") { bench.object("show")["run"] as? String != show["run"] as? String }
         if mode == .heldStart {
             for _ in 0..<500 {
                 if await peer.waiting { return }

@@ -25,6 +25,9 @@ final class DeskRunner: CLIRunning, CodexPDFSupport, @unchecked Sendable {
     /// Runs in the member's folder before it answers, like the edits a member makes.
     var edits: (URL) throws -> Void = { _ in }
     var acceptsStop = true
+    /// A stopped program may take its time. It then stays until the test calls `quit()`.
+    var quitsAtOnce = true
+    private var leaving: [Reply] = []
     private var programs: [MemberID: Executor] = [:]
 
     func setDefaults(_ agent: MemberID, executorName: String, model: String, effort: String) {
@@ -48,10 +51,14 @@ final class DeskRunner: CLIRunning, CodexPDFSupport, @unchecked Sendable {
             if launching[id] != nil { launching[id] = .cancelled; return true }
             guard let i = waiting.firstIndex(where: { $0.id == id }) else { return false }
             reply = waiting.remove(at: i).reply
+            if !quitsAtOnce, let last = reply { leaving.append(last); reply = nil }
             return true
         }
         reply?.resume(throwing: NativeCLIError.cancelled)
         return accepted
+    }
+    func quit() {
+        lock.withLock { defer { leaving = [] }; return leaving }.forEach { $0.resume(throwing: NativeCLIError.cancelled) }
     }
 
     func runDetailed(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings, fallbackWorkspace: URL, access: ExecutionAccess,

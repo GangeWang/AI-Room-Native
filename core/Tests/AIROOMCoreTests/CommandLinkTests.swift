@@ -223,6 +223,15 @@ final class AgentSessionReplyTests: XCTestCase {
         var texts: [String] { lock.lock(); defer { lock.unlock() }; return list }
     }
 
+    /// Waits for something the stand-in program does. How soon it gets there is up to the computer, not to the session.
+    private func wait(for what: String, line: UInt = #line, until done: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !done() {
+            guard ContinuousClock.now < deadline else { XCTFail("never: \(what)", line: line); throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     /// A stand-in "claude" that answers every message with a closing text.
     func testOnlySuccessfulClosingTextIsHandedOver() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
@@ -320,7 +329,8 @@ final class AgentSessionReplyTests: XCTestCase {
         defer { session.stop() }
         let sent = await session.sendAndAwaitTurn("sent request", timeout: 1)
         XCTAssertEqual(sent, .completionUnconfirmed)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("first-turn").path))
+        // The request is in the pipe. A program that is still starting reads it later.
+        try await wait(for: "first turn") { FileManager.default.fileExists(atPath: folder.appendingPathComponent("first-turn").path) }
         let queued = await session.sendAndAwaitTurn("expired request", timeout: 1)
         XCTAssertEqual(queued, .notSent)
         try Data().write(to: folder.appendingPathComponent("release"))
@@ -546,7 +556,12 @@ final class AgentSessionReplyTests: XCTestCase {
         return script
     }
 
-    private func subAgentNotes(onInterrupt: String, stopTimeout: TimeInterval = 15, settle: UInt64 = 500_000_000) async throws -> [String] {
+    /// Returns the notes once those in `expected` have come, in that order, and `settle` has passed for any that should not.
+    /// `noted-1` tells the program that the first of them is there.
+    /// The warning names the session's own limit, and cannot be there before the limit has passed. A session that
+    /// went by the standard 15 seconds gives it later than that, however fast or slow the computer is.
+    private func subAgentNotes(onInterrupt: String, stopTimeout: TimeInterval = 15, settle: UInt64 = 500_000_000,
+                               expected: String...) async throws -> [String] {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -558,7 +573,13 @@ final class AgentSessionReplyTests: XCTestCase {
         session.onNote = { notes.add($0) }
         try await session.start()
         defer { session.stop() }
+        let asked = ContinuousClock.now
         _ = await session.sendAndAwaitTurn("Go", timeout: 5)
+        for (index, note) in expected.enumerated() {
+            try await wait(for: "\(note) after \(notes.texts)") { notes.texts.contains { $0.contains(note) } }
+            if note == "沒等到" { XCTAssertLessThan(asked.duration(to: .now), .seconds(15), "after the standard limit") }
+            try Data().write(to: folder.appendingPathComponent("noted-\(index + 1)"))
+        }
         try await Task.sleep(nanoseconds: settle)
         return notes.texts
     }
@@ -567,25 +588,25 @@ final class AgentSessionReplyTests: XCTestCase {
         let notes = try await subAgentNotes(onInterrupt: """
               printf '{"id":%s,"result":{}}\\n' "$id"
               printf '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"helper-turn","status":"interrupted"}}}\\n'
-        """)
+        """, expected: "已中斷")
         XCTAssertTrue(notes.contains { $0.contains("已中斷") }, "\(notes)")
         XCTAssertFalse(notes.contains { $0.contains("無法中斷") || $0.contains("沒等到") }, "\(notes)")
     }
 
     func testASubAgentThatNeverStopsIsReportedAfterTheTimeout() async throws {
         let notes = try await subAgentNotes(onInterrupt: #"printf '{"id":%s,"result":{}}\n' "$id""#,
-                                            stopTimeout: 0.3, settle: 900_000_000)
-        XCTAssertTrue(notes.contains { $0.contains("沒等到") }, "Silence is reported: \(notes)")
+                                            stopTimeout: 1, settle: 900_000_000, expected: "沒等到")
+        XCTAssertTrue(notes.contains(AgentNote.subAgentSilent.text("1")), "Silence is reported: \(notes)")
         XCTAssertFalse(notes.contains { $0.contains("已中斷") }, "\(notes)")
     }
 
     func testLateSubAgentCompletionUpdatesItsTimeoutWarning() async throws {
         let notes = try await subAgentNotes(onInterrupt: """
               printf '{"id":%s,"result":{}}\\n' "$id"
-              sleep 0.6
+              while [ ! -e noted-1 ]; do sleep 0.05; done
               printf '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"helper-turn","status":"interrupted"}}}\\n'
-        """, stopTimeout: 0.2, settle: 1_200_000_000)
-        let warning = try XCTUnwrap(notes.firstIndex { $0.contains("沒等到") }, "\(notes)")
+        """, stopTimeout: 0.2, expected: "沒等到", "已中斷")
+        let warning = try XCTUnwrap(notes.firstIndex(of: AgentNote.subAgentSilent.text("0")), "\(notes)")
         let stopped = try XCTUnwrap(notes.firstIndex { $0.contains("已中斷") }, "\(notes)")
         XCTAssertLessThan(warning, stopped)
     }

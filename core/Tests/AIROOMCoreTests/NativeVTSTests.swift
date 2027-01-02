@@ -252,36 +252,66 @@ final class NativeVTSTests: XCTestCase {
     }
 }
 
-private actor Ports {
-    var open: Set<Int>
-    var launched: [Int] = []
-    init(_ open: Set<Int>) { self.open = open }
-    func isOpen(_ port: Int) -> Bool { open.contains(port) }
+/// Instances of VTube Studio on a clock that moves only while the launcher waits.
+/// Each opens its port the same time after its launch, whatever else the computer is doing.
+private final class Ports: @unchecked Sendable {
+    private let lock = NSLock()
+    private let startup: TimeInterval
+    private var open: Set<Int>
+    private var starting: [(port: Int, ready: TimeInterval)] = []
+    private var now: TimeInterval = 0
+    private var taken: [Int] = []
+
+    init(_ open: Set<Int>, startup: TimeInterval = 3) { self.open = open; self.startup = startup }
+
+    /// The port of each launched instance, in order.
+    var launched: [Int] { lock.withLock { taken } }
+    func isOpen(_ port: Int) -> Bool { lock.withLock { open.contains(port) } }
     /// A new instance takes the lowest free port from 8001 up.
-    func launch() { var port = 8001; while open.contains(port) { port += 1 }; open.insert(port); launched.append(port) }
+    func launch() {
+        lock.withLock {
+            var port = 8001
+            while open.contains(port) { port += 1 }
+            taken.append(port)
+            starting.append((port, now + startup))
+        }
+    }
+    func pass(_ time: TimeInterval) {
+        lock.withLock {
+            now += time
+            open.formUnion(starting.filter { $0.ready <= now }.map(\.port))
+        }
+    }
 }
 
 final class VTubeStudioLauncherTests: XCTestCase {
     private let app = URL(fileURLWithPath: "/Applications/VTubeStudio.app")
 
+    private func launcher(_ ports: Ports) -> VTubeStudioLauncher {
+        VTubeStudioLauncher(isListening: { ports.isOpen($0) }, launch: { _ in ports.launch() }, sleep: { ports.pass($0) })
+    }
+
     func testStartsMissingInstancesLowestPortFirst() async throws {
         let ports = Ports([])
-        let launcher = VTubeStudioLauncher(isListening: { await ports.isOpen($0) },
-                                           launch: { _ in Task { await ports.launch() } },
-                                           sleep: { _ in await Task.yield() })
-        let started = try await launcher.start(ports: [8002, 8001], app: app)
+        let started = try await launcher(ports).start(ports: [8002, 8001], app: app)
         XCTAssertEqual(started, [8001, 8002])
-        let launched = await ports.launched
-        XCTAssertEqual(launched, [8001, 8002])
+        XCTAssertEqual(ports.launched, [8001, 8002])
     }
 
     func testSkipsInstancesAlreadyRunning() async throws {
         let ports = Ports([8001])
-        let launcher = VTubeStudioLauncher(isListening: { await ports.isOpen($0) },
-                                           launch: { _ in Task { await ports.launch() } },
-                                           sleep: { _ in await Task.yield() })
-        let started = try await launcher.start(ports: [8001, 8002], app: app)
+        let started = try await launcher(ports).start(ports: [8001, 8002], app: app)
         XCTAssertEqual(started, [8002])
+        XCTAssertEqual(ports.launched, [8002])
+    }
+
+    func testAnInstanceSlowerThanTheLimitIsReportedAndTheRunningOneIsLeftAlone() async {
+        let ports = Ports([8001], startup: 3)
+        do {
+            _ = try await launcher(ports).start(ports: [8001, 8002], app: app, timeout: 2)
+            XCTFail("expected a timeout")
+        } catch { XCTAssertEqual(error as? VTubeStudioLauncher.Failure, .portNeverOpened(8002)) }
+        XCTAssertEqual(ports.launched, [8002])
     }
 
     func testAPIThatNeverStartsIsReported() async {
