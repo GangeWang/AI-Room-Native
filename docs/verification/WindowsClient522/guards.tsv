@@ -1,0 +1,19 @@
+variant	test	result	seconds	reason
+wrong-view	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""delta"", afterNewReset: True)"	Failed	0.0135695	Assert.Equal() Failure: Values differ Expected: 1 Actual: 2
+wrong-view	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""gone"", afterNewReset: True)"	Failed	0.0024303	Assert.Equal() Failure: Values differ Expected: 1 Actual: 2
+wrong-view	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""reset"", afterNewReset: True)"	Failed	0.0024769	Assert.Equal() Failure: Values differ Expected: 1 Actual: 2
+wrong-view	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""gone"", afterNewReset: False)"	Failed	0.0022930	Assert.Equal() Failure: Values differ Expected: 0 Actual: 1
+wrong-view	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""reset"", afterNewReset: False)"	Failed	0.0035086	Assert.Equal() Failure: Values differ Expected: 0 Actual: 1
+wrong-view	AIROOM.Client.Tests.HostClientTests.ReopeningTheSamePageIgnoresAnOldDeltaWaitingOnTheInterfaceThread	Passed	0.1660125	-
+both-omitted	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""delta"", afterNewReset: True)"	Failed	0.0409346	Assert.Equal() Failure: Values differ Expected: 1 Actual: 2
+both-omitted	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""reset"", afterNewReset: False)"	Failed	0.0089953	Assert.Equal() Failure: Values differ Expected: 0 Actual: 1
+both-omitted	AIROOM.Client.Tests.HostClientTests.ReopeningTheSamePageIgnoresAnOldDeltaWaitingOnTheInterfaceThread	Failed	0.0544083	Assert.False() Failure Expected: False Actual: True
+both-omitted	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""gone"", afterNewReset: False)"	Failed	0.0829012	Assert.Equal() Failure: Values differ Expected: 0 Actual: 1
+both-omitted	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""reset"", afterNewReset: True)"	Failed	0.0290224	Assert.Equal() Failure: Values differ Expected: 1 Actual: 2
+both-omitted	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""gone"", afterNewReset: True)"	Failed	0.0086935	Assert.Equal() Failure: Values differ Expected: 1 Actual: 2
+restored	AIROOM.Client.Tests.HostClientTests.ReopeningTheSamePageIgnoresAnOldDeltaWaitingOnTheInterfaceThread	Passed	0.1214110	-
+restored	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""gone"", afterNewReset: False)"	Passed	0.0649345	-
+restored	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""reset"", afterNewReset: True)"	Passed	0.0337630	-
+restored	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""reset"", afterNewReset: False)"	Passed	0.0019627	-
+restored	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""gone"", afterNewReset: True)"	Passed	0.0011825	-
+restored	"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""delta"", afterNewReset: True)"	Passed	0.0956869	-

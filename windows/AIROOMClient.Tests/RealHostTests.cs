@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using AIROOM.Client;
 using Xunit;
@@ -18,7 +17,7 @@ public sealed class RealHostTests : IDisposable
 {
     private const string Member = "Claude Code";
     private readonly DirectoryInfo folder = Directory.CreateTempSubdirectory("airoom-real-");
-    private readonly BlockingCollection<Action> queue = [];
+    private readonly HostCallbackQueue queue;
     private readonly List<(HostProcess Host, Process? Observer)> hosts = [];
     private readonly ITestOutputHelper output;
     private readonly HostClient client;
@@ -26,6 +25,7 @@ public sealed class RealHostTests : IDisposable
     public RealHostTests(ITestOutputHelper output)
     {
         this.output = output;
+        queue = new HostCallbackQueue(TimeSpan.FromSeconds(20), () => hosts.Count);
         client = Client();
     }
 
@@ -70,17 +70,7 @@ public sealed class RealHostTests : IDisposable
     }
 
     private string Data => Path.Combine(folder.FullName, "data");
-    private HostClient Client() => new(StartHost, Data, queue.Add);
-
-    private void Run(HostClient on, Func<bool> until)
-    {
-        var limit = DateTime.UtcNow.AddSeconds(20);
-        while (!until())
-        {
-            Assert.True(DateTime.UtcNow < limit, $"stays {on.State} {on.Failure?.Message}");
-            if (queue.TryTake(out var action, 20)) action();
-        }
-    }
+    private HostClient Client() => new(StartHost, Data, queue.Post);
 
     private sealed record Draft(string Text, int Edit);
 
@@ -92,7 +82,7 @@ public sealed class RealHostTests : IDisposable
         File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"), tool);
         client.Start();
         var shell = client.Open("shell");
-        Run(client, () => shell.Value<bool>("isLoaded"));
+        await queue.RunUntil(client, () => shell.Value<bool>("isLoaded"));
         await client.Call("settings.setProgramPath", new { program = Member, path = tool.Replace('\\', '/') });
 
         // Exercise the default folder in the real host. Never open the returned commands.
@@ -126,24 +116,24 @@ public sealed class RealHostTests : IDisposable
         OfflineProfile.Seed(Data);
         client.Start();
         var (shell, desk) = (client.Open("shell"), client.Open("desk", Member));
-        Run(client, () => shell.Value<bool>("isLoaded") && desk.IsCurrent);
+        await queue.RunUntil(client, () => shell.Value<bool>("isLoaded") && desk.IsCurrent);
         Assert.Equal("dev", client.Version); // No AIROOM_VERSION from the test runner.
         Assert.Equal("saved", shell.Value<string>("storage"));
         Assert.Equal("QA", shell.Value<string>("ownerName"));
         Assert.Contains(Member, shell.Entries("members").Select(entry => entry.Key));
         await client.Call("desk.draft", new { agent = Member, text = "還沒送出 🍵", edit = 1 });
-        Run(client, () => desk.Value<Draft>("draft") is { Edit: 1 });
+        await queue.RunUntil(client, () => desk.Value<Draft>("draft") is { Edit: 1 });
         await Task.Delay(1500); // The core waits for a pause in the typing before it saves.
 
         var second = Client();
         second.Start();
-        Run(second, () => second.State == HostState.Failed);
+        await queue.RunUntil(second, () => second.State == HostState.Failed);
         Assert.Equal("folderInUse", second.Failure!.Code);
 
         var crashed = Stopwatch.StartNew();
         hosts[0].Host.Kill();
-        Run(client, () => client.State == HostState.Restarting);
-        Run(client, () => client.State == HostState.Ready && shell.IsCurrent && shell.Value<bool>("isLoaded") &&
+        await queue.RunUntil(client, () => client.State == HostState.Restarting);
+        await queue.RunUntil(client, () => client.State == HostState.Ready && shell.IsCurrent && shell.Value<bool>("isLoaded") &&
             desk.IsCurrent && desk.Value<Draft>("draft") is { Text.Length: > 0 });
         Assert.InRange(crashed.ElapsedMilliseconds, 0, 5000);
         Assert.Equal("QA", shell.Value<string>("ownerName"));
@@ -170,21 +160,21 @@ public sealed class RealHostTests : IDisposable
 
             HostClient Open()
             {
-                var host = new HostClient(StartHost, data, queue.Add);
+                var host = new HostClient(StartHost, data, queue.Post);
                 host.Start();
                 return host;
             }
 
             var first = Open();
             var shell = first.Open("shell");
-            Run(first, () => first.State == HostState.Failed || shell.Value<bool>("isLoaded"));
+            await queue.RunUntil(first, () => first.State == HostState.Failed || shell.Value<bool>("isLoaded"));
             Assert.True(first.State == HostState.Ready, $"Lock path {length}: {first.Failure?.Code}");
             Assert.Equal("saved", shell.Value<string>("storage"));
             Assert.True(File.Exists(marker));
             var observer = hosts[^1].Observer;
             Assert.NotNull(observer);
             var second = Open();
-            Run(second, () => second.State is HostState.Failed or HostState.Ready);
+            await queue.RunUntil(second, () => second.State is HostState.Failed or HostState.Ready);
             Assert.Equal("folderInUse", second.Failure?.Code);
             Assert.Null(await first.Quit());
             await observer.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -192,7 +182,7 @@ public sealed class RealHostTests : IDisposable
 
             var reopened = Open();
             var restored = reopened.Open("shell");
-            Run(reopened, () => reopened.State == HostState.Failed || restored.Value<bool>("isLoaded"));
+            await queue.RunUntil(reopened, () => reopened.State == HostState.Failed || restored.Value<bool>("isLoaded"));
             Assert.Equal("QA", restored.Value<string>("ownerName"));
             Assert.Null(await reopened.Quit());
         }

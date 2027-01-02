@@ -1,0 +1,44 @@
+using System.Diagnostics;
+using AIROOM.Client.Tests;
+
+// This is a private test process. Its only worker also has to drive the two pipes.
+var timer = Stopwatch.StartNew();
+if(!ThreadPool.SetMinThreads(1,1)||!ThreadPool.SetMaxThreads(1,1)) return 2;
+ThreadPool.GetMaxThreads(out int workers, out int ports);
+Console.WriteLine($"workers={workers} io={ports} processors={Environment.ProcessorCount}");
+if (workers != 1 || ports != 1 || Environment.ProcessorCount > 8) return 3;
+int result = 0;
+foreach (var name in args)
+{
+    int rc=0;
+    var test=new HostClientTests();
+    Task run=Task.Run(async () =>
+    {
+        if (name=="open") await test.AClosedReferenceCannotCloseTheNextPageWithTheSameKey();
+        else if (name=="page") await test.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne("delta",true);
+        else if (name=="reconnect") await test.QueuedFrameFromOldHostCannotReachTheSameObjectAfterReconnect();
+        else if (name=="recover") await test.QuittingDuringRecoveryKeepsTheRestartAliveUntilConfirmed();
+        else if (name=="delta") await test.ReopeningTheSamePageIgnoresAnOldDeltaWaitingOnTheInterfaceThread();
+        else throw new ArgumentException(name);
+    });
+    long start=timer.ElapsedMilliseconds;
+    try {
+      int seen=0;
+      while(!run.IsCompleted && timer.ElapsedMilliseconds-start < 12000)
+      {
+         Thread.Sleep(50);
+         var elapsed=timer.ElapsedMilliseconds-start;
+         if(elapsed > 250+seen*1000 && !run.IsCompleted)
+         {
+            ThreadPool.GetAvailableThreads(out int available,out _);
+            Console.WriteLine($"case={name} ms={elapsed} queued={ThreadPool.PendingWorkItemCount} available={available} completed={ThreadPool.CompletedWorkItemCount}");
+            seen++;
+         }
+      }
+      if (!run.IsCompleted) {Console.WriteLine($"DEADLINE {name}"); return 4;}
+      run.GetAwaiter().GetResult();
+    }
+    catch(Exception e) {Console.WriteLine($"{name}: {e}"); rc=1; result=1;}
+    Console.WriteLine($"test={name} elapsed={timer.ElapsedMilliseconds-start} result={rc}");
+}
+return result;

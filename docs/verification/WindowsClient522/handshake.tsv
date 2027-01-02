@@ -1,0 +1,5 @@
+version	injected_delay_ms	result	seconds	message
+old	4500	Failed	4.6999918	System.Net.Sockets.SocketException : 遠端主機已強制關閉一個現存的連線。
+old	0	Passed	0.2167099	-
+new	4500	Passed	4.7472744	-
+new	0	Passed	0.1481438	-
