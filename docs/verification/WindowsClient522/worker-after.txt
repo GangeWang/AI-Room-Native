@@ -1,0 +1,6 @@
+workers=1 io=1 processors=8
+test=open elapsed=122 result=0
+test=page elapsed=61 result=0
+test=reconnect elapsed=63 result=0
+test=recover elapsed=62 result=0
+test=delta elapsed=63 result=0

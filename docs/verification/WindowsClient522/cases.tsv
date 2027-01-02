@@ -1,0 +1,193 @@
+test	clear-01-prior	clear-01-candidate	clear-02-candidate	clear-02-prior	full-01-prior	full-01-candidate	loaded1-01-prior	loaded1-01-candidate	loaded1-02-candidate	loaded1-02-prior	loaded1-03-prior	loaded1-03-candidate	loaded2-01-prior	loaded2-01-candidate	loaded2-02-candidate	loaded2-02-prior	loaded2-03-prior	loaded2-03-candidate	allbusy-01-prior	allbusy-01-candidate
+AIROOM.Client.Tests.BodyAvatarPeerTests.AnInterruptedUpgradeCannotUseTheKeyBeforeTheHeaderEnds	-	0.0021264	0.0021045	-	-	0.0006260	-	0.0024818	0.0052393	-	-	0.0025442	-	0.0024088	0.0050593	-	-	0.0019983	-	0.0008506
+AIROOM.Client.Tests.BodyAvatarPeerTests.AnUnterminatedUpgradeIsBounded	-	0.0031208	0.0031870	-	-	0.0026022	-	0.0027613	0.0025831	-	-	0.0025406	-	0.0030392	0.0044771	-	-	0.0035546	-	0.0062013
+AIROOM.Client.Tests.BodyAvatarPeerTests.BothUpgradesFinishBeforeTheRoomWaitsAndAnExtraConnectionStaysPending	-	0.0460097	0.0466905	-	-	0.0596102	-	0.1267146	0.1286205	-	-	0.1339133	-	0.1205269	0.1500707	-	-	0.1298485	-	0.2344478
+AIROOM.Client.Tests.BodyAvatarPeerTests.DisposingThePeerInterruptsAnUnclaimedIncompleteUpgrade	-	0.0043413	0.0038822	-	-	0.0036359	-	0.0155830	0.0161605	-	-	0.0324395	-	0.0332177	0.0255850	-	-	0.0287088	-	0.0582160
+AIROOM.Client.Tests.DeskDiscardTests.ARefusalNeverOffersPermanentDeletion(comparison: 42, success: False)	-	-	-	-	0.0075638	0.0232823	-	-	-	-	-	-	-	-	-	-	-	-	0.0380076	0.0107814
+AIROOM.Client.Tests.DeskDiscardTests.ARefusalNeverOffersPermanentDeletion(comparison: null, success: True)	-	-	-	-	0.0004204	0.0004177	-	-	-	-	-	-	-	-	-	-	-	-	0.0005169	0.0004054
+AIROOM.Client.Tests.DeskDiscardTests.CancellingOrLeavingTheTopicNeverDiscards(current: False, accept: True, stay: True)	-	-	-	-	0.0000077	0.0000074	-	-	-	-	-	-	-	-	-	-	-	-	0.0004656	0.0000061
+AIROOM.Client.Tests.DeskDiscardTests.CancellingOrLeavingTheTopicNeverDiscards(current: True, accept: False, stay: True)	-	-	-	-	0.0002964	0.0002389	-	-	-	-	-	-	-	-	-	-	-	-	0.0002258	0.0002310
+AIROOM.Client.Tests.DeskDiscardTests.CancellingOrLeavingTheTopicNeverDiscards(current: True, accept: True, stay: False)	-	-	-	-	0.0034131	0.0067896	-	-	-	-	-	-	-	-	-	-	-	-	0.0118154	0.0014483
+AIROOM.Client.Tests.DeskDraftTests.ACombinedCharacterAndAnEmojiEachUseOnePlaceInTheDraft	-	-	-	-	0.0020078	0.0025752	-	-	-	-	-	-	-	-	-	-	-	-	0.0027535	0.0028091
+AIROOM.Client.Tests.DeskDraftTests.AMessageThatWentOutEmptiesTheEditor	-	-	-	-	0.0002184	0.0002775	-	-	-	-	-	-	-	-	-	-	-	-	0.0002351	0.0001865
+AIROOM.Client.Tests.DeskDraftTests.APostSubmissionEditDoesNotLeakIntoAnotherTopic	-	-	-	-	0.0004009	0.0004377	-	-	-	-	-	-	-	-	-	-	-	-	0.0003412	0.0012267
+AIROOM.Client.Tests.DeskDraftTests.AfterARefusedChangeTheHostIsHeardAgain	-	-	-	-	0.0045493	0.0037305	-	-	-	-	-	-	-	-	-	-	-	-	0.0046246	0.0051579
+AIROOM.Client.Tests.DeskDraftTests.AfterTheHostWasRestartedItIsToldAgain	-	-	-	-	0.0002308	0.0002790	-	-	-	-	-	-	-	-	-	-	-	-	0.0002401	0.0003241
+AIROOM.Client.Tests.DeskDraftTests.AnEchoOfOlderTypingIsNotShown	-	-	-	-	0.0001805	0.0001966	-	-	-	-	-	-	-	-	-	-	-	-	0.0002094	0.0002084
+AIROOM.Client.Tests.DeskDraftTests.AnotherTopicBringsItsOwnWordsEvenWhenTheyAreTheSame	-	-	-	-	0.0001665	0.0001998	-	-	-	-	-	-	-	-	-	-	-	-	0.0002487	0.0001828
+AIROOM.Client.Tests.DeskDraftTests.TextTypedAfterSubmissionIsKeptEvenWhenTheMessageEchoNeverCame(failed: False)	-	-	-	-	0.0002400	0.0003043	-	-	-	-	-	-	-	-	-	-	-	-	0.0002603	0.0002652
+AIROOM.Client.Tests.DeskDraftTests.TextTypedAfterSubmissionIsKeptEvenWhenTheMessageEchoNeverCame(failed: True)	-	-	-	-	0.0002815	0.0001778	-	-	-	-	-	-	-	-	-	-	-	-	0.0001740	0.0001480
+AIROOM.Client.Tests.DeskDraftTests.TheFirstWordsComeFromTheHostAndCountingGoesOn	-	-	-	-	0.0001314	0.0001032	-	-	-	-	-	-	-	-	-	-	-	-	0.0001210	0.0001013
+AIROOM.Client.Tests.DeskDraftTests.WhatWasSentJustBeforeTheHostEndedDoesNotComeBack	-	-	-	-	0.0002119	0.0002098	-	-	-	-	-	-	-	-	-	-	-	-	0.0001806	0.0001845
+AIROOM.Client.Tests.DeskFileIntakeTests.AChangedTopicCannotReceiveFilesStillBeingRead	-	-	-	-	0.0068431	0.0014683	-	-	-	-	-	-	-	-	-	-	-	-	0.0311301	0.0286132
+AIROOM.Client.Tests.DeskFileIntakeTests.AFailedHandoffReleasesItsTemporaryFileAndDoesNotMasqueradeAsAReadFailure	-	-	-	-	0.0020951	0.0010079	-	-	-	-	-	-	-	-	-	-	-	-	0.0020399	0.0022175
+AIROOM.Client.Tests.DeskFileIntakeTests.AReadFailureIsVisibleWithoutLeakingThePathAndAllowsRetry	-	-	-	-	0.0015277	0.0013675	-	-	-	-	-	-	-	-	-	-	-	-	0.0014304	0.0014273
+AIROOM.Client.Tests.DeskFileIntakeTests.AStaleReadCannotUnlockAnImportOnAnotherTopic	-	-	-	-	0.0033689	0.0613495	-	-	-	-	-	-	-	-	-	-	-	-	0.0334050	0.0640165
+AIROOM.Client.Tests.DeskFileIntakeTests.AnIncompleteHostReplyIsVisibleEvenWithoutAnExplanation	-	-	-	-	0.0034480	0.0046647	-	-	-	-	-	-	-	-	-	-	-	-	0.0127638	0.0052363
+AIROOM.Client.Tests.DeskFileIntakeTests.AnotherTopicCanSendAndAttachWhileTheOriginalReadWaits	-	-	-	-	0.0110937	0.0017850	-	-	-	-	-	-	-	-	-	-	-	-	0.0334470	0.0233225
+AIROOM.Client.Tests.DeskFileIntakeTests.CancellingDoesNotSendOrShowAnError	-	-	-	-	0.0018741	0.0012322	-	-	-	-	-	-	-	-	-	-	-	-	0.0014715	0.0106167
+AIROOM.Client.Tests.DeskFileIntakeTests.MixedSelectionKeepsOrderAndReportsEachKindOfRefusal	-	-	-	-	0.0009630	0.0010043	-	-	-	-	-	-	-	-	-	-	-	-	0.0071969	0.0105383
+AIROOM.Client.Tests.DeskFileIntakeTests.OnlyFoldersOrPathlessItemsReportASkipWithoutAskingTheHost	-	-	-	-	0.0008668	0.0007365	-	-	-	-	-	-	-	-	-	-	-	-	0.0007404	0.0012914
+AIROOM.Client.Tests.DeskFileIntakeTests.TheImageIsKeptAndAnotherReadCannotStartUntilTheHostReplies	-	-	-	-	0.0027016	0.0018304	-	-	-	-	-	-	-	-	-	-	-	-	0.0257636	0.0210880
+AIROOM.Client.Tests.HostClientTests.AClosedReferenceCannotCloseTheNextPageWithTheSameKey	0.0012803	0.0014539	0.0016904	0.0016296	0.0028345	0.0015247	0.0237286	0.0186302	0.0441558	0.0238205	0.0454238	0.0357279	0.0294118	0.0466395	0.0383353	0.0494874	0.0600255	0.0311868	0.0370161	0.0867557
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""delta"", afterNewReset: True)"	0.0058668	0.0030548	0.0038042	0.0034737	0.0024132	0.0026740	0.0316605	0.0492373	0.0390711	0.0272801	0.0441548	0.0393993	0.0420994	0.0396850	0.0460283	0.0468813	0.0328745	0.0555521	0.0787060	0.0536840
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""gone"", afterNewReset: False)"	0.0013488	0.0012730	0.0011758	0.0015915	0.0015935	0.0012595	0.0213686	0.0331903	0.0261764	0.0191186	0.0367508	0.0363117	0.0647378	0.0455929	0.0304927	0.0270389	0.0268582	0.0393220	0.0716167	0.0532779
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""gone"", afterNewReset: True)"	0.0008789	0.0009667	0.0012856	0.0008168	0.0008816	0.0008291	0.0205266	0.0307760	0.0196711	0.0181236	0.0532550	0.0298046	0.0502284	0.0222028	0.0307714	0.0692547	0.0381724	0.0346213	0.1029265	0.0539543
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""reset"", afterNewReset: False)"	0.0010552	0.0010456	0.0009222	0.0008333	0.0009875	0.0008630	0.0176918	0.0360546	0.0181727	0.0206191	0.0333964	0.0319407	0.0456782	0.0265114	0.0462514	0.0282991	0.0378798	0.0348179	0.0641202	0.0571898
+"AIROOM.Client.Tests.HostClientTests.AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(kind: ""reset"", afterNewReset: True)"	0.0008807	0.0008495	0.0009417	0.0008724	0.0010474	0.0008484	0.0201421	0.0386514	0.0254171	0.0277513	0.0705233	0.0366044	0.0295291	0.0395046	0.0253758	0.0619700	0.0442016	0.0291238	0.0528036	0.0585119
+AIROOM.Client.Tests.HostClientTests.AHostThatCrashesComesBackWithTheOpenPages	0.0020823	0.0020767	0.0023772	0.0021812	0.0028736	0.0020655	0.0260806	0.0281501	0.0313175	0.0259217	0.0412074	0.0408805	0.0352863	0.0293159	0.0307931	0.0379056	0.0372618	0.0359727	0.0428047	0.1019005
+AIROOM.Client.Tests.HostClientTests.ARefusedOpenCannotEnableThePageOrBlockAnotherKey	0.0013431	0.0015381	0.0022246	0.0015895	0.0014671	0.0013678	0.0217425	0.0263203	0.0219348	0.0228192	0.0428103	0.0517786	0.0253908	0.0258527	0.0374625	0.0366408	0.0243188	0.0332567	0.0612100	0.1156032
+AIROOM.Client.Tests.HostClientTests.AnOlderCloseReplyCannotDeactivateTheNewOpening	0.0028536	0.0026626	0.0027495	0.0033166	0.0032160	0.0022907	0.0198003	0.0370246	0.0178879	0.0190935	0.0419064	0.0393322	0.0186808	0.0522849	0.0394438	0.0258982	0.0288356	0.0373454	0.0512897	0.0734499
+AIROOM.Client.Tests.HostClientTests.AnotherProtocolOrARefusalStopsBeforeAnythingIsOpened	0.0021782	0.0020022	0.0022172	0.0022508	0.0019330	0.0024405	0.0148587	0.0273897	0.0223743	0.0146728	0.0192015	0.0310908	0.0221667	0.0303989	0.0256458	0.0242455	0.0265816	0.0289806	0.0431798	0.0566342
+AIROOM.Client.Tests.HostClientTests.AnswersReachTheirCallsAndRefusalsKeepTheirCode	0.0084233	0.0105525	0.0102571	0.0074756	0.0061257	0.0564428	0.0358127	0.0410538	0.0394343	0.0462213	0.0628562	0.0535850	0.0356428	0.0636883	0.0483252	0.0398094	0.0499320	0.0553600	0.0500839	0.1097039
+AIROOM.Client.Tests.HostClientTests.ClearingOnlyTheRepairNoticeRefreshesUploadedSidebarPicturesOnce	0.0067708	0.0074086	0.0073333	0.0089594	0.0085827	0.0067355	0.0313976	0.0335422	0.0531973	0.0366747	0.0414404	0.0493636	0.0236521	0.0487961	0.0496037	0.0307202	0.0452628	0.0458548	0.0598306	0.0860619
+"AIROOM.Client.Tests.HostClientTests.IncompleteAnswersSettleEveryOutstandingRequest(suffix: ""{\""error\"":{\""code\"":\""test\"",\""message\"":4}}"")"	0.0021947	0.0023197	0.0025752	0.0052731	0.0032173	0.0023012	0.0129031	0.0171170	0.0234493	0.0128399	0.0127071	0.0298165	0.0237847	0.0344803	0.0272802	0.0118820	0.0179740	0.0233882	0.0212086	0.0382056
+"AIROOM.Client.Tests.HostClientTests.IncompleteAnswersSettleEveryOutstandingRequest(suffix: ""{\""error\"":{}}"")"	0.0039826	0.0043978	0.0040682	0.0104534	0.0043670	0.0041145	0.0185927	0.0157767	0.0180744	0.0213398	0.0271354	0.0212942	0.0272746	0.0223275	0.0216084	0.0189338	0.0268610	0.0264662	0.0254019	0.0406536
+"AIROOM.Client.Tests.HostClientTests.IncompleteAnswersSettleEveryOutstandingRequest(suffix: ""{}"")"	0.0004923	0.0005245	0.0004712	0.0007354	0.0004599	0.0004478	0.0074877	0.0165951	0.0113505	0.0056018	0.0081071	0.0290777	0.0098930	0.0442661	0.0219059	0.0138217	0.0217419	0.0337057	0.0331773	0.0337535
+AIROOM.Client.Tests.HostClientTests.InitialStartupHasNoEditsToLose	0.0003227	0.0003035	0.0004211	0.0003862	0.0004084	0.0003860	0.0010792	0.0007293	0.0004931	0.0006653	0.0004920	0.0007029	0.0006246	0.0008283	0.0005599	0.0005065	0.0005010	0.0006237	0.0006261	0.0008954
+AIROOM.Client.Tests.HostClientTests.OneThatKeepsCrashingIsLeftAlone	0.0014610	0.0015551	0.0015305	0.0017137	0.0017210	0.0013731	0.0253938	0.0214056	0.0202482	0.0236673	0.0508322	0.0281181	0.0411228	0.0214467	0.0296255	0.0668339	0.0377860	0.0216798	0.0529359	0.0530086
+AIROOM.Client.Tests.HostClientTests.QueuedFrameFromOldHostCannotReachTheSameObjectAfterReconnect	0.0022473	0.0021062	0.0021045	0.0022046	0.0030774	0.0020266	0.0254089	0.0281952	0.0310393	0.0333983	0.0331874	0.0289757	0.0370961	0.0359100	0.0446357	0.0349463	0.0245231	0.0362692	0.0536313	0.0742233
+AIROOM.Client.Tests.HostClientTests.QuittingAsksFirstWhenSomethingWouldBeLost	0.0044660	0.0029269	0.0035002	0.0046784	0.0049240	0.0024796	0.0269276	0.0345586	0.0260294	0.0306747	0.0463307	0.0321513	0.0334565	0.0360397	0.0296619	0.0488652	0.0338076	0.0421853	0.0530438	0.0695543
+AIROOM.Client.Tests.HostClientTests.QuittingDuringRecoveryKeepsTheRestartAliveUntilConfirmed	0.0049242	0.0033203	0.0040745	0.0067512	0.0058620	0.0035390	0.0236707	0.0392468	0.0408534	0.0222533	0.0531911	0.0362860	0.0479313	0.0631833	0.0377095	0.0447851	0.0515469	0.0409279	0.0585505	0.0631405
+AIROOM.Client.Tests.HostClientTests.ReopenCanPrecedeTheFirstHostsOpenReply	0.0411501	0.0464470	0.0484217	0.0434246	0.0630588	0.0509085	0.1105063	0.1312307	0.1474814	0.1741073	0.0945341	0.1231485	0.0994549	0.1241272	0.1420554	0.1177269	0.1429012	0.1304534	0.1292939	0.2599786
+AIROOM.Client.Tests.HostClientTests.ReopeningTheSamePageIgnoresAnOldDeltaWaitingOnTheInterfaceThread	0.0076168	0.0079348	0.0088492	0.0072726	0.0062351	0.0070877	0.0307534	0.0358469	0.0398723	0.0365349	0.0706595	0.0317333	0.0468671	0.0501056	0.0340585	0.0462429	0.0508517	0.0630489	0.0486169	0.0599022
+AIROOM.Client.Tests.HostClientTests.RepairedAvatarDoesNotWaitForAnOlderRefusal	0.0105234	0.0090042	0.0104004	0.0088086	0.0063443	0.0040771	0.0336753	0.0447915	0.0288384	0.0326512	0.0595799	0.0362552	0.0432597	0.0379284	0.0358614	0.0472382	0.0406002	0.0773458	0.1135677	0.0660469
+AIROOM.Client.Tests.HostClientTests.ShellKeepsAttachmentRepairNoticeUntilTheHostClearsIt	0.0014620	0.0015301	0.0018284	0.0016958	0.0017757	0.0016750	0.0287241	0.0212621	0.0224969	0.0219164	0.0436909	0.0305832	0.0372397	0.0326262	0.0316838	0.0327798	0.0350928	0.0314196	0.0375531	0.0578277
+AIROOM.Client.Tests.HostClientTests.ShowsWhatTheHostSaysAndKeepsWhatDidNotChange	0.0103051	0.0061352	0.0064593	0.0102257	0.0075140	0.0042143	0.0411596	0.0420025	0.0286786	0.0277011	0.0380321	0.0336377	0.0459318	0.0631808	0.0486863	0.0363434	0.0443573	0.0489499	0.0645749	0.0801546
+AIROOM.Client.Tests.HostClientTests.WaitingForReadyLeavesTheStartReplyRunnable	-	0.0049734	0.0046147	-	-	0.0033515	-	0.0242366	0.0164068	-	-	0.0328584	-	0.0337060	0.0420279	-	-	0.0312785	-	0.0480157
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data"", "" ""])"	-	-	-	-	0.0005284	0.0004899	-	-	-	-	-	-	-	-	-	-	-	-	0.0080680	0.0026900
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data"", """"])"	-	-	-	-	0.0001588	0.0001444	-	-	-	-	-	-	-	-	-	-	-	-	0.0001737	0.0002248
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data"", ""--other""])"	-	-	-	-	0.0000056	0.0000076	-	-	-	-	-	-	-	-	-	-	-	-	0.0000049	0.0000068
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data"", ""first"", ""--data"", ""second""])"	-	-	-	-	0.0000056	0.0000060	-	-	-	-	-	-	-	-	-	-	-	-	0.0000120	0.0000153
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data""])"	-	-	-	-	0.0000099	0.0000104	-	-	-	-	-	-	-	-	-	-	-	-	0.0000095	0.0000134
+"AIROOM.Client.Tests.InstallationTests.InvalidTrialArgumentsNeverFallBackToTheOwnersFolder(arguments: [""--data=first""])"	-	-	-	-	0.0000073	0.0000062	-	-	-	-	-	-	-	-	-	-	-	-	0.0000043	0.0000073
+AIROOM.Client.Tests.InstallationTests.TheInstallationHintIsLimitedToTheFailedStageAndItsOwnLengthUnit	-	-	-	-	0.0004046	0.0003280	-	-	-	-	-	-	-	-	-	-	-	-	0.0009497	0.0003192
+AIROOM.Client.Tests.InstallationTests.TheTrialUsesOnlyTheRequestedFolder	-	-	-	-	0.0004090	0.0001429	-	-	-	-	-	-	-	-	-	-	-	-	0.0004850	0.0007654
+AIROOM.Client.Tests.LiveDraftTests.ADeclinedCutInDoesNotSendOrEraseTheViewerComment	-	-	-	-	0.0007523	0.0003171	-	-	-	-	-	-	-	-	-	-	-	-	0.0003762	0.0002451
+AIROOM.Client.Tests.LiveDraftTests.AReplyAfterSwitchingPagesOnlyAcknowledgesTheSameEdit	-	-	-	-	0.0008263	0.0020908	-	-	-	-	-	-	-	-	-	-	-	-	0.0006060	0.0006764
+AIROOM.Client.Tests.LiveDraftTests.AnOldShowCannotPopulateTheNextOrTakeItsReply	-	-	-	-	0.0001607	0.0002267	-	-	-	-	-	-	-	-	-	-	-	-	0.0001608	0.0001535
+AIROOM.Client.Tests.LiveDraftTests.CountGraphemesAfterTrimmingExactlyAsTheHostDoes	-	-	-	-	0.0023728	0.0021170	-	-	-	-	-	-	-	-	-	-	-	-	0.0016426	0.0033891
+AIROOM.Client.Tests.LiveStateTests.DisconnectingAnIdleStudioDoesNotRequireOrGrantWriteAccess(canEdit: False, canSave: False)	-	-	-	-	0.0028240	0.0002587	-	-	-	-	-	-	-	-	-	-	-	-	0.0082415	0.0025242
+AIROOM.Client.Tests.LiveStateTests.DisconnectingAnIdleStudioDoesNotRequireOrGrantWriteAccess(canEdit: False, canSave: True)	-	-	-	-	0.0002489	0.0003217	-	-	-	-	-	-	-	-	-	-	-	-	0.0046401	0.0001988
+AIROOM.Client.Tests.LiveStateTests.DisconnectingAnIdleStudioDoesNotRequireOrGrantWriteAccess(canEdit: True, canSave: False)	-	-	-	-	0.0000052	0.0000052	-	-	-	-	-	-	-	-	-	-	-	-	0.0000127	0.0000052
+AIROOM.Client.Tests.LiveStateTests.DisconnectingAnIdleStudioDoesNotRequireOrGrantWriteAccess(canEdit: True, canSave: True)	-	-	-	-	0.0000017	0.0000019	-	-	-	-	-	-	-	-	-	-	-	-	0.0000018	0.0000027
+AIROOM.Client.Tests.LiveStateTests.DoNotInterruptAnActiveShowDeviceOperationOrUnconfirmedOutput(active: False, busy: False, pending: True)	-	-	-	-	0.0000606	0.0001105	-	-	-	-	-	-	-	-	-	-	-	-	0.0001075	0.0000447
+AIROOM.Client.Tests.LiveStateTests.DoNotInterruptAnActiveShowDeviceOperationOrUnconfirmedOutput(active: False, busy: True, pending: False)	-	-	-	-	0.0002419	0.0003019	-	-	-	-	-	-	-	-	-	-	-	-	0.0002757	0.0002385
+AIROOM.Client.Tests.LiveStateTests.DoNotInterruptAnActiveShowDeviceOperationOrUnconfirmedOutput(active: True, busy: False, pending: False)	-	-	-	-	0.0058910	0.0030980	-	-	-	-	-	-	-	-	-	-	-	-	0.0046312	0.0029004
+AIROOM.Client.Tests.NavigationChoicesTests.AChangedNameInvalidatesOnlyTheChangedChoice	-	-	-	-	0.0002262	0.0003041	-	-	-	-	-	-	-	-	-	-	-	-	0.0002816	0.0002697
+AIROOM.Client.Tests.NavigationChoicesTests.ATranslationCannotRedirectTheOldPageChoiceToAMember	-	-	-	-	0.1393347	0.1275133	-	-	-	-	-	-	-	-	-	-	-	-	0.2974357	0.1389144
+AIROOM.Client.Tests.NavigationChoicesTests.AnOldSelectionCannotTakeThePlaceOfANewProjectWithTheSameName	-	-	-	-	0.0002693	0.0003207	-	-	-	-	-	-	-	-	-	-	-	-	0.0002838	0.0002866
+AIROOM.Client.Tests.NavigationChoicesTests.DroppingADuplicateDoesNotSilentlyPickTheRemainingDestination	-	-	-	-	0.0004574	0.0005875	-	-	-	-	-	-	-	-	-	-	-	-	0.0005728	0.0006958
+"AIROOM.Client.Tests.NavigationChoicesTests.ExactSelectionsUseIdentityEvenAcrossThreeKindsOfDestination(page: ""Home"", name: ""HOME"")"	-	-	-	-	0.0002926	0.0002449	-	-	-	-	-	-	-	-	-	-	-	-	0.0002754	0.0002668
+"AIROOM.Client.Tests.NavigationChoicesTests.ExactSelectionsUseIdentityEvenAcrossThreeKindsOfDestination(page: ""首頁"", name: ""首頁"")"	-	-	-	-	0.0018324	0.0017690	-	-	-	-	-	-	-	-	-	-	-	-	0.0021626	0.0015621
+AIROOM.Client.Tests.NavigationChoicesTests.TypingCanFindAUniqueNameOrSubstringButAmbiguityDoesNotSend	-	-	-	-	0.0002421	0.0002709	-	-	-	-	-	-	-	-	-	-	-	-	0.0002448	0.0022627
+AIROOM.Client.Tests.OfflineProfileTests.ChildrenGetOnlyPrivateFoldersWindowsAndTheSwiftRuntime	-	-	-	-	0.0158917	0.0059829	-	-	-	-	-	-	-	-	-	-	-	-	0.0062062	0.0629258
+AIROOM.Client.Tests.OfflineProfileTests.FreshStateDisablesChecksSchedulesAndAllFiveCliLookups	-	-	-	-	0.0324431	0.2901191	-	-	-	-	-	-	-	-	-	-	-	-	0.0255773	0.0227750
+AIROOM.Client.Tests.PickerSelectionTests.AProviderFailureDoesNotReturnAPartialSelection	-	-	-	-	0.0042030	0.0018305	-	-	-	-	-	-	-	-	-	-	-	-	0.0022154	0.0123515
+AIROOM.Client.Tests.PickerSelectionTests.AShortShellNameMustBeTheAliasOfTheRequestedItem	-	-	-	-	0.0004486	0.0005511	-	-	-	-	-	-	-	-	-	-	-	-	0.0005130	0.0062366
+AIROOM.Client.Tests.PickerSelectionTests.CancellationStaysSilentForBothKindsOfDialog	-	-	-	-	0.0012509	0.0077312	-	-	-	-	-	-	-	-	-	-	-	-	0.0011044	0.0012891
+AIROOM.Client.Tests.PickerSelectionTests.DeviceAndAmbiguousNamesAreNotRewrittenAsRegularItems	-	-	-	-	0.0001893	0.0002028	-	-	-	-	-	-	-	-	-	-	-	-	0.0001945	0.0001793
+AIROOM.Client.Tests.PickerSelectionTests.ExplorerDoesNotOpenADifferentOrTruncatedItem	-	-	-	-	0.0007050	0.0006032	-	-	-	-	-	-	-	-	-	-	-	-	0.0005481	0.0326655
+AIROOM.Client.Tests.PickerSelectionTests.ExplorerMustAcknowledgeTheSelection	-	-	-	-	0.0002107	0.0002573	-	-	-	-	-	-	-	-	-	-	-	-	0.0002310	0.0002500
+AIROOM.Client.Tests.PickerSelectionTests.FailedResolutionDoesNotSelectEvenWhenItSuppliesAMatchingPath	-	-	-	-	0.0002074	0.0002294	-	-	-	-	-	-	-	-	-	-	-	-	0.0002812	0.0002659
+AIROOM.Client.Tests.PickerSelectionTests.InvalidOrMissingTargetsNeverReachTheShell	-	-	-	-	0.0002485	0.0002866	-	-	-	-	-	-	-	-	-	-	-	-	0.0002841	0.0002876
+AIROOM.Client.Tests.PickerSelectionTests.LongPathsAreNotShortenedOrRejectedByThePickerBoundary	-	-	-	-	0.0060841	0.0036112	-	-	-	-	-	-	-	-	-	-	-	-	0.0047693	0.0207617
+AIROOM.Client.Tests.PickerSelectionTests.NativeShellResolvesLongFilesAndFoldersBeforeOpening	-	-	-	-	0.1500927	0.3492334	-	-	-	-	-	-	-	-	-	-	-	-	0.1666086	0.2682598
+AIROOM.Client.Tests.PickerSelectionTests.ParseMustReturnSuccessAndAnItemBeforeResolution	-	-	-	-	0.0004990	0.0003933	-	-	-	-	-	-	-	-	-	-	-	-	0.0004611	0.0003387
+AIROOM.Client.Tests.PickerSelectionTests.PickerFailuresWarnOnceWithoutExposingPaths	-	-	-	-	0.0007161	0.0010404	-	-	-	-	-	-	-	-	-	-	-	-	0.0011152	0.0007817
+AIROOM.Client.Tests.PickerSelectionTests.SelectionWithoutALocalPathIsNotCancellation	-	-	-	-	0.0007586	0.0008184	-	-	-	-	-	-	-	-	-	-	-	-	0.0007879	0.0008755
+AIROOM.Client.Tests.PickerSelectionTests.ShellInitializationBalancesOnlySuccessfulCalls	-	-	-	-	0.0004856	0.0003435	-	-	-	-	-	-	-	-	-	-	-	-	0.0004697	0.0003153
+AIROOM.Client.Tests.PickerSelectionTests.ShellSpellingDoesNotChangeTheTarget	-	-	-	-	0.0137888	0.0138333	-	-	-	-	-	-	-	-	-	-	-	-	0.0151281	0.0473251
+AIROOM.Client.Tests.PickerSelectionTests.UnexpectedShellExceptionStillReleasesTheItemAndApartment	-	-	-	-	0.0008909	0.0002961	-	-	-	-	-	-	-	-	-	-	-	-	0.0030435	0.0003002
+AIROOM.Client.Tests.PlanRequestTests.AReplyForAnOldCardDoesNotDisableAReplacement	-	-	-	-	0.0067265	0.0056186	-	-	-	-	-	-	-	-	-	-	-	-	0.0070439	0.0108004
+"AIROOM.Client.Tests.PlanRequestTests.EvenWhitespaceOrTheSameRequestProtectsTheDraft(text: ""  保留照片 \ud83c\udf75\r\n換一行\né  "")"	-	-	-	-	0.0000029	0.0000029	-	-	-	-	-	-	-	-	-	-	-	-	0.0000029	0.0000024
+"AIROOM.Client.Tests.PlanRequestTests.EvenWhitespaceOrTheSameRequestProtectsTheDraft(text: "" "")"	-	-	-	-	0.0080265	0.0076598	-	-	-	-	-	-	-	-	-	-	-	-	0.0101454	0.0117084
+"AIROOM.Client.Tests.PlanRequestTests.EvenWhitespaceOrTheSameRequestProtectsTheDraft(text: ""\t\r\n"")"	-	-	-	-	0.0000083	0.0000081	-	-	-	-	-	-	-	-	-	-	-	-	0.0000083	0.0000086
+"AIROOM.Client.Tests.PlanRequestTests.EvenWhitespaceOrTheSameRequestProtectsTheDraft(text: ""　"")"	-	-	-	-	0.0000041	0.0000046	-	-	-	-	-	-	-	-	-	-	-	-	0.0000027	0.0000026
+"AIROOM.Client.Tests.PlanRequestTests.EvenWhitespaceOrTheSameRequestProtectsTheDraft(text: ""另有修改"")"	-	-	-	-	0.0001781	0.0001771	-	-	-	-	-	-	-	-	-	-	-	-	0.0001670	0.0001960
+AIROOM.Client.Tests.PlanRequestTests.NeverOfferOrSubmitAgainstStaleOrBlockedInput	-	-	-	-	0.0012900	0.0018552	-	-	-	-	-	-	-	-	-	-	-	-	0.0013080	0.0011739
+"AIROOM.Client.Tests.PlanRequestTests.OldPlansHaveNoRetryButAllowANewRequest(pending: """")"	-	-	-	-	0.0023524	0.0005929	-	-	-	-	-	-	-	-	-	-	-	-	0.0006562	0.0019949
+AIROOM.Client.Tests.PlanRequestTests.OldPlansHaveNoRetryButAllowANewRequest(pending: null)	-	-	-	-	0.0001339	0.0001402	-	-	-	-	-	-	-	-	-	-	-	-	0.0001644	0.0001330
+AIROOM.Client.Tests.PlanRequestTests.RetrySendsOnlyTheOriginalAndProjectOnceIncludingBeforeTheNextObservation	-	-	-	-	0.0041850	0.0057886	-	-	-	-	-	-	-	-	-	-	-	-	0.0448119	0.0959470
+AIROOM.Client.Tests.PlanRequestTests.TheHostSeesTheEntireDraftAndARefusalCanBeCorrected	-	-	-	-	0.0013454	0.0016116	-	-	-	-	-	-	-	-	-	-	-	-	0.0014217	0.0035770
+AIROOM.Client.Tests.ProjectDraftTests.ARejectedOrUnrelatedOpinionStaysAvailable	-	-	-	-	0.0002140	0.0001488	-	-	-	-	-	-	-	-	-	-	-	-	0.0001093	0.0001237
+AIROOM.Client.Tests.ProjectDraftTests.AReplyFromThePreviousProjectCannotClearTheCurrentOne	-	-	-	-	0.0065957	0.0007008	-	-	-	-	-	-	-	-	-	-	-	-	0.0084803	0.0006566
+AIROOM.Client.Tests.ProjectDraftTests.ReturningThroughANewPageRetainsTheDraftAndIgnoresAnOldResponse	-	-	-	-	0.0001812	0.0001533	-	-	-	-	-	-	-	-	-	-	-	-	0.0001437	0.0001477
+"AIROOM.Client.Tests.ProjectDraftTests.TypingEvenTheSameWordsAgainIsANewEdit(next: ""第一版"")"	-	-	-	-	0.0001377	0.0001486	-	-	-	-	-	-	-	-	-	-	-	-	0.0001269	0.0001702
+"AIROOM.Client.Tests.ProjectDraftTests.TypingEvenTheSameWordsAgainIsANewEdit(next: ""還在補充"")"	-	-	-	-	0.0001165	0.0001393	-	-	-	-	-	-	-	-	-	-	-	-	0.0001056	0.0001745
+AIROOM.Client.Tests.ProjectWritePromptTests.CancelOrStalePageCannotAnswerTheCurrentPrompt(manual: False)	-	-	-	-	0.0003613	0.0003442	-	-	-	-	-	-	-	-	-	-	-	-	0.0004647	0.0004227
+AIROOM.Client.Tests.ProjectWritePromptTests.CancelOrStalePageCannotAnswerTheCurrentPrompt(manual: True)	-	-	-	-	0.0001198	0.0001256	-	-	-	-	-	-	-	-	-	-	-	-	0.0001412	0.0001569
+AIROOM.Client.Tests.ProjectWritePromptTests.CheckingOrMissingEvidenceCannotBeApproved	-	-	-	-	0.0003820	0.0004111	-	-	-	-	-	-	-	-	-	-	-	-	0.0006281	0.0046973
+"AIROOM.Client.Tests.ProjectWritePromptTests.CleanupAfterRestoreNamesTheSameDestination(english: False, expected: ""AI Room 回收區"", oldName: ""資源回收筒"")"	-	-	-	-	0.0001956	0.0002057	-	-	-	-	-	-	-	-	-	-	-	-	0.0002390	0.0002484
+"AIROOM.Client.Tests.ProjectWritePromptTests.CleanupAfterRestoreNamesTheSameDestination(english: True, expected: ""AI Room Trash"", oldName: ""Recycle Bin"")"	-	-	-	-	0.0001350	0.0001242	-	-	-	-	-	-	-	-	-	-	-	-	0.0001446	0.0001604
+AIROOM.Client.Tests.ProjectWritePromptTests.ConfirmEchoesOnlyTheProjectTicketAndExplicitConsent	-	-	-	-	0.0054522	0.0017272	-	-	-	-	-	-	-	-	-	-	-	-	0.0045228	0.0061916
+"AIROOM.Client.Tests.ProjectWritePromptTests.EnglishConfirmationUsesTheSameOperationAndListsOnlyAffectedVersions(mode: ""archiveOnly"", button: ""I handled this manually"", detail: ""Conflicts will still block"")"	-	-	-	-	0.0003072	0.0001947	-	-	-	-	-	-	-	-	-	-	-	-	0.0002081	0.0002847
+"AIROOM.Client.Tests.ProjectWritePromptTests.EnglishConfirmationUsesTheSameOperationAndListsOnlyAffectedVersions(mode: ""compareFirstWrite"", button: ""I handled this manually"", detail: ""first write for this round"")"	-	-	-	-	0.0009590	0.0013000	-	-	-	-	-	-	-	-	-	-	-	-	0.0010073	0.0021259
+"AIROOM.Client.Tests.ProjectWritePromptTests.EnglishConfirmationUsesTheSameOperationAndListsOnlyAffectedVersions(mode: ""updateReceipt"", button: ""Keep written versions"", detail: ""updates the receipt"")"	-	-	-	-	0.0000785	0.0000647	-	-	-	-	-	-	-	-	-	-	-	-	0.0000702	0.0000720
+"AIROOM.Client.Tests.ProjectWritePromptTests.ManualDecisionDescribesTheDisplayedVersionsAndOnlyEchoesTheTicket(action: ""archiveOnly"", recover: False, label: ""我已手動處理"", detail: ""之後遇到衝突仍會停止"")"	-	-	-	-	0.0002718	0.0005214	-	-	-	-	-	-	-	-	-	-	-	-	0.0028553	0.0003849
+"AIROOM.Client.Tests.ProjectWritePromptTests.ManualDecisionDescribesTheDisplayedVersionsAndOnlyEchoesTheTicket(action: ""compareFirstWrite"", recover: False, label: ""我已手動處理"", detail: ""本輪第一次寫入"")"	-	-	-	-	0.0039947	0.0040773	-	-	-	-	-	-	-	-	-	-	-	-	0.0069058	0.0130847
+"AIROOM.Client.Tests.ProjectWritePromptTests.ManualDecisionDescribesTheDisplayedVersionsAndOnlyEchoesTheTicket(action: ""updateReceipt"", recover: True, label: ""保留已寫入的版本"", detail: ""只會更新寫入紀錄"")"	-	-	-	-	0.0000773	0.0001177	-	-	-	-	-	-	-	-	-	-	-	-	0.0001414	0.0001046
+AIROOM.Client.Tests.ProjectWritePromptTests.MissingOrInconsistentReceiptCannotFallBackToArchive	-	-	-	-	0.0018820	0.0017914	-	-	-	-	-	-	-	-	-	-	-	-	0.0020416	0.0022841
+AIROOM.Client.Tests.QuotaWaitTests.AChangedWaitOrProjectInvalidatesTheButtonEvenWithTheSameCandidate	-	-	-	-	0.0021327	0.0018030	-	-	-	-	-	-	-	-	-	-	-	-	0.0026657	0.0026532
+AIROOM.Client.Tests.QuotaWaitTests.NoFallbackToTheRosterOrToAWriter	-	-	-	-	0.0076295	0.0030693	-	-	-	-	-	-	-	-	-	-	-	-	0.0095941	0.0020063
+AIROOM.Client.Tests.QuotaWaitTests.OnlyOfferedMembersGetButtonsAndTheClickEchoesTheOriginalTicket	-	-	-	-	0.0297547	0.0220075	-	-	-	-	-	-	-	-	-	-	-	-	0.0319719	0.0287158
+AIROOM.Client.Tests.RealBodyTests.ClosingTheRoomInterruptsAnOutstandingAvatarRequestEvenWithOpenMcpInput	0.0644660	0.0695547	0.0703454	0.0786324	0.3206036	0.0740013	0.1125584	0.1385288	0.1465168	0.1127588	0.1797191	0.1788790	0.1715090	0.1419912	0.2063446	0.1649934	0.2214614	0.1870630	0.2682097	0.2670165
+AIROOM.Client.Tests.RealBodyTests.DroppingDuringSetupRestartsWithoutFalseSuccessOrRepeatedApproval	0.0857065	0.0852596	0.0747965	0.1013259	0.0998042	0.0872043	0.1678778	0.1886831	0.1744663	0.1805518	0.2509268	0.2177027	0.2613917	0.1995719	0.2211834	0.1883568	0.3110388	0.1965221	0.3750939	0.3165300
+AIROOM.Client.Tests.RealBodyTests.MissingArgumentsHaveNoStdout	0.0537015	0.0520248	0.0486350	0.0517283	0.0554530	0.0536390	0.0909255	0.1261377	0.1047198	0.1221268	0.1342182	0.1131038	0.1324917	0.1087554	0.0912829	0.1081598	0.1237333	0.1434495	0.2917839	0.1537657
+AIROOM.Client.Tests.RealBodyTests.OnlyMcpRepliesUseStdoutAndThePipeControlsTheFloor	0.0610033	0.0688747	0.0646270	0.0630183	0.3176678	0.3421049	0.1211115	0.1256846	0.1160029	0.1187328	0.1423422	0.1352826	0.1721418	0.1641650	0.1499786	0.1290809	0.1702504	0.1626282	0.5727432	0.6426345
+AIROOM.Client.Tests.RealBodyTests.ReconnectingUsesTheIssuedTokenAndAnExpiredGrantStopsWithoutAnotherPrompt	2.6505901	2.6370760	2.6402689	2.6468845	2.9145693	3.2090269	2.7708059	2.7720713	2.7803787	2.8613399	2.8192019	2.7717312	2.7591636	2.7966308	2.7598710	2.7826186	2.8747516	2.8312451	2.8613645	3.0035949
+AIROOM.Client.Tests.RealHostTests.ALongTrialFolderStaysExclusiveUntilTheHostExits	-	-	-	-	3.0325631	3.4387344	-	-	-	-	-	-	-	-	-	-	-	-	5.4892733	6.3006977
+AIROOM.Client.Tests.RealHostTests.OldDataIsLookedForBeforeAnythingIsOpened	-	-	-	-	0.3132325	0.3226728	-	-	-	-	-	-	-	-	-	-	-	-	0.5961368	0.6522651
+AIROOM.Client.Tests.RealHostTests.PreparationCannotWriteInOldDataOrProvideALockForAnotherFolder	-	-	-	-	0.3517448	0.3517878	-	-	-	-	-	-	-	-	-	-	-	-	0.6350334	0.4732829
+AIROOM.Client.Tests.RealHostTests.TheLoginFolderCannotMoveUntilTheHostExits	-	-	-	-	0.4743956	0.6868251	-	-	-	-	-	-	-	-	-	-	-	-	0.6391979	0.6797000
+AIROOM.Client.Tests.RealHostTests.TypedTextSurvivesACrashOfTheHostAndASecondHostIsRefused	-	-	-	-	2.3199964	2.5545615	-	-	-	-	-	-	-	-	-	-	-	-	2.8024177	3.5340600
+AIROOM.Client.Tests.RecycledCopiesTests.AKeptSnapshotOnlyOffersOneRetryAndUsesTheDisplayedTicket	-	-	-	-	0.0031373	0.0028082	-	-	-	-	-	-	-	-	-	-	-	-	0.0068247	0.0084411
+"AIROOM.Client.Tests.RecycledCopiesTests.AStaleTicketOrFailedDeletionReportsTheActualHostError(delete: False, code: ""recycleChanged"")"	-	-	-	-	0.0001850	0.0002004	-	-	-	-	-	-	-	-	-	-	-	-	0.0002122	0.0011286
+"AIROOM.Client.Tests.RecycledCopiesTests.AStaleTicketOrFailedDeletionReportsTheActualHostError(delete: True, code: ""recycleOccupied"")"	-	-	-	-	0.0007891	0.0008417	-	-	-	-	-	-	-	-	-	-	-	-	0.0009694	0.0009676
+"AIROOM.Client.Tests.RecycledCopiesTests.AnUnreadableSizeIsNotAnEmptyCopy(english: False, unknown: ""大小未知"", total: ""總大小未知"")"	-	-	-	-	0.0002558	0.0002569	-	-	-	-	-	-	-	-	-	-	-	-	0.0002774	0.0051295
+"AIROOM.Client.Tests.RecycledCopiesTests.AnUnreadableSizeIsNotAnEmptyCopy(english: True, unknown: ""Size unknown"", total: ""Total size unknown"")"	-	-	-	-	0.0100755	0.0104883	-	-	-	-	-	-	-	-	-	-	-	-	0.0129569	0.0231751
+AIROOM.Client.Tests.RecycledCopiesTests.AnUnverifiedEntryIsVisibleButCannotBeRestoredDeletedOrRetried	-	-	-	-	0.0012596	0.0013836	-	-	-	-	-	-	-	-	-	-	-	-	0.0014524	0.0062015
+AIROOM.Client.Tests.RecycledCopiesTests.ClosingCancellingOrLosingPermissionInvalidatesTheDialog(delete: False)	-	-	-	-	0.0001387	0.0001372	-	-	-	-	-	-	-	-	-	-	-	-	0.0001414	0.0001527
+AIROOM.Client.Tests.RecycledCopiesTests.ClosingCancellingOrLosingPermissionInvalidatesTheDialog(delete: True)	-	-	-	-	0.0013042	0.0010703	-	-	-	-	-	-	-	-	-	-	-	-	0.0012382	0.0012568
+AIROOM.Client.Tests.RecycledCopiesTests.LateListAfterAStateChangeCannotReenableAnAction	-	-	-	-	0.0010518	0.0010926	-	-	-	-	-	-	-	-	-	-	-	-	0.0027835	0.0110119
+AIROOM.Client.Tests.RecycledCopiesTests.MalformedRetainedItemsCannotBeTreatedAsOrdinaryTrash	-	-	-	-	0.0007386	0.0006374	-	-	-	-	-	-	-	-	-	-	-	-	0.0007823	0.0031692
+AIROOM.Client.Tests.RecycledCopiesTests.ManualRecoveryRejectsConflictingOrEmptyInformation	-	-	-	-	0.0006251	0.0007125	-	-	-	-	-	-	-	-	-	-	-	-	0.0007499	0.0034600
+AIROOM.Client.Tests.RecycledCopiesTests.ManualRecoveryShowsAPathAndRequiresSeparateRemovalConfirmation	-	-	-	-	0.0023183	0.0022887	-	-	-	-	-	-	-	-	-	-	-	-	0.0029112	0.0071781
+AIROOM.Client.Tests.RecycledCopiesTests.MixedUnavailableAndActionableFieldsInvalidateTheReply	-	-	-	-	0.0006029	0.0006652	-	-	-	-	-	-	-	-	-	-	-	-	0.0006763	0.0021329
+AIROOM.Client.Tests.RecycledCopiesTests.NoSecondActionDuringAConfirmationOrWhileWaitingForTheHost	-	-	-	-	0.0028224	0.0038921	-	-	-	-	-	-	-	-	-	-	-	-	0.0270806	0.0180696
+AIROOM.Client.Tests.RecycledCopiesTests.OccupiedOriginalRequiresANewSelectionAndNeverTriggersOverwrite(leave: False)	-	-	-	-	0.0012160	0.0013598	-	-	-	-	-	-	-	-	-	-	-	-	0.0011277	0.0056329
+AIROOM.Client.Tests.RecycledCopiesTests.OccupiedOriginalRequiresANewSelectionAndNeverTriggersOverwrite(leave: True)	-	-	-	-	0.0001549	0.0001493	-	-	-	-	-	-	-	-	-	-	-	-	0.0001586	0.0001985
+"AIROOM.Client.Tests.RecycledCopiesTests.OnlyTheSelectedTicketIsSentAfterConfirmation(delete: False, command: ""settings.recycleRestore"")"	-	-	-	-	0.0022482	0.0026019	-	-	-	-	-	-	-	-	-	-	-	-	0.0026970	0.0047078
+"AIROOM.Client.Tests.RecycledCopiesTests.OnlyTheSelectedTicketIsSentAfterConfirmation(delete: True, command: ""settings.recycleDelete"")"	-	-	-	-	0.0001955	0.0001735	-	-	-	-	-	-	-	-	-	-	-	-	0.0002195	0.0002709
+AIROOM.Client.Tests.RecycledCopiesTests.RefuseInvalidListsAndNeverFallBackToThePreviousChoice	-	-	-	-	0.0008294	0.0009405	-	-	-	-	-	-	-	-	-	-	-	-	0.0010815	0.0012382
+AIROOM.Client.Tests.RecycledCopiesTests.WarningSumsKnownCopiesWithoutOverflowOrSelectingOne(first: 1073741822, second: 1, warn: False)	-	-	-	-	0.0046887	0.0048941	-	-	-	-	-	-	-	-	-	-	-	-	0.0056323	0.0135909
+AIROOM.Client.Tests.RecycledCopiesTests.WarningSumsKnownCopiesWithoutOverflowOrSelectingOne(first: 1073741823, second: 1, warn: True)	-	-	-	-	0.0000635	0.0000391	-	-	-	-	-	-	-	-	-	-	-	-	0.0000468	0.0000550
+AIROOM.Client.Tests.RecycledCopiesTests.WarningSumsKnownCopiesWithoutOverflowOrSelectingOne(first: 9223372036854775807, second: 9223372036854775807, warn: True)	-	-	-	-	0.0002746	0.0002616	-	-	-	-	-	-	-	-	-	-	-	-	0.0003477	0.0005248
+AIROOM.Client.Tests.RecycledCopiesTests.WireDatesAndPathsAreReadableButAResidualCanOnlyBeDeleted	-	-	-	-	0.0037923	0.0073362	-	-	-	-	-	-	-	-	-	-	-	-	0.0064652	0.0113886
+AIROOM.Client.Tests.RecycledCopiesTests.WorkingOrWaitingForRestoreClearsTheListAndBlocksRefresh(canRestore: False, hasQuestion: False)	-	-	-	-	0.0002815	0.0002844	-	-	-	-	-	-	-	-	-	-	-	-	0.0003932	0.0004220
+AIROOM.Client.Tests.RecycledCopiesTests.WorkingOrWaitingForRestoreClearsTheListAndBlocksRefresh(canRestore: True, hasQuestion: True)	-	-	-	-	0.0006736	0.0007803	-	-	-	-	-	-	-	-	-	-	-	-	0.0010499	0.0016749
+AIROOM.Client.Tests.RoundFileStatusTests.AReadFailureSuppressesRowsAndTheOwnerDecisionEvenWithAnOldCount	-	-	-	-	0.0001821	0.0002366	-	-	-	-	-	-	-	-	-	-	-	-	0.0001818	0.0002659
+AIROOM.Client.Tests.RoundFileStatusTests.OnlyAnExplicitZeroIsAnEmptyRound	-	-	-	-	0.0124209	0.0091495	-	-	-	-	-	-	-	-	-	-	-	-	0.0224708	0.0263075
+AIROOM.Client.Tests.RoundLimitTests.CancelNavigationAndInvalidSelectionsNeverResume	-	-	-	-	0.0014530	0.0012560	-	-	-	-	-	-	-	-	-	-	-	-	0.0014042	0.0093462
+AIROOM.Client.Tests.RoundLimitTests.FailedOrInterruptedApplyClearsProgressAndAllowsRetry	-	-	-	-	0.0015723	0.0040065	-	-	-	-	-	-	-	-	-	-	-	-	0.0071456	0.0018221
+AIROOM.Client.Tests.RoundLimitTests.KeepCanLeadToAnotherQuestionBeforeOneResume	-	-	-	-	0.0100804	0.0124013	-	-	-	-	-	-	-	-	-	-	-	-	0.0198316	0.0281778
+AIROOM.Client.Tests.RoundLimitTests.PendingReviewIsScopedToTheCurrentProjectAndCannotReenter	-	-	-	-	0.0217799	0.0191828	-	-	-	-	-	-	-	-	-	-	-	-	0.1077525	0.1442052
+AIROOM.Client.Tests.RoundReopeningTests.ASecondClickCannotReplaceAnOpenQuestion	-	-	-	-	0.0006749	0.0006797	-	-	-	-	-	-	-	-	-	-	-	-	0.0006511	0.0006372
+AIROOM.Client.Tests.RoundReopeningTests.CancellationAndNavigationDoNotSubmitTheDraft	-	-	-	-	0.0145688	0.0185712	-	-	-	-	-	-	-	-	-	-	-	-	0.0052899	0.0270123
+AIROOM.Client.Tests.RoundReopeningTests.OnlyAnExplicitReadyReplyCanContinueWithoutAnAnswer	-	-	-	-	0.0100530	0.0082862	-	-	-	-	-	-	-	-	-	-	-	-	0.0057095	0.0149757
+"AIROOM.Client.Tests.RoundReopeningTests.SendsTheChoiceWithTheSameTicketExactlyOnce(repeat: False, value: ""useCurrentFolder"")"	-	-	-	-	0.0002116	0.0001862	-	-	-	-	-	-	-	-	-	-	-	-	0.0002703	0.0002620
+"AIROOM.Client.Tests.RoundReopeningTests.SendsTheChoiceWithTheSameTicketExactlyOnce(repeat: True, value: ""repeatTasks"")"	-	-	-	-	0.0024649	0.0019979	-	-	-	-	-	-	-	-	-	-	-	-	0.0012548	0.0023212
+AIROOM.Client.Tests.RoundtableDraftsTests.ARefusalAllowsOneRetryAndAnOldAcknowledgementCannotFinishIt	-	-	-	-	0.0015824	0.0061455	-	-	-	-	-	-	-	-	-	-	-	-	0.0084276	0.0017880
+AIROOM.Client.Tests.RoundtableDraftsTests.EditingBackToTheSameTextStillCreatesANewDraft	-	-	-	-	0.0002258	0.0001976	-	-	-	-	-	-	-	-	-	-	-	-	0.0004247	0.0001747
+AIROOM.Client.Tests.RoundtableDraftsTests.RejectionKeepsTheMostRecentDraftIncludingWhitespace	-	-	-	-	0.0001571	0.0001579	-	-	-	-	-	-	-	-	-	-	-	-	0.0002262	0.0001763
+AIROOM.Client.Tests.RoundtableDraftsTests.TheReplyOnlyClearsItsOwnUneditedTopic	-	-	-	-	0.0001953	0.0001961	-	-	-	-	-	-	-	-	-	-	-	-	0.0001792	0.0001834
+AIROOM.Client.Tests.RoundtableDraftsTests.TypingDuringTheSendCannotSendTwiceOrBeLostToTheReply	-	-	-	-	0.0002481	0.0002843	-	-	-	-	-	-	-	-	-	-	-	-	0.0002162	0.0002794
+AIROOM.Client.Tests.WriteSelectionTests.AFailedWriteOrAnotherQuestionCannotClearTheDraft	-	-	-	-	0.0014607	0.0009744	-	-	-	-	-	-	-	-	-	-	-	-	0.0009496	0.0068346
+AIROOM.Client.Tests.WriteSelectionTests.AnIncompletePromptCannotBeConfirmed	-	-	-	-	0.0011195	0.0010260	-	-	-	-	-	-	-	-	-	-	-	-	0.0013675	0.0012497
+AIROOM.Client.Tests.WriteSelectionTests.AnOrdinaryWriteDoesNotAskOrRunTwice	-	-	-	-	0.0009174	0.0006992	-	-	-	-	-	-	-	-	-	-	-	-	0.0006831	0.0109307
+AIROOM.Client.Tests.WriteSelectionTests.ConfirmationShowsNativePathsWithoutRewritingWirePathsOrReasons	-	-	-	-	0.0013694	0.0013452	-	-	-	-	-	-	-	-	-	-	-	-	0.0010941	0.0020065
+AIROOM.Client.Tests.WriteSelectionTests.NoQuestionOrWriteAfterNavigation	-	-	-	-	0.0014478	0.0009008	-	-	-	-	-	-	-	-	-	-	-	-	0.0006807	0.0006895
+AIROOM.Client.Tests.WriteSelectionTests.OnlyExplicitConsentOnTheSamePageCanReturnTheTicket(accept: False, stay: True)	-	-	-	-	0.0000450	0.0000673	-	-	-	-	-	-	-	-	-	-	-	-	0.0000597	0.0000426
+AIROOM.Client.Tests.WriteSelectionTests.OnlyExplicitConsentOnTheSamePageCanReturnTheTicket(accept: True, stay: False)	-	-	-	-	0.0096684	0.0082423	-	-	-	-	-	-	-	-	-	-	-	-	0.0110121	0.0192880
+AIROOM.Client.Tests.WriteSelectionTests.OnlyExplicitConsentOnTheSamePageCanReturnTheTicket(accept: True, stay: True)	-	-	-	-	0.0055792	0.0022683	-	-	-	-	-	-	-	-	-	-	-	-	0.0025531	0.0077863
+AIROOM.Client.Tests.WriteSelectionTests.ReadTheTwoHostRepliesWithoutTreatingAQuestionAsSuccess	-	-	-	-	0.0067649	0.0043948	-	-	-	-	-	-	-	-	-	-	-	-	0.0033964	0.0377543

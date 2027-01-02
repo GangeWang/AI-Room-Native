@@ -1,0 +1,36 @@
+workers=1 io=1 processors=8
+case=open ms=305 queued=1 available=0 completed=3
+case=open ms=1306 queued=1 available=0 completed=3
+case=open ms=2313 queued=1 available=0 completed=3
+case=open ms=3253 queued=1 available=0 completed=3
+case=open ms=4311 queued=1 available=0 completed=3
+open: Xunit.Sdk.TrueException: stays Starting
+test=open elapsed=5309 result=1
+case=page ms=253 queued=1 available=0 completed=10
+case=page ms=1259 queued=1 available=0 completed=10
+case=page ms=2261 queued=1 available=0 completed=10
+case=page ms=3265 queued=1 available=0 completed=10
+case=page ms=4263 queued=1 available=0 completed=10
+page: Xunit.Sdk.TrueException: stays Starting
+test=page elapsed=5014 result=1
+case=reconnect ms=311 queued=1 available=0 completed=17
+case=reconnect ms=1253 queued=1 available=0 completed=17
+case=reconnect ms=2254 queued=1 available=0 completed=17
+case=reconnect ms=3262 queued=1 available=0 completed=17
+case=reconnect ms=4264 queued=1 available=0 completed=17
+reconnect: Xunit.Sdk.TrueException: stays Starting
+test=reconnect elapsed=5019 result=1
+case=recover ms=308 queued=1 available=0 completed=24
+case=recover ms=1312 queued=1 available=0 completed=24
+case=recover ms=2251 queued=1 available=0 completed=24
+case=recover ms=3251 queued=1 available=0 completed=24
+case=recover ms=4253 queued=1 available=0 completed=24
+recover: Xunit.Sdk.TrueException: stays Starting
+test=recover elapsed=5064 result=1
+case=delta ms=252 queued=1 available=0 completed=31
+case=delta ms=1257 queued=1 available=0 completed=31
+case=delta ms=2258 queued=1 available=0 completed=31
+case=delta ms=3256 queued=1 available=0 completed=31
+case=delta ms=4260 queued=1 available=0 completed=31
+delta: Xunit.Sdk.TrueException: stays Starting
+test=delta elapsed=5011 result=1
