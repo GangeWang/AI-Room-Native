@@ -1,0 +1,15 @@
+case	writer	recovery	restored	unchanged	remaining	busy	substitution	identityRestored
+same-empty	83	0	2	4	0	False	False	True
+same-half	83	0	2	4	0	False	False	True
+same-before-rename	83	0	2	4	0	False	False	True
+same-after-rename	83	0	2	4	0	False	False	False
+same-exchange	83	0	2	4	0	True	True	False
+same-rollback	83	0	2	4	0	True	False	False
+same-held	83	0	2	4	0	True	False	True
+cross-empty	83	0	2	4	0	False	False	True
+cross-half	83	0	2	4	0	False	False	True
+cross-before-rename	83	0	2	4	0	False	False	True
+cross-after-rename	83	0	2	4	0	False	False	False
+cross-exchange	83	0	2	4	0	True	True	False
+cross-rollback	83	0	2	4	0	True	False	False
+cross-held	83	0	2	4	0	True	False	True
