@@ -161,7 +161,8 @@ final class WorkspaceDirectory {
         try workspaceIO { try preparation?.requireClear() }
         var applied: [Edit] = []
         #if os(Windows)
-        let removals = WorkspaceRoot.PendingRemovals(in: root, beside: journal)
+        try workspaceIO { try preparation?.requireNoOriginals() }
+        let removals = WorkspaceRoot.PendingRemovals(in: root, beside: journal, preparation: preparation)
         #endif
         do {
             try preflight(edits)
@@ -186,6 +187,9 @@ final class WorkspaceDirectory {
             try workspaceIO { try removals.rollback() }
             #endif
             if case WorkspaceError.recoveryRequired = error { throw error }
+            #if os(Windows)
+            try workspaceIO { try preparation?.requireNoOriginals() }
+            #endif
             do { try preparation?.requireClear() }
             catch { throw WorkspaceError.recoveryRequired(journal.path) }
             if !restored { throw WorkspaceError.recoveryRequired(journal.path) }
@@ -195,7 +199,10 @@ final class WorkspaceDirectory {
         #if os(Windows)
         // The accompanying metadata is already committed. A cleanup failure
         // keeps the original and the journal, and must not roll back other edits.
-        try workspaceIO { try removals.commit() }
+        try workspaceIO {
+            try removals.commit()
+            try preparation?.requireNoOriginals()
+        }
         #endif
     }
 
@@ -262,9 +269,31 @@ final class WorkspaceDirectory {
         return needed
     }
 
-    func recoverPreparation(_ preparation: WorkspacePreparation?) throws {
-        guard let preparation else { return }
-        try workspaceIO { try root.recoverPreparation(preparation) }
+    /// All pending originals must pass before changing even the first path.
+    /// Returns only absent targets whose exact entry can be moved back.
+    func restorableOriginals(_ preparation: WorkspacePreparation?) throws -> Set<String> {
+        #if os(Windows)
+        guard let preparation else { return [] }
+        return try workspaceIO { try root.settleOriginals(preparation, restoring: true, checking: true) }
+        #else
+        return []
+        #endif
+    }
+
+    @discardableResult
+    func recoverPreparation(_ preparation: WorkspacePreparation?, restoring: Bool = false) throws -> Set<String> {
+        guard let preparation else { return [] }
+        return try workspaceIO {
+            #if os(Windows)
+            if !restoring { _ = try root.settleOriginals(preparation, restoring: false, checking: true) }
+            #endif
+            try root.recoverPreparation(preparation)
+            #if os(Windows)
+            return try root.settleOriginals(preparation, restoring: restoring)
+            #else
+            return []
+            #endif
+        }
     }
 
     func recover(_ edits: [Edit], preparation: WorkspacePreparation? = nil) throws {

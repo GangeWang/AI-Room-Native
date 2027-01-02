@@ -67,7 +67,7 @@ enum WindowsUndoMetadata {
     /// parent used by GetSecurityInfo to interpret legacy inheritance.
     /// A permission edit can share the timestamp of the preceding rename.
     struct Access: Equatable {
-        private let descriptor: Data?
+        let descriptor: Data?
 
         init(_ file: HANDLE) throws {
             var flags: DWORD = 0
@@ -86,6 +86,27 @@ enum WindowsUndoMetadata {
             guard read else { throw WindowsFileCalls.failure() }
             guard used == size else { throw CocoaError(.fileReadUnknown) }
             descriptor = bytes
+        }
+
+        /// Across two entries in the same parent, ReplaceFileW can mark
+        /// legacy rules as inherited. Resolve both through Windows and
+        /// ignore only the auto-inheritance bookkeeping bit in the returned
+        /// copies. The original's own descriptor must still match exactly.
+        static func equivalentInSameFolder(_ original: HANDLE, _ installed: HANDLE) throws -> Bool {
+            func resolved(_ file: HANDLE) throws -> Data {
+                var descriptor: PSECURITY_DESCRIPTOR?
+                let parts = DWORD(DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION)
+                let code = GetSecurityInfo(file, SE_FILE_OBJECT, parts, nil, nil, nil, nil, &descriptor)
+                guard code == DWORD(ERROR_SUCCESS), let descriptor else { throw WindowsFileCalls.failure(code) }
+                defer { LocalFree(descriptor) }
+                guard SetSecurityDescriptorControl(descriptor, SECURITY_DESCRIPTOR_CONTROL(SE_DACL_AUTO_INHERITED), 0) else {
+                    throw WindowsFileCalls.failure()
+                }
+                let size = GetSecurityDescriptorLength(descriptor)
+                guard size > 0 else { throw WindowsFileCalls.failure() }
+                return Data(bytes: descriptor, count: Int(size))
+            }
+            return try resolved(original) == resolved(installed)
         }
     }
 
@@ -155,6 +176,13 @@ enum WindowsUndoMetadata {
         guard GetFileTime(before, &created, nil, &modified), SetFileTime(after, &created, nil, &modified) else {
             throw WindowsFileCalls.failure()
         }
+    }
+
+    static func restoreWriteTime(from snapshot: HANDLE, to installed: HANDLE) throws {
+        var modified = FILETIME(), actual = FILETIME()
+        guard GetFileTime(snapshot, nil, nil, &modified), SetFileTime(installed, nil, nil, &modified),
+              GetFileTime(installed, nil, nil, &actual) else { throw WindowsFileCalls.failure() }
+        guard CompareFileTime(&actual, &modified) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 }
 #endif

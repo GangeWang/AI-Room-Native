@@ -14,6 +14,17 @@ final class WindowsDownload {
     /// Only the unnamed data and, optionally, one complete download mark fit
     /// this format. Refuse unreadable or truncated inventories.
     static func hasOnlyKnownStreams(_ file: HANDLE, path: String, allowDownload: Bool) throws -> Bool {
+        let names = try names(file, path: path)
+        guard !names.isEmpty else { return false }
+        guard allowDownload, names.count == 1, names[0].utf16.elementsEqual(":Zone.Identifier:$DATA".utf16) else {
+            throw WindowsOriginalKept(path: path, reason: .streams)
+        }
+        return true
+    }
+
+    /// Exchange preserves all named streams. A deletion snapshot still
+    /// permits only the download mark, checked separately above.
+    private static func names(_ file: HANDLE, path: String) throws -> [String] {
         let refusal = WindowsOriginalKept(path: path, reason: .streams)
         var storage = [UInt64](repeating: 0, count: 128)
         return try storage.withUnsafeMutableBytes { bytes in
@@ -22,7 +33,7 @@ final class WindowsDownload {
                 throw WindowsOriginalKept(path: path, reason: .inspection)
             }
             guard let header = MemoryLayout<FILE_STREAM_INFO>.offset(of: \.StreamName) else { throw refusal }
-            var offset = 0, primary = false, marked = false
+            var offset = 0, primary = false, streams: [String] = []
             while true {
                 guard offset <= bytes.count - header else { throw refusal }
                 let next = Int(bytes.load(fromByteOffset: offset, as: DWORD.self))
@@ -31,15 +42,41 @@ final class WindowsDownload {
                 guard length.isMultiple(of: 2), length <= bytes.count - start else { throw refusal }
                 let name = UnsafeRawBufferPointer(rebasing: UnsafeRawBufferPointer(bytes)[start..<(start + length)]).bindMemory(to: WCHAR.self)
                 if !primary, name.elementsEqual("::$DATA".utf16) { primary = true }
-                else if allowDownload, !marked, name.elementsEqual(":Zone.Identifier:$DATA".utf16) { marked = true }
-                else { throw refusal }
+                else {
+                    let text = String(decoding: name, as: UTF16.self)
+                    guard text.utf16.elementsEqual(name), text.hasPrefix(":"), text.hasSuffix(":$DATA"),
+                          text.utf16.count > 7, !text.contains("/"), !text.contains("\\"), !text.contains("\0"),
+                          text.utf16.filter({ $0 == 58 }).count == 2 else { throw refusal }
+                    streams.append(text)
+                }
                 if next == 0 { break }
                 guard next.isMultiple(of: 8), next >= header + length else { throw refusal }
                 offset += next
             }
             guard primary else { throw refusal }
-            return marked
+            return streams
         }
+    }
+
+    static func inventory(_ url: URL, file: HANDLE, digest: WorkspacePreparation.StreamDigest?) throws -> [Data: Data] {
+        var flags: DWORD = 0
+        guard GetVolumeInformationByHandleW(file, nil, 0, nil, nil, &flags, nil, 0) else { throw WindowsFileCalls.failure() }
+        guard flags & DWORD(FILE_NAMED_STREAMS) != 0 else { return [:] }
+        var result: [Data: Data] = [:]
+        for name in try names(file, path: url.path) {
+            let key = Data(name.utf8)
+            guard result[key] == nil, let stream = try open(url, file: file, creating: false, name: name) else {
+                throw WorkspaceFileError.unsafeFile(url.path)
+            }
+            if let digest { result[key] = try digest { receive in try stream.consume(receive) } }
+            else {
+                // Direct, in-process edits have no persistent ledger or hashing service.
+                var bytes = Data()
+                try stream.consume { bytes.append($0) }
+                result[key] = bytes
+            }
+        }
+        return result
     }
 
     static func read(_ url: URL, file: HANDLE) throws -> WindowsDownload? {
@@ -53,11 +90,11 @@ final class WindowsDownload {
         return try current.matches(frozen)
     }
 
-    private static func open(_ url: URL, file: HANDLE, creating: Bool) throws -> WindowsDownload? {
+    private static func open(_ url: URL, file: HANDLE, creating: Bool, name: String = ":Zone.Identifier:$DATA") throws -> WindowsDownload? {
         guard let path = try WindowsLandingPath.extended(url) else { throw WorkspaceFileError.unsafeFile(url.path) }
         let access = DWORD(GENERIC_READ) | (creating ? DWORD(GENERIC_WRITE) : 0)
         let share = creating ? 0 : DWORD(FILE_SHARE_READ | FILE_SHARE_DELETE)
-        let raw = (path + ":Zone.Identifier:$DATA").withCString(encodedAs: UTF16.self) {
+        let raw = (path + name).withCString(encodedAs: UTF16.self) {
             CreateFileW($0, access, share, nil, creating ? DWORD(CREATE_NEW) : DWORD(OPEN_EXISTING),
                         DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
         }
