@@ -13,16 +13,19 @@ final class WindowsProcessTests: XCTestCase {
         ChildProcess(executable: system.appendingPathComponent("cmd.exe"), arguments: ["/d", "/c", line], directory: directory, environment: environment)
     }
 
-    private func powershell(_ script: String) -> ChildProcess {
+    private func powershell(_ script: String, environment: [String: String]? = nil) -> ChildProcess {
         ChildProcess(executable: system.appendingPathComponent("WindowsPowerShell/v1.0/powershell.exe"),
-                     arguments: ["-NoProfile", "-NonInteractive", "-Command", script])
+                     arguments: ["-NoProfile", "-NonInteractive", "-Command", script], environment: environment)
     }
 
     /// Says that it is ready, then waits half a minute. Its last act is a note: `saved` if it was asked to
     /// stop before its time was up, `expired` if nobody asked. One that is ended by force leaves none.
+    /// The path goes in as a value: in the script itself a quote in it, as in the name O'Brien, would end the text.
     private func child(noting marker: URL) -> ChildProcess {
-        powershell("$end = 'saved'; try { [Console]::Out.Write('\(ReadyChildren.word)'); [Console]::Out.Flush(); Start-Sleep 30; $end = 'expired' } "
-            + "finally { [IO.File]::WriteAllText('\(marker.path)', $end) }")
+        var environment = ProcessInfo.processInfo.environment
+        environment["AIROOM_TEST_MARKER"] = marker.path
+        return powershell("$end = 'saved'; try { [Console]::Out.Write('\(ReadyChildren.word)'); [Console]::Out.Flush(); Start-Sleep 30; $end = 'expired' } "
+            + "finally { [IO.File]::WriteAllText($env:AIROOM_TEST_MARKER, $end) }", environment: environment)
     }
 
     /// The status is the one of `WindowsProcess.terminate` when its two seconds were over.
@@ -117,7 +120,7 @@ final class WindowsProcessTests: XCTestCase {
 
     /// A stop is a request first, as SIGTERM is: the child can finish its files.
     func testAStopLetsTheChildFinishItsWork() throws {
-        let marker = folder.appendingPathComponent("airoom-\(UUID().uuidString).txt")
+        let marker = folder.appendingPathComponent("airoom-it's-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: marker) }
         let child = child(noting: marker)
         try ReadyChildren.run([child]) {
@@ -144,7 +147,7 @@ final class WindowsProcessTests: XCTestCase {
 
     /// The signal reaches everyone at the console, this process included.
     func testStoppingManyChildrenAtOnceLeavesTheAppRunning() throws {
-        let markers = (0..<13).map { _ in folder.appendingPathComponent("airoom-\(UUID().uuidString).txt") }
+        let markers = (0..<13).map { _ in folder.appendingPathComponent("airoom-it's-\(UUID().uuidString).txt") }
         defer { for marker in markers { try? FileManager.default.removeItem(at: marker) } }
         let children = markers.dropLast().map(child(noting:))
         try ReadyChildren.run(children) {
