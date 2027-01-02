@@ -1,0 +1,220 @@
+[try1]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' failed (7.492 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 6 ms
+UI541 autosave 808 ms
+UI541 stop 850 ms
+UI541 sidebarSelected 3 rows 17
+XCTest description was InvalidTransition { phase: idle targetPhase: failed(deinit) }
+
+[try2]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' passed (2.610 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 6 ms
+UI541 autosave 816 ms
+UI541 stop 855 ms
+UI541 acknowledge 865 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 909 ms
+UI541 secondInput 911 ms
+UI541 quit 911 ms
+UI541 lastInput 1633 ms
+UI541 done callback 2047 ms, one request cancelled, two drafts reopened
+
+[final1]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' passed (2.615 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 5 ms
+UI541 autosave 813 ms
+UI541 stop 851 ms
+UI541 acknowledge 861 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 904 ms
+UI541 secondInput 905 ms
+UI541 quit 906 ms
+UI541 lastInput 1628 ms
+UI541 done callback 2050 ms, one request cancelled, two drafts reopened
+
+[controls/blocking]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' failed (6.625 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 5 ms
+UI541 failure wait expired real draft autosave
+XCTest description was InvalidTransition { phase: idle targetPhase: failed(deinit) }
+
+[controls/blocking-restored]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' passed (2.617 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 6 ms
+UI541 autosave 815 ms
+UI541 stop 854 ms
+UI541 acknowledge 865 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 907 ms
+UI541 secondInput 909 ms
+UI541 quit 909 ms
+UI541 lastInput 1622 ms
+UI541 done callback 2034 ms, one request cancelled, two drafts reopened
+
+[controls/early-quit]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' failed (1.490 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 6 ms
+UI541 autosave 807 ms
+UI541 stop 845 ms
+UI541 acknowledge 855 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 899 ms
+UI541 secondInput 901 ms
+UI541 failure quit not deferred
+XCTest description was InvalidTransition { phase: idle targetPhase: failed(deinit) }
+
+[controls/early-quit-restored]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' passed (2.620 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 5 ms
+UI541 autosave 811 ms
+UI541 stop 850 ms
+UI541 acknowledge 861 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 905 ms
+UI541 secondInput 907 ms
+UI541 quit 907 ms
+UI541 lastInput 1631 ms
+UI541 done callback 2051 ms, one request cancelled, two drafts reopened
+
+[controls/lost-edit]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' failed (2.595 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 5 ms
+UI541 autosave 813 ms
+UI541 stop 852 ms
+UI541 acknowledge 862 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 904 ms
+UI541 secondInput 906 ms
+UI541 quit 906 ms
+UI541 lastInput 1633 ms
+UI541 failure reopened drafts differ
+XCTest description was InvalidTransition { phase: idle targetPhase: failed(deinit) }
+
+[controls/lost-edit-restored]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' passed (2.627 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 5 ms
+UI541 autosave 812 ms
+UI541 stop 854 ms
+UI541 acknowledge 868 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 914 ms
+UI541 secondInput 917 ms
+UI541 quit 917 ms
+UI541 lastInput 1628 ms
+UI541 done callback 2054 ms, one request cancelled, two drafts reopened
+
+[final2]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' passed (2.617 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 6 ms
+UI541 autosave 808 ms
+UI541 stop 848 ms
+UI541 acknowledge 859 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 905 ms
+UI541 secondInput 907 ms
+UI541 quit 907 ms
+UI541 lastInput 1635 ms
+UI541 done callback 2039 ms, one request cancelled, two drafts reopened
+
+[controls2/blocking]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+failed - UI541 wait expired real draft autosave
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' failed (6.968 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 6 ms
+UI541 failure wait expired real draft autosave
+
+[controls2/blocking-restored]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' passed (2.665 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 5 ms
+UI541 autosave 817 ms
+UI541 stop 856 ms
+UI541 acknowledge 866 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 908 ms
+UI541 secondInput 910 ms
+UI541 quit 911 ms
+UI541 lastInput 1623 ms
+UI541 done callback 2080 ms, one request cancelled, two drafts reopened
+
+[controls2/early-quit]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+failed - UI541 quit not deferred
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' failed (1.838 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 6 ms
+UI541 autosave 811 ms
+UI541 stop 849 ms
+UI541 acknowledge 858 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 900 ms
+UI541 secondInput 902 ms
+UI541 failure quit not deferred
+
+[controls2/early-quit-restored]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' passed (2.621 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 5 ms
+UI541 autosave 807 ms
+UI541 stop 845 ms
+UI541 acknowledge 855 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 899 ms
+UI541 secondInput 901 ms
+UI541 quit 901 ms
+UI541 lastInput 1632 ms
+UI541 done callback 2050 ms, one request cancelled, two drafts reopened
+
+[controls2/lost-edit]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+failed - UI541 reopened drafts differ
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' failed (3.009 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 6 ms
+UI541 autosave 811 ms
+UI541 stop 850 ms
+UI541 acknowledge 859 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 905 ms
+UI541 secondInput 907 ms
+UI541 quit 907 ms
+UI541 lastInput 1633 ms
+UI541 failure reopened drafts differ
+
+[controls2/lost-edit-restored]
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' started.
+Test Case '-[AIROOMNativeTests.WorkbenchLock541 testEditNavigateStopAndQuit]' passed (2.624 seconds).
+UI541 sidebarSelected 2 rows 17
+UI541 input 5 ms
+UI541 autosave 831 ms
+UI541 stop 861 ms
+UI541 acknowledge 870 ms
+UI541 sidebarSelected 3 rows 17
+UI541 navigate 913 ms
+UI541 secondInput 915 ms
+UI541 quit 915 ms
+UI541 lastInput 1625 ms
+UI541 done callback 2041 ms, one request cancelled, two drafts reopened

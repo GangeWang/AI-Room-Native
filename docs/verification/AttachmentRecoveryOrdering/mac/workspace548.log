@@ -1,0 +1,13 @@
+FULL_STAGE_OK
+d5c30efc38311fe982db12e234647d4c1e1660cff25462ec5921cc876b2a051f  $ROOT/.build/qa548/stage/Sources/AIROOMCore/ArchiveWriteRecovery.swift
+Only in Sources/AIROOMCore: ArchiveWriteRecovery.swift
+RESTORED_AND_CHECKED Sources/AIROOMCore/ArchiveWriteRecovery.swift
+d5c30efc38311fe982db12e234647d4c1e1660cff25462ec5921cc876b2a051f  $ROOT/.build/qa548/stage/Sources/AIROOMCore/ArchiveWriteRecovery.swift
+56fe7a07e5d12b966f5b8142f1a421e1fe9aa946999f241aa453c3e96e98107b  $ROOT/.build/qa548/stage/Sources/AIROOMCore/ArchiveWriteQueue.swift
+Only in Sources/AIROOMCore: ArchiveWriteQueue.swift
+RESTORED_AND_CHECKED Sources/AIROOMCore/ArchiveWriteQueue.swift
+56fe7a07e5d12b966f5b8142f1a421e1fe9aa946999f241aa453c3e96e98107b  $ROOT/.build/qa548/stage/Sources/AIROOMCore/ArchiveWriteQueue.swift
+18ad22703ee7763fd9e060fc28240fc50fc8b7507486b840eb610bbcabc52ada  $ROOT/.build/qa548/stage/AIROOMFiles/Sources/AIROOMFiles/ArchiveStagingFiles.swift
+Only in Packages/AIROOMFiles/Sources/AIROOMFiles: ArchiveStagingFiles.swift
+RESTORED_AND_CHECKED AIROOMFiles/Sources/AIROOMFiles/ArchiveStagingFiles.swift
+18ad22703ee7763fd9e060fc28240fc50fc8b7507486b840eb610bbcabc52ada  $ROOT/.build/qa548/stage/AIROOMFiles/Sources/AIROOMFiles/ArchiveStagingFiles.swift

@@ -1,0 +1,30 @@
+// swift-tools-version: 5.10
+import PackageDescription
+
+#if os(Windows)
+let gitDependencies: [Target.Dependency] = ["AIROOMProcesses"]
+#else
+let gitDependencies: [Target.Dependency] = []
+#endif
+
+let package = Package(
+    name: "ArchiveLockReplay",
+    platforms: [.macOS(.v14)],
+    dependencies: [.package(path: "AIROOMFiles"), .package(path: "AIROOMCrypto")],
+    targets: [
+        .target(name: "AIROOMIdentity"),
+        .target(name: "AIROOMStage", dependencies: ["AIROOMIdentity", "AIROOMTransport"]),
+        .target(name: "AIROOMTransport"),
+        .target(name: "AIROOMCommandWire", dependencies: ["AIROOMTransport"]),
+        .target(name: "AIROOMProcesses"),
+        .target(name: "AIROOMGit", dependencies: gitDependencies),
+        .target(name: "AIROOMCore", dependencies: [
+            "AIROOMIdentity", "AIROOMStage",
+            "AIROOMProcesses", "AIROOMGit", "AIROOMTransport", "AIROOMCommandWire",
+            .product(name: "AIROOMFiles", package: "AIROOMFiles"),
+            .product(name: "AIROOMCrypto", package: "AIROOMCrypto")
+        ]),
+        .executableTarget(name: "ArchiveProbe", dependencies: ["AIROOMCore"]),
+        .executableTarget(name: "MaterialLockCheck", dependencies: [.product(name: "AIROOMFiles", package: "AIROOMFiles")])
+    ]
+)

@@ -1,0 +1,9 @@
+version	platform	held_ms	enqueue_s	heartbeat_s	drained_s	timedOut	reports	revisions	final	draft
+before-543	mac	2000	0.000388334	0.105405834	2.131981625	false	2	"[""base"", ""first"", ""first"", ""last""]"	last	kept
+before-543	mac	6700	0.000101375	0.103794375	6.020224583	true	2	"[""base"", ""last""]"	last	kept
+final	mac	2000	0.000619917	0.105260208	2.068226583	false	2	"[""base"", ""first"", ""first"", ""last""]"	last	kept
+final	mac	6700	0.000218	0.106383708	6.044946666	true	2	"[""base"", ""last""]"	last	kept
+final	linux	2000	0.000462601	0.100607574	2.051289984	false	2	"[""base"", ""first"", ""first"", ""last""]"	last	kept
+final	linux	6700	0.000466974	0.100597904	6.04056349	true	2	"[""base"", ""last""]"	last	kept
+final	windows	2000	0.0006455	0.1099618	2.1303834	false	2	"[""base"", ""first"", ""first"", ""last""]"	last	kept
+final	windows	6700	0.0007238	0.1079789	6.0401368	true	2	"[""base"", ""last""]"	last	kept

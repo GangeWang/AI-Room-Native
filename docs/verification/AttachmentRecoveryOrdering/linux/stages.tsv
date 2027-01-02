@@ -1,0 +1,91 @@
+version	case	iteration	parent	type	mode	contents	first	second
+62ccc07c	interrupt-save	1	.	folder	0o700	QA543-v2	present	present
+62ccc07c	interrupt-save	2	.	folder	0o700	QA543-v2	present	present
+62ccc07c	interrupt-save	3	.	folder	0o700	QA543-v2	present	present
+62ccc07c	interrupt-save-published	1	.	folder	0o700	(empty)	present	present
+62ccc07c	interrupt-save-published	2	.	folder	0o700	(empty)	present	present
+62ccc07c	interrupt-save-published	3	.	folder	0o700	(empty)	present	present
+62ccc07c	interrupt-backup	1	backups	file	0o600	QA543-v1	present	present
+62ccc07c	interrupt-backup	2	backups	file	0o600	QA543-v1	present	present
+62ccc07c	interrupt-backup	3	backups	file	0o600	QA543-v1	present	present
+62ccc07c	interrupt-restore-backup	1	backups	file	0o600	QA543-v1	present	present
+62ccc07c	interrupt-restore-backup	2	backups	file	0o600	QA543-v1	present	present
+62ccc07c	interrupt-restore-backup	3	backups	file	0o600	QA543-v1	present	present
+62ccc07c	interrupt-restore-write	1	.	folder	0o700	QA543-v0	present	present
+62ccc07c	interrupt-restore-write	2	.	folder	0o700	QA543-v0	present	present
+62ccc07c	interrupt-restore-write	3	.	folder	0o700	QA543-v0	present	present
+62ccc07c	interrupt-draft-write	1	backups	folder	0o700	QA543-v2	present	present
+62ccc07c	interrupt-draft-write	1	backups	file	0o600	QA543-v1	present	present
+62ccc07c	interrupt-draft-write	2	backups	folder	0o700	QA543-v2	present	present
+62ccc07c	interrupt-draft-write	2	backups	file	0o600	QA543-v1	present	present
+62ccc07c	interrupt-draft-write	3	backups	folder	0o700	QA543-v2	present	present
+62ccc07c	interrupt-draft-write	3	backups	file	0o600	QA543-v1	present	present
+62ccc07c	interrupt-draft-published	1	backups	folder	0o700	(empty)	present	present
+62ccc07c	interrupt-draft-published	1	backups	file	0o600	QA543-v2	present	present
+62ccc07c	interrupt-draft-published	2	backups	folder	0o700	(empty)	present	present
+62ccc07c	interrupt-draft-published	2	backups	file	0o600	QA543-v2	present	present
+62ccc07c	interrupt-draft-published	3	backups	folder	0o700	(empty)	present	present
+62ccc07c	interrupt-draft-published	3	backups	file	0o600	QA543-v2	present	present
+62ccc07c	interrupt-attachment	1	attachments	folder	0o700	synthetic attachment v2	present	present
+62ccc07c	interrupt-attachment	2	attachments	folder	0o700	synthetic attachment v2	present	present
+62ccc07c	interrupt-attachment	3	attachments	folder	0o700	synthetic attachment v2	present	present
+dd16a5ac	interrupt-save	1	.	folder	0o700	QA543-v2	present	present
+dd16a5ac	interrupt-save	2	.	folder	0o700	QA543-v2	present	present
+dd16a5ac	interrupt-save	3	.	folder	0o700	QA543-v2	present	present
+dd16a5ac	interrupt-save-published	1	.	folder	0o700	(empty)	present	present
+dd16a5ac	interrupt-save-published	2	.	folder	0o700	(empty)	present	present
+dd16a5ac	interrupt-save-published	3	.	folder	0o700	(empty)	present	present
+dd16a5ac	interrupt-backup	1	backups	file	0o600	QA543-v1	present	present
+dd16a5ac	interrupt-backup	2	backups	file	0o600	QA543-v1	present	present
+dd16a5ac	interrupt-backup	3	backups	file	0o600	QA543-v1	present	present
+dd16a5ac	interrupt-restore-backup	1	backups	file	0o600	QA543-v1	present	present
+dd16a5ac	interrupt-restore-backup	2	backups	file	0o600	QA543-v1	present	present
+dd16a5ac	interrupt-restore-backup	3	backups	file	0o600	QA543-v1	present	present
+dd16a5ac	interrupt-restore-write	1	.	folder	0o700	QA543-v0	present	present
+dd16a5ac	interrupt-restore-write	2	.	folder	0o700	QA543-v0	present	present
+dd16a5ac	interrupt-restore-write	3	.	folder	0o700	QA543-v0	present	present
+dd16a5ac	interrupt-draft-write	1	backups	folder	0o700	QA543-v2	present	present
+dd16a5ac	interrupt-draft-write	1	backups	file	0o600	QA543-v1	present	present
+dd16a5ac	interrupt-draft-write	2	backups	folder	0o700	QA543-v2	present	present
+dd16a5ac	interrupt-draft-write	2	backups	file	0o600	QA543-v1	present	present
+dd16a5ac	interrupt-draft-write	3	backups	folder	0o700	QA543-v2	present	present
+dd16a5ac	interrupt-draft-write	3	backups	file	0o600	QA543-v1	present	present
+dd16a5ac	interrupt-draft-published	1	backups	folder	0o700	(empty)	present	present
+dd16a5ac	interrupt-draft-published	1	backups	file	0o600	QA543-v2	present	present
+dd16a5ac	interrupt-draft-published	2	backups	folder	0o700	(empty)	present	present
+dd16a5ac	interrupt-draft-published	2	backups	file	0o600	QA543-v2	present	present
+dd16a5ac	interrupt-draft-published	3	backups	folder	0o700	(empty)	present	present
+dd16a5ac	interrupt-draft-published	3	backups	file	0o600	QA543-v2	present	present
+dd16a5ac	interrupt-attachment	1	attachments	folder	0o700	synthetic attachment v2	present	present
+dd16a5ac	interrupt-attachment	2	attachments	folder	0o700	synthetic attachment v2	present	present
+dd16a5ac	interrupt-attachment	3	attachments	folder	0o700	synthetic attachment v2	present	present
+fixed	interrupt-save	1	.	folder	0o700	QA543-v2	absent	absent
+fixed	interrupt-save	2	.	folder	0o700	QA543-v2	absent	absent
+fixed	interrupt-save	3	.	folder	0o700	QA543-v2	absent	absent
+fixed	interrupt-save-published	1	.	folder	0o700	(empty)	absent	absent
+fixed	interrupt-save-published	2	.	folder	0o700	(empty)	absent	absent
+fixed	interrupt-save-published	3	.	folder	0o700	(empty)	absent	absent
+fixed	interrupt-backup	1	backups	file	0o600	QA543-v1	absent	absent
+fixed	interrupt-backup	2	backups	file	0o600	QA543-v1	absent	absent
+fixed	interrupt-backup	3	backups	file	0o600	QA543-v1	absent	absent
+fixed	interrupt-restore-backup	1	backups	file	0o600	QA543-v1	absent	absent
+fixed	interrupt-restore-backup	2	backups	file	0o600	QA543-v1	absent	absent
+fixed	interrupt-restore-backup	3	backups	file	0o600	QA543-v1	absent	absent
+fixed	interrupt-restore-write	1	.	folder	0o700	QA543-v0	absent	absent
+fixed	interrupt-restore-write	2	.	folder	0o700	QA543-v0	absent	absent
+fixed	interrupt-restore-write	3	.	folder	0o700	QA543-v0	absent	absent
+fixed	interrupt-draft-write	1	backups	folder	0o700	QA543-v2	absent	absent
+fixed	interrupt-draft-write	1	backups	file	0o600	QA543-v1	absent	absent
+fixed	interrupt-draft-write	2	backups	folder	0o700	QA543-v2	absent	absent
+fixed	interrupt-draft-write	2	backups	file	0o600	QA543-v1	absent	absent
+fixed	interrupt-draft-write	3	backups	folder	0o700	QA543-v2	absent	absent
+fixed	interrupt-draft-write	3	backups	file	0o600	QA543-v1	absent	absent
+fixed	interrupt-draft-published	1	backups	folder	0o700	(empty)	absent	absent
+fixed	interrupt-draft-published	1	backups	file	0o600	QA543-v2	absent	absent
+fixed	interrupt-draft-published	2	backups	folder	0o700	(empty)	absent	absent
+fixed	interrupt-draft-published	2	backups	file	0o600	QA543-v2	absent	absent
+fixed	interrupt-draft-published	3	backups	folder	0o700	(empty)	absent	absent
+fixed	interrupt-draft-published	3	backups	file	0o600	QA543-v2	absent	absent
+fixed	interrupt-attachment	1	attachments	folder	0o700	synthetic attachment v2	absent	absent
+fixed	interrupt-attachment	2	attachments	folder	0o700	synthetic attachment v2	absent	absent
+fixed	interrupt-attachment	3	attachments	folder	0o700	synthetic attachment v2	absent	absent
